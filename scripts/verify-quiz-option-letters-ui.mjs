@@ -59,7 +59,7 @@ const QUESTIONS = [
   { id: "q3", question: "Made-up question three: what is the made-up budding form?", options: ["Artifact", "Gram-positive cocci", "Yeast", "Bacilli"], correct_answer: "C", pick: "Yeast" },
   { id: "q4", question: "Made-up question four: is a made-up smear read wet?", options: ["A. Yes", "B. No", "", ""], correct_answer: "B", pick: "B. No" },
 ];
-const quizId = (await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Gram Stain Quiz", questions: QUESTIONS.map(({ pick, ...q }) => q) }, owner.token)).j.id;
+const quizId = (await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Gram Stain Quiz", questions: QUESTIONS.map(({ pick, ...q }) => q) }, owner.token)).j.id;
 scratch((d) => d.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?").run(labId, quizId));
 await call("POST", `/api/veritacomp/quizzes/${quizId}/assignments`, { staff_employee_ids: [samId] }, owner.token);
 const assignment = scratch((d) => d.prepare("SELECT id FROM competency_quiz_assignments WHERE quiz_id = ? AND staff_employee_id = ?").get(quizId, samId));

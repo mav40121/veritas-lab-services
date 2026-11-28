@@ -112,7 +112,7 @@ async function main() {
       { id: "q2", question: "Made-up question two?", options: ["A. first", "B. second", "C. third"], correct_answer: "B", explanation: "Made-up reason two." },
       { id: "q3", question: "Made-up question three?", options: ["A. first", "B. second", "C. third"], correct_answer: "C", explanation: "Made-up reason three." },
     ];
-    const quizMade = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Chemistry Quiz", questions: QUESTIONS }, OWNER.token, labA);
+    const quizMade = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Chemistry Quiz", questions: QUESTIONS }, OWNER.token, labA);
     const quizId = Number(quizMade.j.id);
     sqlite.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?").run(labA, quizId);
     const assigned = await call("POST", `/api/veritacomp/quizzes/${quizId}/assignments`, { staff_employee_ids: [samId, zedId, gusId] }, EDITOR.token, labA);

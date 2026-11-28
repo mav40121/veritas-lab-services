@@ -80,7 +80,7 @@ async function main() {
       { id: "q8", question: "Made-up eight, second?", options: ["True", "True if quick", "False", ""], correct_answer: "B" },
       { id: "q9", question: "Made-up nine, second?", options: ["Plant it", "Plant around it", "New plate", ""], correct_answer: "C" },
     ];
-    const made = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Repeated Ids", questions: [{ id: "q1", question: "x?", options: ["A", "B"], correct_answer: "A" }] }, EDITOR.token, labA);
+    const made = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Repeated Ids", questions: [{ id: "q1", question: "x?", options: ["A", "B"], correct_answer: "A" }] }, EDITOR.token, labA);
     const quizId = Number(made.j.id);
     // Stored as it was before this rule (straight to the row; every write route now re-ids repeats).
     sqlite.prepare("UPDATE competency_quizzes SET lab_id = ?, questions = ? WHERE id = ?").run(labA, JSON.stringify(REPEATED), quizId);
@@ -173,13 +173,13 @@ async function main() {
 
     // 5.
     const idsOf = (id: number) => JSON.parse((sqlite.prepare("SELECT questions FROM competency_quizzes WHERE id = ?").get(id) as any).questions).map((q: any) => q.id);
-    const created = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Create", questions: REPEATED }, EDITOR.token, labA);
+    const created = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Create", questions: REPEATED }, EDITOR.token, labA);
     check("5a. create stores every id unique, the first question with an id keeping it", created.s === 200 || created.s === 201
       ? JSON.stringify(idsOf(Number(created.j.id))) === '["q1","q3","q8","q9","q10","q11"]' : false, `${created.s} ${JSON.stringify(idsOf(Number(created.j.id)))}`);
     const edited = await call("PUT", `/api/veritacomp/quizzes/${created.j.id}`, { title: "Made-up Create", questions: [...REPEATED, { ...REPEATED[0] }] }, EDITOR.token, labA);
     check("5b. edit does the same (a copy of question 1 added at the end gets q10... the next free id)", edited.s === 200
       && JSON.stringify(idsOf(Number(created.j.id))) === '["q1","q3","q8","q9","q10","q11","q12"]', `${edited.s} ${JSON.stringify(idsOf(Number(created.j.id)))}`);
-    const uploaded = await call("POST", "/api/admin/competency-quizzes/upload", { secret: ADMIN, programId: prog, title: "Made-up Upload", questions: REPEATED });
+    const uploaded = await call("POST", "/api/admin/competency-quizzes/upload", { secret: ADMIN, programId: prog, passScore: 100, title: "Made-up Upload", questions: REPEATED });
     const upId = Number(uploaded.j.id ?? uploaded.j.quizId);
     check("5c. the admin upload does the same", uploaded.s < 300 && JSON.stringify(idsOf(upId)) === '["q1","q3","q8","q9","q10","q11"]', `${uploaded.s} ${JSON.stringify(uploaded.j).slice(0, 120)}`);
     const adminPut = await call("PUT", `/api/admin/competency-quizzes/${upId}`, { secret: ADMIN, title: "Made-up Upload", questions: [...REPEATED, { ...REPEATED[1] }] });

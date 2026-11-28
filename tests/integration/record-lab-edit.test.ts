@@ -228,7 +228,7 @@ async function main() {
   // ── 5. A child takes its record's lab ───────────────────────────────────────────────────────────────────────────────────────
   const both = await login("bothkids", "Bo Bothkids"); member(A, both); seat(OWNER.id, both, A); member(B, both); seat(OWNER.id, both, B);
   const pB = seed("competency_programs", { user_id: OWNER.id, lab_id: B, name: "Program B", department: "Chemistry", type: "nontechnical" });
-  const q = await call(both, "POST", `/api/veritacomp/programs/${pB}/quizzes`, { title: "New", questions: [{ id: "q1", question: "Which?", options: ["a", "b"], correct_answer: "a" }] }, A);
+  const q = await call(both, "POST", `/api/veritacomp/programs/${pB}/quizzes`, { passScore: 100, title: "New", questions: [{ id: "q1", question: "Which?", options: ["a", "b"], correct_answer: "a" }] }, A);
   check("5a. a quiz is in its program's lab", q.s === 200 && one("SELECT lab_id FROM competency_quizzes WHERE id = ?", q.j?.id)?.lab_id === B, `${q.s}`);
   const docRoute = routes.find((r) => r.name === "certificate document" && r.method === "POST")!;
   const madeDoc = docRoute.make(B, OWNER.id), docSent = await send(both, docRoute, madeDoc, A);

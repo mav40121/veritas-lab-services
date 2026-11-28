@@ -104,7 +104,7 @@ async function main() {
       { id: "q2", question: "Made-up question two?", options: ["A. first", "B. second", "C. third"], correct_answer: "B", explanation: "Made-up reason two." },
       { id: "q3", question: "Made-up question three?", options: ["A. first", "B. second", "C. third"], correct_answer: "C", explanation: "Made-up reason three." },
     ];
-    const quizId = Number((await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Chemistry Quiz", questions: QUESTIONS }, OWNER.token, labA)).j.id);
+    const quizId = Number((await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Chemistry Quiz", questions: QUESTIONS }, OWNER.token, labA)).j.id);
     sqlite.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?").run(labA, quizId);
 
     // Assigned quizzes on staff logins: Sam fails attempt 1, passes attempt 2 (a retake); Zed passes.

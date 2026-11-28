@@ -30,6 +30,7 @@ test.describe("VeritaComp Quiz randomization + HTML question prompts", () => {
       {
         headers: { Authorization: `Bearer ${TOKEN}` },
         data: {
+          passScore: 100,
           title: `PR1A round-trip ${Date.now()}`,
           methodGroupIds: [],
           methodGroupId: null,
@@ -84,6 +85,7 @@ test.describe("VeritaComp Quiz randomization + HTML question prompts", () => {
       {
         headers: { Authorization: `Bearer ${TOKEN}` },
         data: {
+          passScore: 100,
           title: `PR1A shuffle ${Date.now()}`,
           methodGroupIds: [],
           methodGroupId: null,
@@ -131,6 +133,7 @@ test.describe("VeritaComp Quiz randomization + HTML question prompts", () => {
       {
         headers: { Authorization: `Bearer ${TOKEN}` },
         data: {
+          passScore: 100,
           title: `PR1A stable ${Date.now()}`,
           methodGroupIds: [],
           methodGroupId: null,

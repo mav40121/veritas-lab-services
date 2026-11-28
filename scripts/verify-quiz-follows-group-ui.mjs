@@ -52,7 +52,7 @@ const second = (await call("POST", `${L}/competency/programs`, { name: "Made-up 
 const rowsOf = (programId) => scratch((d) => d.prepare("SELECT * FROM competency_method_groups WHERE program_id = ? ORDER BY id").all(programId));
 const [rowOne, rowTwo, rowHeme] = rowsOf(chem), [secondOne, secondFast] = rowsOf(second);
 const questions = [{ id: "q1", question: "Made-up question?", options: ["A. one", "B. two"], correct_answer: "A", explanation: "" }];
-const quiz = async (programId, title, ids) => (await call("POST", `/api/veritacomp/programs/${programId}/quizzes`, { title, methodGroupIds: ids, methodGroupId: ids.length === 1 ? ids[0] : null, methodGroupName: null, questions }, owner.token)).j.id;
+const quiz = async (programId, title, ids) => (await call("POST", `/api/veritacomp/programs/${programId}/quizzes`, { passScore: 100, title, methodGroupIds: ids, methodGroupId: ids.length === 1 ? ids[0] : null, methodGroupName: null, questions }, owner.token)).j.id;
 await quiz(chem, "Made-up Chem Quiz", [rowOne.id, rowTwo.id]);
 await quiz(chem, "Made-up Heme Quiz", [rowHeme.id]);
 await quiz(second, "Made-up Second Quiz", [secondOne.id]);

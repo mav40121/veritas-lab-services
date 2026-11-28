@@ -57,7 +57,7 @@ const START = [
   { id: "q3", question: "Made-up question three: a made-up bottle can go back in the made-up incubator.", options: ["True", "True, if within 20 made-up minutes", "False", ""], correct_answer: "B", explanation: "" },
   { id: "q4", question: "Made-up question four: a made-up plate shows a made-up mold spot.", options: ["Plant it anyway", "Plant around it", "Use a new made-up plate", ""], correct_answer: "C", explanation: "" },
 ];
-const quizId = (await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Question Id Quiz", questions: START }, owner.token)).j.id;
+const quizId = (await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Question Id Quiz", questions: START }, owner.token)).j.id;
 scratch((d) => d.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?").run(labId, quizId));
 const storedIds = () => scratch((d) => JSON.parse(d.prepare("SELECT questions FROM competency_quizzes WHERE id = ?").get(quizId).questions).map((q) => q.id));
 check("setup: a made-up quiz with ids q1, q3, q4", JSON.stringify(storedIds()) === '["q1","q3","q4"]', JSON.stringify(storedIds()));

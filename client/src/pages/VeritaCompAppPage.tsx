@@ -92,6 +92,7 @@ import { isQuizImage, quizImageProblem } from "@shared/quizImages";
 import { optionLetter, optionIndexFor, shownOptions } from "@shared/quizOptions";
 import { voidReasonProblem, voidedLine, VOID_REASON_MAX } from "@shared/quizAttemptVoid";
 import { AUTO_RETAKE_LABEL, AUTO_RETAKE_HELP } from "@shared/quizAutoRetake";
+import { cleanPassScore, passScoreOf, passScoreText, PASS_SCORE_LABEL, PASS_SCORE_HELP } from "@shared/quizPassScore";
 import { nextQuestionId, withUniqueQuestionIds } from "@shared/quizQuestionIds";
 import { ObserverInitialsField, type QualifiedObserver } from "@/components/ObserverInitialsField";
 import { PriorYearComparisonDialog } from "@/components/PriorYearComparisonDialog";
@@ -238,6 +239,8 @@ interface QuizListItem {
   randomize_questions?: number | null;
   // 2026-11-18 (Michael Q3 = 1; shared/quizAutoRetake.ts): a failed attempt opens the next one by itself.
   auto_retake?: number | null;
+  // 2026-11-28 (shared/quizPassScore.ts): the passing score the lab typed; null on a quiz made before, which passes at 100.
+  pass_score?: number | null;
   // 2026-06-09 PR1: 'html' tells the player to render question.question
   // through DOMPurify with table support, so docx-derived quizzes can show
   // forward/reverse reaction grids inline. 'plain' (default) renders as
@@ -4819,7 +4822,7 @@ function NewAssessmentDialog({
                         N/A
                       </label>
                     </div>
-                    <p className="text-[10px] italic text-muted-foreground mb-2">A short quiz (1-2 questions per method group) is required. Score must be 100% to pass. The quiz and all answers will be appended to the competency record.</p>
+                    <p className="text-[10px] italic text-muted-foreground mb-2">A short quiz (1-2 questions per method group) is required. It passes at the passing score your laboratory set for the quiz. The quiz and all answers will be appended to the competency record.</p>
                     {getTechDataForElement(6, mg.id).el6_na ? (
                       <div>
                         <label className="text-[10px] text-muted-foreground">Justification (required)</label>
@@ -4864,6 +4867,7 @@ function NewAssessmentDialog({
                             <div className={`rounded px-3 py-2 ${quizResult.passed ? "bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-300" : "bg-red-50 dark:bg-red-950/20 border border-red-300"}`}>
                               <div className="text-xs font-semibold mb-2">
                                 Score: {quizResult.score}% - <span className={quizResult.passed ? "text-emerald-600" : "text-red-600"}>{quizResult.passed ? "PASS" : "FAIL"}</span>
+                                {quizResult.pass_score != null && <span className="font-normal text-muted-foreground" data-testid="record-quiz-pass"> ({passScoreText(quizResult.pass_score).toLowerCase()})</span>}
                               </div>
                               {quizResult.questions?.map((q: any, qi: number) => (
                                 <div key={qi} className="text-[10px] mb-2 border-t border-border pt-1">
@@ -5511,6 +5515,7 @@ function QuizCardWithAssignStatus({
               {methodGroupLabel} &middot; created {labDayOf(quiz.created_at)}
               {quiz.randomize_questions ? " · randomized" : ""}
               {quiz.auto_retake ? " · retakes automatically" : ""}
+              {` · ${passScoreText(passScoreOf(quiz)).toLowerCase()}`}
             </div>
             {followsLine && <div className="text-[11px] text-muted-foreground" data-testid="quiz-follows-group">{followsLine}</div>}
           </div>
@@ -5581,6 +5586,8 @@ interface QuizResultAttempt {
   date_taken: string | null;
   score: number | null;
   passed: boolean | null;
+  /** The passing score this attempt was graded at (shared/quizPassScore.ts); null while it is not taken. */
+  pass_score?: number | null;
   voided?: boolean;
   voided_at?: string | null;
   void_reason?: string | null;
@@ -5598,7 +5605,7 @@ interface QuizResultPerson {
   retake_refusal: string | null;
 }
 interface QuizResultsPayload {
-  quiz: { id: number; title: string };
+  quiz: { id: number; title: string; pass_score?: number };
   own_only: boolean;
   question_format: string;
   questions?: QuizQuestion[];
@@ -5717,7 +5724,7 @@ function QuizResultsDialog({ quizId, onClose }: { quizId: number; onClose: () =>
         ) : (
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              Everyone assigned this quiz and every attempt they've taken on their staff login. A pass needs 100%. Open an attempt to see the
+              Everyone assigned this quiz and every attempt they've taken on their staff login. A pass needs {data.quiz.pass_score ?? 100}% or more, this quiz's passing score; each attempt keeps the passing score it was graded at. Open an attempt to see the
               answers given. When someone's latest attempt failed or was voided, Assign a retake gives them the next attempt; the earlier attempt
               stays on record. Void an attempt that shouldn't count (for example, one scored by a system error): it stays in the history with your reason.
             </p>
@@ -5748,6 +5755,9 @@ function QuizResultsDialog({ quizId, onClose }: { quizId: number; onClose: () =>
                             : `Assigned ${labDayOfStamp(a.assigned_at)}${a.due_date ? `, due ${a.due_date}` : ""}`}
                         </span>
                         <span className="w-12 font-semibold" data-testid="quiz-results-score">{a.score != null ? `${a.score}%` : ""}</span>
+                        {a.pass_score != null && a.pass_score !== data.quiz.pass_score && (
+                          <span className="text-[11px] text-muted-foreground" data-testid="quiz-results-attempt-pass">graded at a passing score of {a.pass_score}%</span>
+                        )}
                         <AttemptOutcome attempt={a} />
                         {a.status === "completed" && a.result_id != null && (
                           <span className="ml-auto flex items-center gap-1">
@@ -5876,6 +5886,7 @@ function QuizAttemptAnswers({
         <span>Attempt {attempt.attempt_no}</span>
         <span className="text-muted-foreground">Taken {attempt.date_taken || labDayOfStamp(attempt.completed_at)}</span>
         <span className="font-semibold">{attempt.score != null ? `${attempt.score}%` : ""}</span>
+        {attempt.pass_score != null && <span className="text-xs text-muted-foreground" data-testid="quiz-attempt-pass">{passScoreText(attempt.pass_score)}</span>}
         <AttemptOutcome attempt={attempt} />
         <span className="text-xs text-muted-foreground">{rightCount} of {questions.length} right</span>
         {attempt.voided && <span className="basis-full text-[11px] text-muted-foreground">{voidedLine(attempt, labDayOfStamp)}</span>}
@@ -6164,6 +6175,29 @@ function emptyQuestion(existing: readonly QuizQuestion[]): QuizQuestion {
   };
 }
 
+// The quiz's passing score (Michael 2026-11-28, option 1; shared/quizPassScore.ts): the laboratory types it, and the product
+// suggests no number. New Quiz starts empty; Edit Quiz starts on the quiz's own (100 for a quiz made before).
+function QuizPassScoreField({ value, onChange, testId }: { value: string; onChange: (v: string) => void; testId: string }) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={testId} className="text-xs">{PASS_SCORE_LABEL}</Label>
+      <Input
+        id={testId}
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={100}
+        step={1}
+        className="w-28"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        data-testid={testId}
+      />
+      <p className="text-[11px] text-muted-foreground">{PASS_SCORE_HELP}</p>
+    </div>
+  );
+}
+
 function NewQuizDialog({
   program,
   onClose,
@@ -6185,6 +6219,8 @@ function NewQuizDialog({
   // questions array on every tech-take fetch when this is true.
   const [randomizeQuestions, setRandomizeQuestions] = useState(false);
   const [autoRetake, setAutoRetake] = useState(false);
+  // Empty until the person types it: no passing score is filled in (shared/quizPassScore.ts).
+  const [passScore, setPassScore] = useState("");
   // 2026-06-09 PR1: question_format. 'html' renders prompts via DOMPurify
   // so reaction tables / formatted clinical scenarios render inline.
   // Auto-inferred from meta block when uploading JSON; user can toggle
@@ -6264,6 +6300,8 @@ function NewQuizDialog({
       if (q.options.length < 2) return `Question ${i + 1} needs at least 2 options`;
       if (!q.correct_answer.trim()) return `Question ${i + 1} is missing a correct answer`;
     }
+    const pass = cleanPassScore(passScore);
+    if (!pass.ok) return pass.error;
     return quizImageProblem(questions);
   }
 
@@ -6293,6 +6331,7 @@ function NewQuizDialog({
           randomizeQuestions,
           questionFormat,
           autoRetake,
+          passScore: Number(passScore),
         }),
       });
       if (!res.ok) {
@@ -6325,6 +6364,8 @@ function NewQuizDialog({
               onChange={e => setTitle(e.target.value)}
             />
           </div>
+
+          <QuizPassScoreField value={passScore} onChange={setPassScore} testId="quiz-new-pass-score" />
 
           {/* Method Groups */}
           <div className="space-y-1.5">
@@ -6819,6 +6860,8 @@ function EditQuizDialog({
   const [submitting, setSubmitting] = useState(false);
   // Automatic retakes (shared/quizAutoRetake.ts): edited here, carried to a new quiz saved from this one.
   const [autoRetake, setAutoRetake] = useState<boolean>(Number((quiz as any).auto_retake) === 1);
+  // The quiz's own passing score (100 for a quiz made before passing scores could be set); carried to a new quiz saved from this one.
+  const [passScore, setPassScore] = useState<string>(String(passScoreOf(quiz as any)));
 
   function toggleGroup(id: number) {
     setSelectedGroupIds(prev => {
@@ -6870,6 +6913,8 @@ function EditQuizDialog({
       if (q.options.length < 2) return `Question ${i + 1} needs at least 2 options`;
       if (!q.correct_answer.trim()) return `Question ${i + 1} is missing a correct answer`;
     }
+    const pass = cleanPassScore(passScore);
+    if (!pass.ok) return pass.error;
     return quizImageProblem(questions);
   }
 
@@ -6895,6 +6940,7 @@ function EditQuizDialog({
           randomizeQuestions: !!(quiz as any).randomize_questions,
           questionFormat: (quiz as any).question_format === "html" ? "html" : "plain",
           autoRetake,
+          passScore: Number(passScore),
         }),
       });
       if (!res.ok) {
@@ -6933,6 +6979,11 @@ function EditQuizDialog({
       toast({ title: "At least one question required", description: "Check the questions to include in the new quiz", variant: "destructive" });
       return;
     }
+    const pass = cleanPassScore(passScore);
+    if (!pass.ok) {
+      toast({ title: "Cannot save", description: pass.error, variant: "destructive" });
+      return;
+    }
     // Reuse the same field validation as the source save path.
     for (let i = 0; i < subset.length; i++) {
       const q = subset[i];
@@ -6969,6 +7020,7 @@ function EditQuizDialog({
           randomizeQuestions: !!(quiz as any).randomize_questions,
           questionFormat: (quiz as any).question_format === "html" ? "html" : "plain",
           autoRetake,
+          passScore: Number(passScore),
         }),
       });
       if (!res.ok) {
@@ -7001,6 +7053,9 @@ function EditQuizDialog({
               onChange={e => setTitle(e.target.value)}
             />
           </div>
+
+          <QuizPassScoreField value={passScore} onChange={setPassScore} testId="quiz-edit-pass-score" />
+          <p className="text-[11px] text-muted-foreground -mt-3">A change applies to attempts taken from now on; an attempt on file keeps the passing score it was graded at.</p>
 
           <div className="space-y-1.5">
             <Label className="text-xs">Method Groups Covered ({selectedGroupIds.length} of {groups.length})</Label>

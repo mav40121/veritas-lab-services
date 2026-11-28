@@ -122,6 +122,7 @@ import { quizRetakeDecision } from "@shared/quizRetake";
 import { voidReasonProblem } from "@shared/quizAttemptVoid";
 import { autoRetakeFlag, isAutoRetake, hideKeyOnReview } from "@shared/quizAutoRetake";
 import { gradeQuizAnswers, unansweredMessage } from "@shared/quizGrading";
+import { cleanPassScore, passScoreOf, recordedPassScore } from "@shared/quizPassScore";
 import { withUniqueQuestionIds } from "@shared/quizQuestionIds";
 import { quizQuestionIdAudit, repairQuizQuestionIds } from "./quizQuestionIdRepair";
 import { voidTarget, applyVoid } from "./quizAttemptVoid";
@@ -11214,8 +11215,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const rows = sqlite.prepare(
         `SELECT qa.id AS assignment_id, qa.quiz_id, qa.due_date, qa.status, qa.attempt_no,
                 qa.assigned_at, qa.completed_at, qa.completed_result_id,
-                q.title, q.method_group_name, q.question_format,
-                cqr.score, cqr.passed, cqr.voided_at, cqr.void_reason
+                q.title, q.method_group_name, q.question_format, q.pass_score AS quiz_pass_score,
+                cqr.score, cqr.passed, cqr.pass_score AS result_pass_score, cqr.voided_at, cqr.void_reason
          FROM competency_quiz_assignments qa
          JOIN competency_quizzes q ON q.id = qa.quiz_id
          LEFT JOIN competency_quiz_results cqr ON cqr.id = qa.completed_result_id
@@ -11236,6 +11237,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           completed_at: r.completed_at,
           score: r.score,
           passed: r.passed,
+          // A taken attempt shows the passing score it was graded at; one still open, the quiz's own (shared/quizPassScore.ts).
+          pass_score: r.completed_result_id ? recordedPassScore({ pass_score: r.result_pass_score }) : passScoreOf({ pass_score: r.quiz_pass_score }),
           // A voided attempt (2026-11-18) reads Voided, not its score's Pass or Fail.
           voided: !!r.voided_at,
           voided_at: r.voided_at ?? null,
@@ -11290,6 +11293,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         title: quiz.title || quiz.method_group_name,
         question_format: quiz.question_format || "plain",
         randomize_questions: quiz.randomize_questions || 0,
+        pass_score: passScoreOf(quiz),
         status: assn.status,
         questions: display,
       });
@@ -11335,6 +11339,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
             id: prior.id,
             score: prior.score,
             passed: prior.passed,
+            pass_score: recordedPassScore(prior),
             date_taken: prior.date_taken,
             already_completed: true,
           });
@@ -11347,7 +11352,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
       // Score by question.id (display order may have been shuffled), each question once (shared/quizGrading.ts). Every
       // question needs an answer that is one of its own choices (Redington 2026-11-19); the screen asks for the same.
-      const { graded, score, passed, unanswered, byQuestion } = gradeQuizAnswers(questions, answers);
+      // Graded at the quiz's own passing score (shared/quizPassScore.ts), recorded on the result.
+      const { graded, score, passed, passScore, unanswered, byQuestion } = gradeQuizAnswers(questions, answers, passScoreOf(quiz));
       if (unanswered.length > 0) {
         return res.status(400).json({ error: unansweredMessage(unanswered), code: "QUIZ_UNANSWERED", questions: unanswered });
       }
@@ -11364,9 +11370,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const tx = sqlite.transaction(() => {
         const result = sqlite.prepare(
           `INSERT INTO competency_quiz_results
-             (assessment_id, quiz_id, employee_id, answers, score, passed, date_taken, created_at, source, staff_employee_id, typed_signature)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'staff_portal', ?, ?)`
-        ).run(null, quiz.id, compEmpId, JSON.stringify(graded), score, passed ? 1 : 0, dateTaken, now, employeeId, typed);
+             (assessment_id, quiz_id, employee_id, answers, score, passed, pass_score, date_taken, created_at, source, staff_employee_id, typed_signature)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'staff_portal', ?, ?)`
+        ).run(null, quiz.id, compEmpId, JSON.stringify(graded), score, passed ? 1 : 0, passScore, dateTaken, now, employeeId, typed);
         sqlite.prepare(
           `UPDATE competency_quiz_assignments
            SET status = 'completed', completed_result_id = ?, completed_at = ?
@@ -11416,6 +11422,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         id: Number(newId),
         score,
         passed,
+        pass_score: passScore,
         date_taken: dateTaken,
         question_format: quiz.question_format || "plain",
         questions: fullQs,
@@ -26132,7 +26139,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // quiz the owner authored in OTHER programs/labs (cross-lab bleed for a
     // multi-lab owner or seat user); program_id already scopes to this program.
     const quizzes = (db as any).$client.prepare(
-      "SELECT id, user_id, program_id, method_group_id, method_group_name, title, method_group_ids, randomize_questions, question_format, auto_retake, created_at FROM competency_quizzes WHERE program_id = ? OR user_id = 0"
+      "SELECT id, user_id, program_id, method_group_id, method_group_name, title, method_group_ids, randomize_questions, question_format, auto_retake, pass_score, created_at FROM competency_quizzes WHERE program_id = ? OR user_id = 0"
     ).all(req.params.id);
     res.json(quizzes);
   });
@@ -26143,8 +26150,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const dataUserId = req.ownerUserId ?? req.user.userId;
     const program = userCanAccessLabRow('competency_programs', req.params.id, req);
     if (!program) return res.status(404).json({ error: "Program not found" });
-    const { methodGroupId, methodGroupName, methodGroupIds, title, questions, randomizeQuestions, questionFormat, autoRetake } = req.body;
+    const { methodGroupId, methodGroupName, methodGroupIds, title, questions, randomizeQuestions, questionFormat, autoRetake, passScore } = req.body;
     if (!questions || !Array.isArray(questions)) return res.status(400).json({ error: "questions array required" });
+    // The passing score is the laboratory's (shared/quizPassScore.ts): a new quiz needs one, and none is filled in for it.
+    const pass = cleanPassScore(passScore);
+    if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
     // Validate question shape so we fail fast at the boundary instead of
     // exploding later in the scoring path (POST /quiz-results expects
     // every question to have id, options[], correct_answer).
@@ -26182,7 +26192,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const autoRetakeOn = autoRetakeFlag(autoRetake, 0);
     const now = new Date().toISOString();
     const result = (db as any).$client.prepare(
-      "INSERT INTO competency_quizzes (user_id, program_id, method_group_id, method_group_name, title, method_group_ids, created_by_user_id, questions, randomize_questions, question_format, auto_retake, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO competency_quizzes (user_id, program_id, method_group_id, method_group_name, title, method_group_ids, created_by_user_id, questions, randomize_questions, question_format, auto_retake, pass_score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(
       dataUserId,
       parseInt(req.params.id),
@@ -26195,6 +26205,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       randomizeFlag,
       qFormat,
       autoRetakeOn,
+      pass.value,
       now,
     );
     // A quiz is in its program's lab (changes to it are decided there, BUG-196); a program with no lab gives the ACTIVE lab.
@@ -26213,6 +26224,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       randomize_questions: randomizeFlag,
       question_format: qFormat,
       auto_retake: autoRetakeOn,
+      pass_score: pass.value,
       created_at: now,
     });
   });
@@ -26334,13 +26346,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // post-hoc), only DELETE is blocked.
   app.put("/api/veritacomp/quizzes/:id", authMiddleware, requireWriteAccess, requireModuleEdit('veritacomp'), (req: any, res) => {
     if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
-    const quiz = (db as any).$client.prepare("SELECT id, user_id, randomize_questions, question_format, auto_retake FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
+    const quiz = (db as any).$client.prepare("SELECT id, user_id, randomize_questions, question_format, auto_retake, pass_score FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
     if (!quiz) return res.status(404).json({ error: "Quiz not found" });
     if (quiz.user_id === 0) return res.status(403).json({ error: "Cannot edit a system-default quiz" });
     const owned = userCanAccessLabRow('competency_quizzes', req.params.id, req);
     if (!owned) return res.status(404).json({ error: "Quiz not found" });
-    const { title, methodGroupId, methodGroupName, methodGroupIds, questions, randomizeQuestions, questionFormat, autoRetake } = req.body || {};
+    const { title, methodGroupId, methodGroupName, methodGroupIds, questions, randomizeQuestions, questionFormat, autoRetake, passScore } = req.body || {};
     if (!questions || !Array.isArray(questions)) return res.status(400).json({ error: "questions array required" });
+    // The passing score (shared/quizPassScore.ts): left out of the body, the quiz keeps its own (BUG-055's rule); sent, it must
+    // be a whole percent 1-100. It grades attempts taken from now on; an attempt on file keeps the score it was graded at.
+    let passScoreStored: number | null = quiz.pass_score ?? null;
+    if (passScore !== undefined) {
+      const pass = cleanPassScore(passScore);
+      if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
+      passScoreStored = pass.value;
+    }
     for (const q of questions) {
       if (!q || typeof q.id !== "string" || typeof q.question !== "string" ||
           !Array.isArray(q.options) || q.options.length < 2 ||
@@ -26376,7 +26396,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // The same rule for automatic retakes: left out of the body, it keeps the quiz's own setting.
     const autoRetakeOn = autoRetakeFlag(autoRetake, quiz.auto_retake);
     (db as any).$client.prepare(
-      "UPDATE competency_quizzes SET title = ?, method_group_id = ?, method_group_name = ?, method_group_ids = ?, questions = ?, randomize_questions = ?, question_format = ?, auto_retake = ? WHERE id = ?"
+      "UPDATE competency_quizzes SET title = ?, method_group_id = ?, method_group_name = ?, method_group_ids = ?, questions = ?, randomize_questions = ?, question_format = ?, auto_retake = ?, pass_score = ? WHERE id = ?"
     ).run(
       title || null,
       methodGroupId || null,
@@ -26386,6 +26406,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       randomizeFlag,
       qFormat,
       autoRetakeOn,
+      passScoreStored,
       req.params.id,
     );
     res.json({
@@ -26397,6 +26418,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       randomize_questions: randomizeFlag,
       question_format: qFormat,
       auto_retake: autoRetakeOn,
+      pass_score: passScoreOf({ pass_score: passScoreStored }),
       question_count: questions.length,
     });
   });
@@ -26538,9 +26560,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   app.get("/api/veritacomp/quizzes/:id/results", authMiddleware, (req: any, res) => {
     if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
     const sqlite = (db as any).$client;
-    const quiz = sqlite.prepare("SELECT id, user_id, lab_id, title, method_group_name, questions, question_format FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
+    const quiz = sqlite.prepare("SELECT id, user_id, lab_id, title, method_group_name, questions, question_format, pass_score FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
     if (!quiz) return res.status(404).json({ error: "Quiz not found" });
-    const quizInfo = { id: quiz.id, title: quiz.title || quiz.method_group_name || `Quiz ${quiz.id}` };
+    const quizInfo = { id: quiz.id, title: quiz.title || quiz.method_group_name || `Quiz ${quiz.id}`, pass_score: passScoreOf(quiz) };
     // A built-in quiz can't be assigned, so it has no attempts to list.
     if (quiz.user_id === 0) return res.json({ quiz: quizInfo, own_only: false, question_format: quiz.question_format || "plain", questions: [], people: [] });
     if (!userCanAccessLabRow('competency_quizzes', quiz.id, req)) return res.status(404).json({ error: "Quiz not found" });
@@ -26552,7 +26574,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const rows = sqlite.prepare(
       `SELECT qa.id, qa.staff_employee_id, qa.attempt_no, qa.status, qa.assigned_at, qa.due_date, qa.completed_at,
               se.first_name, se.last_name, se.title, se.status AS roster_status, se.tier2_lab_id,
-              cqr.id AS result_id, cqr.score, cqr.passed, cqr.date_taken, cqr.answers, cqr.voided_at, cqr.void_reason
+              cqr.id AS result_id, cqr.score, cqr.passed, cqr.pass_score AS result_pass_score, cqr.date_taken, cqr.answers, cqr.voided_at, cqr.void_reason
        FROM competency_quiz_assignments qa
        JOIN staff_employees se ON se.id = qa.staff_employee_id
        LEFT JOIN competency_quiz_results cqr ON cqr.id = qa.completed_result_id
@@ -26589,6 +26611,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         date_taken: r.date_taken ?? null,
         score: r.result_id != null ? r.score : null,
         passed: r.result_id != null ? Number(r.passed) === 1 : null,
+        // The passing score this attempt was graded at (shared/quizPassScore.ts); null while it is not taken.
+        pass_score: r.result_id != null ? recordedPassScore({ pass_score: r.result_pass_score }) : null,
         // A voided attempt (2026-11-18, server/quizAttemptVoid.ts) keeps its score on file and reads Voided, not Pass or Fail.
         voided: r.result_id != null && !!r.voided_at,
         voided_at: r.result_id != null ? (r.voided_at ?? null) : null,
@@ -26827,13 +26851,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const labIds = [quiz.lab_id, employee.lab_id, assessmentLabId].filter((x: any) => x != null);
     if (new Set(labIds).size > 1) return res.status(400).json({ error: "Quiz, employee, and assessment must belong to the same lab" });
     const questions = JSON.parse(quiz.questions || "[]");
-    // Score: each question once, against its own key (shared/quizGrading.ts).
-    const { graded: gradedAnswers, score, passed, byQuestion } = gradeQuizAnswers(questions, answers);
+    // Score: each question once, against its own key (shared/quizGrading.ts), at the quiz's own passing score, recorded on the result.
+    const { graded: gradedAnswers, score, passed, passScore, byQuestion } = gradeQuizAnswers(questions, answers, passScoreOf(quiz));
     const now = new Date().toISOString();
     const dateTaken = labToday();
     const result = (db as any).$client.prepare(
-      "INSERT INTO competency_quiz_results (assessment_id, quiz_id, employee_id, answers, score, passed, date_taken, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-    ).run(assessmentId || null, quizId, employeeId, JSON.stringify(gradedAnswers), score, passed ? 1 : 0, dateTaken, now);
+      "INSERT INTO competency_quiz_results (assessment_id, quiz_id, employee_id, answers, score, passed, pass_score, date_taken, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).run(assessmentId || null, quizId, employeeId, JSON.stringify(gradedAnswers), score, passed ? 1 : 0, passScore, dateTaken, now);
     // Return full result including correct answers + explanations for review
     const fullQuestions = questions.map((q: any, qi: number) => {
       const ga = byQuestion[qi];
@@ -26845,6 +26869,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       employee_id: employeeId,
       score,
       passed,
+      pass_score: passScore,
       date_taken: dateTaken,
       answers: gradedAnswers,
       questions: fullQuestions,
@@ -38663,10 +38688,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // but gated by admin secret instead of session auth. Attributes
   // ownership to the program's owning user so scoping checks pass.
   app.post("/api/admin/competency-quizzes/upload", (req, res) => {
-    const { secret, programId, title, methodGroupId, methodGroupName, methodGroupIds, questions } = req.body || {};
+    const { secret, programId, title, methodGroupId, methodGroupName, methodGroupIds, questions, passScore } = req.body || {};
     if (secret !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
     if (!programId || typeof programId !== "number") return res.status(400).json({ error: "programId (number) required" });
     if (!questions || !Array.isArray(questions) || questions.length === 0) return res.status(400).json({ error: "questions array required" });
+    // A loaded quiz carries the laboratory's own passing score, taken from its source; none is filled in (shared/quizPassScore.ts).
+    const pass = cleanPassScore(passScore);
+    if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
     for (const q of questions) {
       if (!q || typeof q.id !== "string" || typeof q.question !== "string" ||
           !Array.isArray(q.options) || q.options.length < 2 ||
@@ -38695,7 +38723,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       : null;
     const now = new Date().toISOString();
     const result = (db as any).$client.prepare(
-      "INSERT INTO competency_quizzes (user_id, program_id, method_group_id, method_group_name, title, method_group_ids, created_by_user_id, questions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO competency_quizzes (user_id, program_id, method_group_id, method_group_name, title, method_group_ids, created_by_user_id, questions, pass_score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(
       program.user_id,
       programId,
@@ -38705,6 +38733,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       mgIdsJson,
       0, // 0 = uploaded by admin (no specific user session)
       JSON.stringify(withUniqueQuestionIds(questions).questions), // every id unique (shared/quizQuestionIds.ts)
+      pass.value,
       now,
     );
     // write-path Shape A (batch 2): admin-upload route (no user session); a quiz
@@ -38741,12 +38770,19 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // validation, same lab_id dual-write. Refuses to touch system-default
   // quizzes (user_id=0).
   app.put("/api/admin/competency-quizzes/:id", (req, res) => {
-    const { secret, title, methodGroupId, methodGroupName, methodGroupIds, questions } = req.body || {};
+    const { secret, title, methodGroupId, methodGroupName, methodGroupIds, questions, passScore } = req.body || {};
     if (secret !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
-    const quiz = (db as any).$client.prepare("SELECT id, user_id FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
+    const quiz = (db as any).$client.prepare("SELECT id, user_id, pass_score FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
     if (!quiz) return res.status(404).json({ error: "Quiz not found" });
     if (quiz.user_id === 0) return res.status(403).json({ error: "Cannot update a system-default quiz" });
     if (!questions || !Array.isArray(questions) || questions.length === 0) return res.status(400).json({ error: "questions array required" });
+    // Left out, the quiz keeps its own passing score; sent, it must be a whole percent 1-100 (shared/quizPassScore.ts).
+    let passScoreStored: number | null = quiz.pass_score ?? null;
+    if (passScore !== undefined) {
+      const pass = cleanPassScore(passScore);
+      if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
+      passScoreStored = pass.value;
+    }
     for (const q of questions) {
       if (!q || typeof q.id !== "string" || typeof q.question !== "string" ||
           !Array.isArray(q.options) || q.options.length < 2 ||
@@ -38767,13 +38803,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       ? JSON.stringify(methodGroupIds.map((n: any) => Number(n)).filter((n: number) => Number.isFinite(n)))
       : null;
     (db as any).$client.prepare(
-      "UPDATE competency_quizzes SET title = ?, method_group_id = ?, method_group_name = ?, method_group_ids = ?, questions = ? WHERE id = ?"
+      "UPDATE competency_quizzes SET title = ?, method_group_id = ?, method_group_name = ?, method_group_ids = ?, questions = ?, pass_score = ? WHERE id = ?"
     ).run(
       title || null,
       methodGroupId || null,
       methodGroupName || null,
       mgIdsJson,
       JSON.stringify(withUniqueQuestionIds(questions).questions), // every id unique (shared/quizQuestionIds.ts)
+      passScoreStored,
       req.params.id,
     );
     logAudit({

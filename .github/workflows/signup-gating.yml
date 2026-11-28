@@ -744,3 +744,6 @@ jobs:
       - name: Run VeritaDC clerical correction integration test
         # B13 part 2: a clerical correction is the next minor version, signed once by the medical director or designee (server/policyClerical.ts); read-and-sign on the version it corrects carries over in every lab.
         run: npm run test:clerical-correction
+      - name: Run VeritaComp quiz passing score integration test
+        # A quiz passes at the score the laboratory typed; quizzes on file stay at 100; attempts keep their result
+        run: npm run test:quiz-pass-score

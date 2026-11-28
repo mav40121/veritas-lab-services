@@ -42,6 +42,7 @@ import { CLIA_TEA_TABLE_ECFR_DATE } from "../client/src/lib/cliaTeaData";
 import { evaluateManualDiff } from "./rumke";
 import { evaluateHeparinRange, normalizeHeparinInput, heparinRangeNarrative, heparinRangeChartSVG } from "@shared/heparinRange";
 import { setPdfContent } from "./pdfContent";
+import { passScoreText, recordedPassScore } from "@shared/quizPassScore";
 import type { VeritaPolicyTrackerRow, veritaPolicyTrackerSummary } from "./veritapolicyTracker";
 
 // HTML-escape user-provided strings before they land in the rendered
@@ -5777,7 +5778,7 @@ export function buildCompetencyHTML(input: CompetencyPDFInput): string {
       {
         num: 6,
         title: "Element 6: Problem-Solving Assessment (Quiz)",
-        note: "A short quiz (1-2 questions per method group) is required. Score must be 100% to pass. The quiz and all answers are appended to this competency record.",
+        note: "A short quiz (1-2 questions per method group) is required. It passes at the passing score the laboratory set for the quiz. The quiz and all answers are appended to this competency record.",
         cols: ["Method Group", "Quiz ID", "Score", "Date Taken", "Pass"],
         render: (item: any) => `<td>${esc(item.method_group_name || "")}</td>
           <td>${esc(item.el6_quiz_id || "")}</td>
@@ -6069,7 +6070,7 @@ export function buildCompetencyHTML(input: CompetencyPDFInput): string {
       html += `<div style="margin-bottom:16px;">
         <div style="font-size:8.5pt;font-weight:600;margin-bottom:4px;">${esc(qr.method_group_name) || "Quiz"}</div>
         <div style="font-size:7.5pt;color:#666;margin-bottom:6px;">
-          Quiz ID: ${qr.quiz_id} | Date Taken: ${esc(qr.date_taken)} | Score: ${qr.score}% |
+          Quiz ID: ${qr.quiz_id} | Date Taken: ${esc(qr.date_taken)} | Score: ${qr.score}% | ${passScoreText(recordedPassScore(qr))} |
           <span class="${qr.passed ? 'pass-badge' : 'fail-badge'}">${qr.passed ? 'PASS' : 'FAIL'}</span>
         </div>`;
 

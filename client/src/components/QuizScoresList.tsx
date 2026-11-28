@@ -18,6 +18,7 @@ import { Download } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { fmtDate } from "@/lib/competencyElements";
 import { labTodayIso } from "@/lib/labDate";
+import { passScoreText } from "@shared/quizPassScore";
 import {
   filterQuizScores, personKey, quizScoreChoices, RESULT_LABEL, SOURCE_LABEL,
   type QuizScoreFilters, type QuizScoreRow,
@@ -149,6 +150,8 @@ export function QuizScoresList({ labId, staffEmployeeId, compact = false, headin
               </div>
               <div className="text-xs text-muted-foreground order-4 sm:order-none col-span-2 sm:col-span-1">
                 {SOURCE_LABEL[r.source]}{r.attempt_no != null ? `, attempt ${r.attempt_no}` : ""}
+                {/* The passing score the attempt was graded at (shared/quizPassScore.ts); a typed Element 6 score has none. */}
+                {r.pass_score != null && <span className="block" data-testid="quiz-score-pass">{passScoreText(r.pass_score)}</span>}
               </div>
               <div className={`flex items-center gap-1.5 justify-end order-1 sm:order-none ${onePerson ? "col-span-2 sm:col-span-1" : ""}`}>
                 <span className="text-sm font-semibold tabular-nums" data-testid="quiz-score-score">{r.score != null ? `${r.score}%` : ""}</span>

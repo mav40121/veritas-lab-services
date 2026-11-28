@@ -81,7 +81,7 @@ const QUESTIONS = [
   { id: "q2", question: "Made-up question two?", options: ["A. first", "B. second", "C. third"], correct_answer: "B", explanation: "Made-up reason two." },
   { id: "q3", question: "Made-up question three?", options: ["A. first", "B. second", "C. third"], correct_answer: "C", explanation: "Made-up reason three." },
 ];
-const quizId = Number((await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Chemistry Quiz", questions: QUESTIONS }, OWNER.token)).body.id);
+const quizId = Number((await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Chemistry Quiz", questions: QUESTIONS }, OWNER.token)).body.id);
 sql("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?", LAB, quizId);
 await call("POST", `/api/veritacomp/quizzes/${quizId}/assignments`, { staff_employee_ids: [samId, zedId] }, OWNER.token);
 const take = async (u, sid, picks) => {
