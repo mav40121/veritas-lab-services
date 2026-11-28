@@ -741,3 +741,6 @@ jobs:
       - name: Run QC co-sign and finding sign-off signature check integration test
         # BUG-205: the monthly QC co-sign and a finding's sign-off take the typed name and password, or the hospital sign-in again, through server/eSignature.ts verifySigner.
         run: npm run test:cosign-signature-check
+      - name: Run VeritaDC clerical correction integration test
+        # B13 part 2: a clerical correction is the next minor version, signed once by the medical director or designee (server/policyClerical.ts); read-and-sign on the version it corrects carries over in every lab.
+        run: npm run test:clerical-correction

@@ -275,6 +275,8 @@ import { orderManualTree, manualMoveProblem, MAX_MANUAL_DEPTH } from "../shared/
 import { versionLabel, nextVersionParts, cleanDocNumber, docNumberKey, DOC_NUMBER_MAX } from "../shared/policyVersion";
 import { isPolicyDocType, docTypeRules, DOC_TYPE_REVIEW_MONTHS } from "../shared/policyDocTypes";
 import { labCarriesMinorRevisions, signatureStillCurrent, carriedStaffSignature } from "./policyMinorRevision";
+import { clericalStep, isClericalStepId, settleClerical, clericalInfo, clericalChangesSince } from "./policyClerical";
+import { cleanClericalNote, clericalLine } from "../shared/policyClerical";
 import { attestationStillCurrent, closeAttestationsCoveredByStaffSignatures, documentSignatureStatus, staffHasSignedCurrent, unsignedDocumentsForStaff } from "./policySignatureStatus";
 import { priorCountsByPerson, priorHow, priorSignatureStillCurrent, priorSignaturesOfDocument } from "./policyPriorSignature";
 import { assignedDocumentIds, loadReadSignContext, logStaffDocumentView, lookupDocuments, registerReadSignRoutes, rulesForDocument, targetLabels, veritaDcStaffGuard } from "./policyReadSign";
@@ -8659,6 +8661,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
             prior_system: prior ? { system: prior.source_system, version: prior.source_version, signed_on: prior.signed_on } : null,
             carried_forward: !!carried,
             signed_version_label: carried ? carried.signed_version_label : null,
+            // What was fixed by clerical correction since they signed (B13 part 2), newest first; their signature still counts.
+            clerical_changes: (carried
+              ? carried.clerical_changes
+              : clericalChangesSince(sqlite, p.current_version_id, attested?.version_id ?? prior?.version_id ?? null)
+            ).map((c) => ({ version_label: c.version_label, note: c.note, line: clericalLine(c) })),
             ...openedOf(p.document_id, p.current_version_id),
           };
         }),
@@ -41701,7 +41708,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       res.json({
         document: withVersionLabel(withManualTree(sqlite, req.scope.labId, [row]))[0],
         // A limited Staff login reads the current version only.
-        versions: (versions as any[]).filter((v) => !req.dcStaff || v.id === row.current_version_id).map((v) => ({ ...v, version_label: versionLabel(v), ...standings?.get(v.id) })),
+        versions: (versions as any[]).filter((v) => !req.dcStaff || v.id === row.current_version_id).map((v) => {
+          // A clerical correction says so, what was fixed, which version it corrects and where it stands (B13 part 2).
+          const c = clericalInfo(sqlite, v.id);
+          return {
+            ...v, version_label: versionLabel(v), ...standings?.get(v.id),
+            ...(c ? { clerical: { of_version_id: c.of_version_id, of_version_label: c.of_version_label, note: c.note, status: c.status, line: clericalLine(c) } } : {}),
+          };
+        }),
         ...(standings ? { can_open_versions: true } : {}),
         // History carried over from the lab's prior system, or null (server/veritadcBulkLoad.ts).
         carried: carriedRecordFor(sqlite, id),
@@ -42650,6 +42664,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (doc.lab_id !== req.scope.labId) return res.status(403).json({ error: "Wrong lab" });
       const pending = getCurrentPendingStep(sqlite, id);
       const isMajorRevision = isVersionMajorRevision(sqlite, doc.current_version_id);
+      // A clerical correction waiting on its one step says what was fixed and which version it corrects (B13 part 2).
+      const clericalNow = clericalInfo(sqlite, doc.current_version_id);
+      const clerical = clericalNow && clericalNow.status === "pending"
+        ? { note: clericalNow.note, of_version_id: clericalNow.of_version_id, of_version_label: clericalNow.of_version_label, line: clericalLine(clericalNow) }
+        : null;
       if (!pending.step) {
         return res.json({
           step: null,
@@ -42686,6 +42705,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         totalSteps: pending.totalSteps,
         completedSteps: pending.completedSteps,
         isMajorRevision,
+        clerical,
         canCurrentUserApprove: canApprove,
         viaDelegation,
         editAccess: hasEdit,
@@ -42792,14 +42812,17 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         ...signedWithValues(o.signedWith)
       );
     const delegationDetails = delegatorUserId != null ? { via_delegation: true, delegator_user_id: delegatorUserId } : {};
+    // A clerical correction's one step (B13 part 2, server/policyClerical.ts): rejected, it isn't clerical and takes the full route.
+    const clericalStep = isClericalStepId(sqlite, pending.step.id);
     if (action === "rejected") {
       sqlite.prepare("UPDATE policy_documents SET status = 'draft', updated_at = datetime('now') WHERE id = ?").run(id);
+      if (clericalStep) settleClerical(sqlite, doc.current_version_id, "declined");
       writeAuditLog(sqlite, {
         labId,
         documentId: id,
         userId,
         action: "rejected",
-        details: { workflow_step_id: pending.step.id, comment: comment || null, ...delegationDetails },
+        details: { workflow_step_id: pending.step.id, comment: comment || null, ...(clericalStep ? { clerical_correction: "declined" } : {}), ...delegationDetails },
         ipAddress: o.ip ?? undefined,
         userAgent: o.userAgent,
       });
@@ -42819,6 +42842,36 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       ipAddress: o.ip ?? undefined,
       userAgent: o.userAgent,
     });
+    if (clericalStep) {
+      // Signed once by the medical director or designee: approved at the corrected version. Its review date stays where it was,
+      // since a correction is not a review; the version it corrects keeps every signature it had (policyMinorRevision.ts).
+      settleClerical(sqlite, doc.current_version_id, "approved");
+      sqlite.prepare(
+        `UPDATE policy_documents
+            SET status = 'approved', approved_version_id = current_version_id, effective_date = COALESCE(effective_date, date(?)), updated_at = datetime('now')
+          WHERE id = ?`
+      ).run(labToday(), id);
+      const info = clericalInfo(sqlite, doc.current_version_id);
+      writeAuditLog(sqlite, {
+        labId,
+        documentId: id,
+        userId,
+        action: "clerical_correction_approved",
+        details: {
+          workflow_step_id: pending.step.id,
+          version_id: doc.current_version_id,
+          version_label: info?.version_label ?? null,
+          corrects_version_id: info?.of_version_id ?? null,
+          corrects_version_label: info?.of_version_label ?? null,
+          what_was_fixed: info?.note ?? null,
+          ...delegationDetails,
+        },
+        ipAddress: o.ip ?? undefined,
+        userAgent: o.userAgent,
+      });
+      afterDocumentApproved(sqlite, id, sharedDocDeps);
+      return { status: 200, body: { ok: true, status: "approved", clerical_correction: true } };
+    }
     // If this was the final step, flip the document to approved and compute next_review_date.
     const after = getCurrentPendingStep(sqlite, id);
     if (!after.step && after.completedSteps >= after.totalSteps) {
@@ -42985,10 +43038,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
            WHERE id = ?`
         )
         .run(id);
+      // A clerical correction recalled before its signature takes the full route from here (server/policyClerical.ts).
+      const versionId = (sqlite.prepare("SELECT current_version_id AS v FROM policy_documents WHERE id = ?").get(id) as any)?.v;
+      const withdrawn = settleClerical(sqlite, versionId, "withdrawn");
       writeAuditLog(sqlite, {
         labId: req.scope.labId,
         documentId: id,
         userId: req.userId,
+        ...(withdrawn ? { details: { clerical_correction: "withdrawn", version_id: versionId } } : {}),
         action: "recalled",
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] as string | undefined,
@@ -43660,6 +43717,112 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         userAgent: req.headers["user-agent"] as string | undefined,
       });
       res.status(201).json({ version_id: versionId, version_number: nextVer, version_label: label, phiWarning: phiCheck?.message ?? null });
+    }
+  );
+
+  // POST /documents/:id/clerical-correction — a typo or formatting fix to the approved version (B13 part 2; server/policyClerical.ts).
+  // Multipart: file, what_was_fixed. The next minor version, waiting on one step: the medical director or designee signs it once
+  // before use (42 CFR 493.1251(d)). Until then Staff and share links read the approved version, as for any revision in review.
+  app.post(
+    "/api/labs/:labId/veritapolicy/documents/:id/clerical-correction",
+    authMiddleware,
+    labScopeMiddleware,
+    requireWriteAccess,
+    requireModuleEdit("veritapolicy"),
+    policyUpload.single("file"),
+    async (req: any, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: "Bad id" });
+      const sqlite = (db as any).$client;
+      const doc = sqlite
+        .prepare("SELECT lab_id, status, archived_at, current_version_id FROM policy_documents WHERE id = ?")
+        .get(id) as any;
+      if (!doc) return res.status(404).json({ error: "Not found" });
+      if (doc.lab_id !== req.scope.labId) return res.status(403).json({ error: "Wrong lab" });
+      if (doc.archived_at) return res.status(409).json({ error: "This document is archived.", code: "ARCHIVED" });
+      const followed = followedUploadProblem(sqlite, id);
+      if (followed) return res.status(409).json(followed);
+      if (doc.status !== "approved" || doc.current_version_id == null) {
+        return res.status(409).json({
+          error: "A clerical correction is made to the approved version. This document isn't approved right now, so upload a new version and send it through its approval route.",
+          code: "NOT_APPROVED",
+        });
+      }
+      const note = cleanClericalNote(req.body?.what_was_fixed);
+      if (!note.ok) return res.status(400).json({ error: note.error, code: "WHAT_WAS_FIXED" });
+      if (!req.file) return res.status(400).json({ error: "File required" });
+      const format = canonicalFormatFromMimeAndName(req.file.mimetype, req.file.originalname, req.file.buffer);
+      if (!format) {
+        return res.status(400).json({ error: `Accepted files: ${ACCEPTED_DOC_DESCRIPTION}. The file's contents must match its type.` });
+      }
+      const fileHash = hashBuffer(req.file.buffer);
+      const corrected = sqlite
+        .prepare("SELECT id, version_number, version_major, version_minor, file_hash_sha256 FROM policy_versions WHERE id = ?")
+        .get(doc.current_version_id) as any;
+      if (corrected?.file_hash_sha256 === fileHash) {
+        return res.status(400).json({ error: "This is the same file as the approved version. Upload the corrected file.", code: "SAME_FILE" });
+      }
+      // PHI guard (Q56 item 4): warn, never block, as for any upload. server/phiUploadCheck.ts
+      const phiCheck = await checkUploadForPhi(req.file.buffer, format);
+      const nextVer = (sqlite
+        .prepare("SELECT COALESCE(MAX(version_number), 0) + 1 AS n FROM policy_versions WHERE document_id = ?")
+        .get(id) as { n: number }).n;
+      const relativePath = buildVersionRelativePath(req.scope.labId, id, nextVer, format);
+      try {
+        writeVersionBuffer(relativePath, req.file.buffer);
+      } catch (err: any) {
+        console.error("[policy clerical-correction write]", err.message);
+        return res.status(500).json({ error: "Failed to persist file" });
+      }
+      const prior = sqlite
+        .prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE document_id = ?")
+        .all(id) as any[];
+      const parts = nextVersionParts(prior, false);
+      const label = `${parts.major}.${parts.minor}`;
+      const ofLabel = versionLabel(corrected);
+      const step = clericalStep(sqlite);
+      const versionId = sqlite.transaction(() => {
+        const ins = sqlite
+          .prepare(
+            `INSERT INTO policy_versions
+               (document_id, version_number, file_path, file_format, file_size_bytes, file_hash_sha256, change_summary,
+                is_major_revision, uploaded_by, uploaded_at, version_major, version_minor,
+                clerical_of_version_id, clerical_note, clerical_status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, datetime('now'), ?, ?, ?, ?, 'pending')`
+          )
+          .run(id, nextVer, relativePath, format, req.file.size, fileHash, `Clerical correction: ${note.note}`, req.userId,
+            parts.major, parts.minor, doc.current_version_id, note.note);
+        const vId = Number(ins.lastInsertRowid);
+        sqlite
+          .prepare("UPDATE policy_documents SET current_version_id = ?, status = 'in_review', updated_at = datetime('now') WHERE id = ?")
+          .run(vId, id);
+        writeAuditLog(sqlite, {
+          labId: req.scope.labId,
+          documentId: id,
+          userId: req.userId,
+          action: "clerical_correction_uploaded",
+          details: {
+            version_id: vId,
+            version_number: nextVer,
+            version_label: label,
+            corrects_version_id: doc.current_version_id,
+            corrects_version_label: ofLabel,
+            what_was_fixed: note.note,
+            workflow_step_id: step.id,
+            file_format: format,
+            file_size_bytes: req.file.size,
+            file_hash_sha256: fileHash,
+          },
+          ipAddress: req.ip,
+          userAgent: req.headers["user-agent"] as string | undefined,
+        });
+        return vId;
+      })();
+      tellStepSigners(req.scope.labId, [id], req.userId);
+      res.status(201).json({
+        version_id: versionId, version_number: nextVer, version_label: label, corrects_version_label: ofLabel,
+        status: "in_review", step_name: step.step_name, phiWarning: phiCheck?.message ?? null,
+      });
     }
   );
 

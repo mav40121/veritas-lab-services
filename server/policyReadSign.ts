@@ -29,6 +29,7 @@ import { checkAuthToken } from "./sessionAuth";
 import { staffOwnScope } from "./competencySelfEntry";
 import { employeeLoginAddress } from "./labGroups";
 import { labCarriesMinorRevisions } from "./policyMinorRevision";
+import { clericalChainsForLab } from "./policyClerical";
 import { writeAuditLog } from "./veritapolicyApproval";
 import { addendaToAssign } from "./policyAddenda";
 import { approvedReadVersionId, approvedReadVersionSql, revisionInProgress, revisionInProgressSql } from "./policyApprovedVersion";
@@ -228,10 +229,13 @@ export function signedLookup(sqlite: any, ctx: ReadSignContext): (doc: { id: num
     const emp = employeeOfUser.get(a.assigned_to_user_id);
     if (emp != null) add(a.document_id, emp, a.version_id);
   }
+  // A signed clerical correction carries the signatures on the version it corrected, in every lab (server/policyClerical.ts).
+  const chainOf = clericalChainsForLab(sqlite, labId);
   return (doc, employeeId) => {
     const list = versions.get(`${doc.id}:${employeeId}`);
     if (!list || doc.current_version_id == null) return false;
     if (list.includes(doc.current_version_id)) return true;
+    if (chainOf(doc.current_version_id).some((v) => list.includes(v))) return true;
     if (!carries) return false;
     const major = majorOf.get(doc.current_version_id);
     return major != null && list.some((v) => majorOf.get(v) === major);

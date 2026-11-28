@@ -514,6 +514,8 @@ interface PortalPolicy {
   typed_signature: string | null;
   carried_forward?: boolean;
   signed_version_label?: string | null;
+  // Clerical corrections since their signature, newest first (B13 part 2): what was fixed; the signature still counts.
+  clerical_changes?: { version_label: string | null; note: string; line: string }[];
   doc_number?: string | null;
   manual_path?: string | null;
   // Signed in the lab's prior system and carried over, not signed in VeritaAssure (Q207).
@@ -899,7 +901,13 @@ function StaffPortalPoliciesView({
             </div>
           ) : active.signed ? (
             <div className="border border-green-200 bg-green-50 rounded-lg p-4" data-testid="sp-policies-already-signed">
-              {active.carried_forward ? (
+              {active.carried_forward && active.clerical_changes?.length ? (
+                // A clerical correction (B13 part 2): say what was fixed, and that the director signed it as clerical.
+                <div className="text-sm font-medium text-green-900" data-testid="sp-policies-carried">
+                  You signed version {active.signed_version_label}
+                  {active.signed_at && <> on {new Date(active.signed_at).toLocaleString()}</>}. Version {active.version_label} only corrects clerical errors in it, signed by the medical director or designee, so no new signature is needed.
+                </div>
+              ) : active.carried_forward ? (
                 // Minor revisions (Q154): the signature is on an earlier version; say which, and that this is a minor change.
                 <div className="text-sm font-medium text-green-900" data-testid="sp-policies-carried">
                   You signed version {active.signed_version_label}
@@ -913,6 +921,11 @@ function StaffPortalPoliciesView({
               )}
               {active.typed_signature && (
                 <div className="text-xs text-green-800 mt-1">Signature on file: {active.typed_signature}</div>
+              )}
+              {!!active.clerical_changes?.length && (
+                <ul className="mt-2 list-disc pl-5 text-xs text-green-900" data-testid="sp-policies-clerical-changes">
+                  {active.clerical_changes.map((c) => <li key={`${c.version_label}-${c.note}`}>Version {c.version_label}: {c.note}</li>)}
+                </ul>
               )}
             </div>
           ) : (
@@ -1164,7 +1177,12 @@ function StaffPortalPoliciesView({
                       </div>
                     )}
                     {/* Minor revisions (Q154): the lab carries signatures forward, and staff are told the document changed. */}
-                    {p.carried_forward && (
+                    {/* A clerical correction since they signed (B13 part 2): what was fixed, and no new signature is needed. */}
+                    {p.clerical_changes?.length ? (
+                      <div className="text-xs text-amber-800 dark:text-amber-400" data-testid="sp-policies-row-clerical">
+                        Corrected since you signed{p.signed_version_label ? ` version ${p.signed_version_label}` : ""}: {p.clerical_changes.map((c) => c.note).join(" ")} A clerical correction, so no new signature is needed.
+                      </div>
+                    ) : p.carried_forward && (
                       <div className="text-xs text-amber-800 dark:text-amber-400" data-testid="sp-policies-row-updated">
                         Updated since you signed version {p.signed_version_label}. This is a minor revision, so no new signature is needed. Open it to see the current version.
                       </div>

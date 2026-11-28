@@ -18,6 +18,7 @@ import crypto from "crypto";
 import { labGroupSignerIds } from "./labGroups";
 import { seatTypeInLabSql } from "./seatContext";
 import { versionLabel } from "../shared/policyVersion";
+import { clericalPendingStep } from "./policyClerical";
 
 export const POLICY_STORAGE_ROOT =
   process.env.POLICY_STORAGE_ROOT || "/data/policies";
@@ -796,10 +797,12 @@ export function getCurrentPendingStep(
       "SELECT id, workflow_id, status, current_version_id FROM policy_documents WHERE id = ?"
     )
     .get(documentId) as any;
-  if (!doc || doc.status !== "in_review" || !doc.workflow_id) {
+  // A clerical correction not yet signed waits on its one step, whatever route the document sits on (server/policyClerical.ts).
+  const clerical = doc && doc.status === "in_review" ? clericalPendingStep(sqlite, doc.current_version_id) : null;
+  if (!doc || doc.status !== "in_review" || (!doc.workflow_id && !clerical)) {
     return { step: null, totalSteps: 0, completedSteps: 0 };
   }
-  const steps = sqlite
+  const steps = clerical ? [clerical] : sqlite
     .prepare(
       `SELECT id, workflow_id, step_order, step_name, required_role,
               specific_user_id, approver_group_id, allow_self_approval

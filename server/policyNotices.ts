@@ -27,6 +27,7 @@ import {
 } from "./veritapolicyApproval";
 import { versionLabel } from "../shared/policyVersion";
 import { DEFAULT_OVERDUE_SIGN_DAYS } from "../shared/policyNotices";
+import { clericalChainsForLab } from "./policyClerical";
 
 const SYSTEM_USER_ID = -1;
 const NOTICE_DAYS = 7;
@@ -303,6 +304,20 @@ export function overdueReadAndSign(sqlite: any, labId: number, days: number, tod
       WHERE d.lab_id = ? AND d.status = 'approved' AND d.archived_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM policy_doc_type_settings ts WHERE ts.lab_id = d.lab_id AND ts.doc_type = d.doc_type AND ts.requires_read_and_sign = 0)`
   ).all(labId) as any[];
+  // A signed clerical correction changed nothing anyone does, so its document has been in effect since the version it corrects
+  // (B13 part 2, server/policyClerical.ts); a correction doesn't restart anyone's overdue count.
+  const chainOf = clericalChainsForLab(sqlite, labId);
+  const inEffectOf = sqlite.prepare(
+    `SELECT COALESCE((SELECT MAX(s.signed_at) FROM policy_signoffs s WHERE s.document_id = ? AND s.version_id = ? AND s.action = 'approved'),
+                     (SELECT c.loaded_at FROM policy_carried_records c WHERE c.document_id = ? AND c.version_id = ?),
+                     (SELECT v.uploaded_at FROM policy_versions v WHERE v.id = ?)) AS at`
+  );
+  for (const d of docs) {
+    const chain = chainOf(d.current_version_id);
+    if (chain.length < 2) continue;
+    const root = chain[chain.length - 1];
+    d.in_effect_at = (inEffectOf.get(d.id, root, d.id, root, root) as any)?.at ?? d.in_effect_at;
+  }
   const docById = new Map<number, any>(docs.map((d) => [d.id, d]));
   const staffLab = staffLabIdFor(sqlite, labId);
   const added = new Map<number, string>((staffLab == null ? [] : sqlite.prepare("SELECT id, created_at FROM staff_employees WHERE lab_id = ?").all(staffLab) as any[])

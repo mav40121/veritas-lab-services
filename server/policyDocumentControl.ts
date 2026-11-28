@@ -15,6 +15,7 @@
 import { checkAuthToken } from "./sessionAuth";
 import { isVlsSupportUser, labAllowsVlsSupport } from "./vlsSupport";
 import { canUserApproveStepDelegated, isVersionMajorRevision, versionAuthorId, writeAuditLog } from "./veritapolicyApproval";
+import { clericalPendingStep } from "./policyClerical";
 import { staffOwnScope, staffSelfSeat } from "./competencySelfEntry";
 import { labTimeZoneById, labToday } from "./dateLocal";
 import { labNoticeSettings, notifyStepSigners } from "./policyNotices";
@@ -61,11 +62,17 @@ export function mayOpenEarlierVersions(sqlite: any, labId: number, documentId: n
   if (mayReadArchived(sqlite, labId, userId, hasModuleEditAccess)) return true;
   if (!staffSelfSeat(sqlite, userId, labId)) return false; // without edit, signing is done from My sign-offs
   const doc = sqlite.prepare("SELECT owner_user_id, manual_id, current_version_id, workflow_id FROM policy_documents WHERE id = ? AND lab_id = ?").get(documentId, labId) as any;
-  if (!doc?.workflow_id) return false;
+  // A clerical correction's signer compares it with the version it corrects, so its one step counts too (server/policyClerical.ts).
+  const clerical = doc ? clericalPendingStep(sqlite, doc.current_version_id) : null;
+  if (!doc?.workflow_id && !clerical) return false;
   const today = labToday(labTimeZoneById(sqlite, labId));
-  return (sqlite.prepare(
-    "SELECT required_role, specific_user_id, approver_group_id, allow_self_approval FROM policy_approval_steps WHERE workflow_id = ? AND archived_at IS NULL"
-  ).all(doc.workflow_id) as any[]).some((stepRow) => canUserApproveStepDelegated(sqlite, {
+  const steps = [
+    ...(doc.workflow_id ? sqlite.prepare(
+      "SELECT required_role, specific_user_id, approver_group_id, allow_self_approval FROM policy_approval_steps WHERE workflow_id = ? AND archived_at IS NULL"
+    ).all(doc.workflow_id) as any[] : []),
+    ...(clerical ? [clerical] : []),
+  ];
+  return steps.some((stepRow) => canUserApproveStepDelegated(sqlite, {
     userId, labId, documentOwnerId: versionAuthorId(sqlite, doc), stepRow, isMajorRevision: isVersionMajorRevision(sqlite, doc.current_version_id), manualId: doc.manual_id ?? null,
   }, today).ok);
 }
