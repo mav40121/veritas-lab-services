@@ -119,6 +119,8 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/veritapolicy/documents/:id/addenda": "write a lab's addendum",
   "DELETE /api/labs/:labId/veritapolicy/documents/:id/addenda/:addendumId": "take a lab's addendum off",
   "POST /api/labs/:labId/veritapolicy/documents/:id/recertify": "recertify a policy",
+  // A clerical correction goes straight to the director's signature (B13 part 2), so it is the lab's own change to make.
+  "POST /api/labs/:labId/veritapolicy/documents/:id/clerical-correction": "correct an approved policy",
   "POST /api/labs/:labId/veritapolicy/attestations/:id/complete": "attest a policy",
   "POST /api/labs/:labId/veritapolicy/attestations/:id/score-quiz": "score a policy attestation quiz",
   "POST /api/labs/:labId/veritapolicy/delegations": "delegate policy approval",

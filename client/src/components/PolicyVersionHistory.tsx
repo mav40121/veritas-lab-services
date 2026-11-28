@@ -21,7 +21,15 @@ export interface PolicyVersionRow {
   uploaded_at: string | null;
   standing?: VersionStanding;
   in_use_label?: string | null;
+  clerical?: { of_version_label: string | null; note: string; status: string; line: string } | null;
 }
+
+// Where a clerical correction stands, when it isn't signed (an approved one needs no word).
+const CLERICAL_STATE: Record<string, string> = {
+  pending: "waiting for the medical director or designee",
+  declined: "rejected as not clerical",
+  withdrawn: "recalled",
+};
 
 export const versionName = (v: PolicyVersionRow) => v.version_label ?? String(v.version_number);
 
@@ -65,7 +73,12 @@ export function PolicyVersionHistory({ versions, canOpen, viewingId, fmtDate, on
                 {canOpen && <span className={`ml-2 inline-flex px-1.5 rounded text-[10px] border ${CHIP[standing]}`}>{STANDING_LABEL[standing]}</span>}
                 <span className="ml-2 text-muted-foreground">{v.file_format?.toUpperCase()}</span>
                 <span className="ml-2 text-muted-foreground">uploaded {fmtDate(v.uploaded_at)}</span>
-                {v.change_summary && <span className="ml-2 italic text-muted-foreground">- {v.change_summary}</span>}
+                {v.clerical ? (
+                  // A clerical correction (B13 part 2) says which version it corrects, what was fixed and, until signed, where it stands.
+                  <span className="ml-2 italic text-muted-foreground" data-testid={`version-clerical-${v.id}`}>
+                    - {v.clerical.line}{CLERICAL_STATE[v.clerical.status] ? ` (${CLERICAL_STATE[v.clerical.status]})` : ""}
+                  </span>
+                ) : v.change_summary && <span className="ml-2 italic text-muted-foreground">- {v.change_summary}</span>}
               </span>
               <span className="flex items-center gap-2">
                 <span className="font-mono text-[10px] text-muted-foreground">{v.file_hash_sha256?.slice(0, 12)}…</span>

@@ -35,6 +35,7 @@ import { PolicyShareLinks } from "@/components/PolicyShareLinks";
 import { ArchivedDocumentsDialog, type ArchivedDocument } from "@/components/ArchivedDocumentsDialog";
 import { BulkApproveDialog, type BulkApproveItem } from "@/components/BulkApproveDialog";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
+import { ClericalCorrectionDialog, ClericalSignNote } from "@/components/ClericalCorrectionDialog";
 import { DcEmailNotices } from "@/components/DcEmailNotices";
 import { DocumentAddenda, SystemDocumentChip, SystemDocumentPanel, SystemDocumentsNotice, type SharedDetail, type SystemDocumentMark } from "@/components/SystemDocumentPanel";
 import { SendSystemDocumentDialog } from "@/components/SendSystemDocumentDialog";
@@ -76,6 +77,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Users,
+  SpellCheck2,
 } from "lucide-react";
 
 // Standard reviewer reject phrases (#39 MediaLab parity). Clickable in the
@@ -814,6 +816,8 @@ export default function VeritaPolicyMyPoliciesPage() {
   const [newVersionSummary, setNewVersionSummary] = useState("");
   const [newVersionIsMajor, setNewVersionIsMajor] = useState(false);
   const [newVersionUploading, setNewVersionUploading] = useState(false);
+  // A clerical correction of the approved version (B13 part 2; components/ClericalCorrectionDialog.tsx).
+  const [clericalDoc, setClericalDoc] = useState<PolicyDocument | null>(null);
 
   const openNewVersion = (doc: PolicyDocument) => {
     setNewVersionDoc(doc);
@@ -2203,6 +2207,18 @@ export default function VeritaPolicyMyPoliciesPage() {
                               <Upload size={12} />
                             </Button>
                           )}
+                          {doc.status === "approved" && !["following", "retired"].includes(doc.system_document?.state ?? "") && (
+                            <Button hidden={isReadOnly}
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setClericalDoc(doc)}
+                              title="Clerical correction: fix a typo or formatting in the approved version; the medical director or designee signs it once"
+                              aria-label="Clerical correction"
+                              data-testid={`clerical-${doc.id}`}
+                            >
+                              <SpellCheck2 size={12} />
+                            </Button>
+                          )}
                           {doc.status === "in_review" &&
                             pendingReviews.some((p) => p.document_id === doc.id) && (
                               <>
@@ -3167,6 +3183,7 @@ export default function VeritaPolicyMyPoliciesPage() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
+            <ClericalSignNote labId={activeLabId} documentId={signDoc?.id ?? null} />
             <SignaturePrompt
               cred={signCred}
               typedName={signTypedName}
@@ -3230,6 +3247,17 @@ export default function VeritaPolicyMyPoliciesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ── Clerical correction (B13 part 2) ─────────────────────── */}
+      <ClericalCorrectionDialog
+        labId={activeLabId}
+        doc={clericalDoc}
+        onClose={() => setClericalDoc(null)}
+        onDone={() => {
+          invalidateAll();
+          queryClient.invalidateQueries({ queryKey: [`/api/labs/${activeLabId}/veritapolicy/pending-reviews`] });
+        }}
+      />
 
       {/* ── Upload new version modal ─────────────────────────────── */}
       <Dialog
