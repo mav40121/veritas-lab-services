@@ -508,7 +508,7 @@ async function main() {
       if (!sqlite.prepare("SELECT 1 FROM staff_competency_schedules WHERE employee_id = ?").get(emp)) sqlite.prepare("INSERT INTO staff_competency_schedules (employee_id, lab_id) VALUES (?, ?)").run(emp, rosterLab(emp));
       sqlite.prepare("UPDATE staff_competency_schedules SET annual_due_at = ? WHERE employee_id = ?").run(dueSoon, emp);
     }
-    const quiz = await call("POST", `/api/veritacomp/programs/${techProg}/quizzes`, { title: "Made-up quiz", questions: [{ id: "q1", question: "Which?", options: ["a", "b"], correct_answer: "a" }] }, OWNER.token);
+    const quiz = await call("POST", `/api/veritacomp/programs/${techProg}/quizzes`, { passScore: 100, title: "Made-up quiz", questions: [{ id: "q1", question: "Which?", options: ["a", "b"], correct_answer: "a" }] }, OWNER.token);
     sqlite.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?").run(labId, quiz.j.id);
     const assigned = await call("POST", `/api/veritacomp/quizzes/${quiz.j.id}/assignments`, { staff_employee_ids: [zorkId, annId] }, OWNER.token);
     check("21. fixture: a coworker with a signed method, entries, a program record, a due milestone and a quiz", zorkSigned.s === 200 && zorkRec.s === 200 && !!zRec && assigned.s === 200 && notOnAnnsRecord > 0, `${zorkSigned.s} ${zorkRec.s} ${assigned.s}`);

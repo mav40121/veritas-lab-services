@@ -62,7 +62,7 @@ const QUESTIONS = [
   { id: "q3", question: "Made-up question: how long is the made-up reagent stable?", options: ["A. 1 day", "B. 7 days", "C. 30 days"], correct_answer: "C", explanation: "Made-up explanation three." },
   { id: "q4", question: "Made-up question: who reviews a made-up shift?", options: ["A. The supervisor", "B. Nobody", "C. The courier"], correct_answer: "A", explanation: "Made-up explanation four." },
 ];
-const quizId = (await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Chemistry Quiz", questions: QUESTIONS }, owner.token)).j.id;
+const quizId = (await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Chemistry Quiz", questions: QUESTIONS }, owner.token)).j.id;
 scratch((d) => d.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?").run(labId, quizId));
 const assigned = await call("POST", `/api/veritacomp/quizzes/${quizId}/assignments`, { staff_employee_ids: [samId, zedId] }, owner.token);
 // Attempt 1 on each staff login, through the same route the quiz screen uses: Sam gets 3 of 4 (75%, Fail), Zed all 4 (Pass).

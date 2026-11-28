@@ -90,7 +90,7 @@ async function main() {
       { id: "q1", question: "Made-up one?", options: ["True", "False"], correct_answer: "A" },
       { id: "q2", question: "Made-up two?", options: ["Image A", "Image B"], correct_answer: "B" },
     ];
-    const quizId = Number((await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Gram Stain Quiz", questions: QUESTIONS }, OWNER.token, labA)).j.id);
+    const quizId = Number((await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Gram Stain Quiz", questions: QUESTIONS }, OWNER.token, labA)).j.id);
     sqlite.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id = ?").run(labA, quizId);
     await call("POST", `/api/veritacomp/quizzes/${quizId}/assignments`, { staff_employee_ids: [samId, zedId] }, EDITOR.token, labA);
     const take = async (u: { token: string }, sid: number, picks: string[]) => {

@@ -75,8 +75,8 @@ async function main() {
       { id: "q1", question: "Made-up one?", options: ["True", "False"], correct_answer: "A", explanation: "Made-up reason one." },
       { id: "q2", question: "Made-up two?", options: ["Image A", "Image B"], correct_answer: "B", explanation: "Made-up reason two." },
     ];
-    const madeAuto = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Auto Quiz", questions: QUESTIONS, autoRetake: true }, EDITOR.token, labA);
-    const madeOff = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Manual Quiz", questions: QUESTIONS }, EDITOR.token, labA);
+    const madeAuto = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Auto Quiz", questions: QUESTIONS, autoRetake: true }, EDITOR.token, labA);
+    const madeOff = await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Manual Quiz", questions: QUESTIONS }, EDITOR.token, labA);
     const autoId = Number(madeAuto.j.id), offId = Number(madeOff.j.id);
     sqlite.prepare("UPDATE competency_quizzes SET lab_id = ? WHERE id IN (?, ?)").run(labA, autoId, offId);
     const stored = (id: number) => Number((sqlite.prepare("SELECT auto_retake FROM competency_quizzes WHERE id = ?").get(id) as any).auto_retake);

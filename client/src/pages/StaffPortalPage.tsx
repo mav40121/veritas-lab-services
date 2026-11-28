@@ -33,6 +33,7 @@ import { shownOptions, optionIndexFor } from "@shared/quizOptions";
 import { voidedLine } from "@shared/quizAttemptVoid";
 import { nextAttemptLine } from "@shared/quizAutoRetake";
 import { isChoiceOf, unansweredMessage } from "@shared/quizGrading";
+import { passScoreText } from "@shared/quizPassScore";
 import { clearAuth } from "@/lib/auth";
 import { useAuth } from "@/components/AuthContext";
 import { useLabRoute } from "@/hooks/useLabRoute";
@@ -1963,6 +1964,8 @@ interface PortalQuiz {
   voided?: boolean;
   voided_at?: string | null;
   void_reason?: string | null;
+  // A taken attempt's recorded passing score, or an open one's quiz's own (shared/quizPassScore.ts).
+  pass_score?: number | null;
 }
 // A retake is a new assignment with the next attempt number (2026-11-11); attempt 1 reads as it always did.
 const attemptLabel = (q: PortalQuiz) => ((q.attempt_no ?? 1) > 1 ? `Attempt ${q.attempt_no}` : "");
@@ -1972,6 +1975,8 @@ interface PortalQuizTakePayload {
   title: string;
   question_format: string;
   randomize_questions: number;
+  // The quiz's passing score (shared/quizPassScore.ts).
+  pass_score: number;
   status: "assigned" | "completed";
   questions: Array<{ id: string; question: string; type?: string; options: string[]; image?: string | null }>;
 }
@@ -1979,6 +1984,8 @@ interface PortalQuizResultPayload {
   id: number;
   score: number;
   passed: boolean;
+  // The passing score this attempt was graded at (shared/quizPassScore.ts).
+  pass_score?: number;
   date_taken: string;
   question_format: string;
   already_completed: boolean;
@@ -2105,8 +2112,8 @@ function StaffPortalQuizzesView({
             </button>
           </div>
           <div className={`rounded-lg border p-4 mb-4 ${result.passed ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-950/20" : "border-red-300 bg-red-50 dark:bg-red-950/20"}`}>
-            <div className="text-sm font-semibold">
-              Score: {result.score}%, {result.passed ? "PASS" : "Not passed"}
+            <div className="text-sm font-semibold" data-testid="sp-quiz-result-line">
+              Score: {result.score}%, {result.passed ? "PASS" : "Not passed"}{result.pass_score != null ? ` (${passScoreText(result.pass_score).toLowerCase()})` : ""}
             </div>
             {result.already_completed && (
               <div className="text-xs text-muted-foreground mt-1 italic">
@@ -2183,7 +2190,8 @@ function StaffPortalQuizzesView({
             </button>
           </div>
           <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Take a Quiz</div>
-          <h2 className="font-serif text-lg font-bold mb-4">{taking.title}</h2>
+          <h2 className="font-serif text-lg font-bold mb-1">{taking.title}</h2>
+          <div className="text-xs text-muted-foreground mb-4" data-testid="sp-quiz-pass-score">{passScoreText(taking.pass_score)}</div>
 
           <div className="border border-border rounded-lg bg-card p-4 mb-3" data-testid="sp-quiz-question">
             <div className="text-xs text-muted-foreground mb-2">Question {currentQ + 1} of {taking.questions.length}</div>
@@ -2332,6 +2340,7 @@ function StaffPortalQuizzesView({
                             {attemptLabel(q) ? <span className="mr-2 font-semibold" data-testid="sp-quiz-attempt">{attemptLabel(q)}</span> : null}
                             {q.due_date ? `Due ${q.due_date}` : "No due date"}
                             {overdue ? <span className="ml-2 text-red-600 font-semibold">Overdue</span> : null}
+                            {q.pass_score != null ? <span className="ml-2" data-testid="sp-quiz-card-pass">{passScoreText(q.pass_score)}</span> : null}
                           </div>
                         </div>
                         <span className="text-xs text-teal-700 font-medium">{"Start ->"}</span>
@@ -2356,6 +2365,7 @@ function StaffPortalQuizzesView({
                           {attemptLabel(q) ? <span className="mr-2 font-semibold">{attemptLabel(q)}</span> : null}
                           {q.completed_at ? `Completed ${labDayOf(q.completed_at)}` : ""}
                           {q.score != null ? <span className="ml-2">Score: <span className="font-semibold">{q.score}%</span></span> : null}
+                          {q.score != null && q.pass_score != null ? <span className="ml-2">({passScoreText(q.pass_score).toLowerCase()})</span> : null}
                         </div>
                         {q.voided && (
                           <div className="text-[11px] text-muted-foreground mt-0.5" data-testid={`sp-quiz-voided-${q.assignment_id}`}>

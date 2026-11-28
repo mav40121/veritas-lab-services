@@ -54,7 +54,7 @@ const send = (url, body, method = "POST", h = H) => fetch(url, { method, headers
 // A real 1 x 1 PNG.
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const q = (id, image) => ({ id, question: `QA picture question ${id}`, type: "multiple_choice", options: ["A. one", "B. two", "C. three", "D. four"], correct_answer: "B", explanation: "QA", ...(image === undefined ? {} : { image }) });
-const quizBody = (questions, extra = {}) => ({ title: "QA quiz pictures", questions, ...extra });
+const quizBody = (questions, extra = {}) => ({ passScore: 100, title: "QA quiz pictures", questions, ...extra });
 
 const r1 = await send(`${API}/veritacomp/programs/${program}/quizzes`, quizBody([q("q1", PNG), q("q2")], { randomizeQuestions: true, questionFormat: "html" }));
 const quiz = await j(r1);

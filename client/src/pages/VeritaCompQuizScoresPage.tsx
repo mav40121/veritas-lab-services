@@ -22,7 +22,7 @@ export default function VeritaCompQuizScoresPage() {
       <div>
         <h1 className="text-2xl font-bold" data-testid="quiz-scores-title">{ownOnly ? "My quiz scores" : "Quiz scores"}</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          {ownOnly ? "Your" : "Every"} scored competency quiz{ownOnly ? "" : " in this lab"}, newest first: assigned quizzes taken on a staff login, quizzes given on a record, and scores entered on Element 6. A VeritaComp quiz passes at 100%.
+          {ownOnly ? "Your" : "Every"} scored competency quiz{ownOnly ? "" : " in this lab"}, newest first: assigned quizzes taken on a staff login, quizzes given on a record, and scores entered on Element 6. Each quiz passes at the passing score your laboratory set for it, shown beside its score.
         </p>
       </div>
       {activeLabId ? <QuizScoresList labId={Number(activeLabId)} /> : <div className="text-sm text-muted-foreground">Open a lab first.</div>}

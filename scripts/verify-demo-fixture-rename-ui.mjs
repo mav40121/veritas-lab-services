@@ -178,7 +178,7 @@ const email = `demorename-${Date.now()}@example.test`;
 const owner = await call("POST", "/api/auth/register", { email, password: ["Demo", "rename", "77!"].join("-"), name: "Made Up Director", hipaa_acknowledged: true });
 const labId = (await call("POST", "/api/admin/provision-demo-lab", { secret: ADMIN, ownerEmail: email, labName: "Made-up Placeholder Lab", plan: "hospital" })).labId;
 const prog = (await call("POST", `/api/labs/${labId}/competency/programs`, { name: "Made-up Program", department: "Chemistry", type: "technical", methodGroups: [{ name: "Made-up Group", instruments: ["Made-up Analyzer"], analytes: [] }] }, owner.token)).id;
-await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { title: "Made-up Quiz", questions: [{ id: "q1", question: "Made-up question?", options: ["A. one", "B. two"], correct_answer: "A", explanation: "" }] }, owner.token);
+await call("POST", `/api/veritacomp/programs/${prog}/quizzes`, { passScore: 100, title: "Made-up Quiz", questions: [{ id: "q1", question: "Made-up question?", options: ["A. one", "B. two"], correct_answer: "A", explanation: "" }] }, owner.token);
 scratch((d) => { d.prepare("UPDATE users SET has_completed_onboarding = 1, onboarding_seen = 1 WHERE email = ?").run(email); d.prepare("UPDATE labs SET has_completed_onboarding = 1, clia_number = '99D9999995' WHERE id = ?").run(labId); });
 const signedIn = await open();
 const me = await call("GET", "/api/auth/me", undefined, owner.token);

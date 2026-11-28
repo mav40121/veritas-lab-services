@@ -2006,6 +2006,9 @@ const compQuizNewCols: [string, string][] = [
   // a flat string description. Per-quiz flag so legacy plain-text quizzes
   // keep rendering as plain text.
   ["question_format", "TEXT DEFAULT 'plain'"],
+  // 2026-11-28 (Michael, option 1; shared/quizPassScore.ts): the passing score the laboratory typed, a whole percent 1-100.
+  // NULL on a quiz made before, which grades at 100 as it always did. No default: the create routes refuse a quiz without one.
+  ["pass_score", "INTEGER"],
 ];
 for (const [col, colType] of compQuizNewCols) {
   if (!compQuizColNames.includes(col)) {
@@ -2047,6 +2050,9 @@ const compQuizResultsNewCols: [string, string][] = [
   ["voided_at", "TEXT"],
   ["voided_by_user_id", "INTEGER"],
   ["void_reason", "TEXT"],
+  // 2026-11-28 (shared/quizPassScore.ts): the passing score this attempt was graded against, so a later change to the quiz
+  // never re-judges it. NULL on an attempt from before, which was graded at 100.
+  ["pass_score", "INTEGER"],
 ];
 for (const [col, colType] of compQuizResultsNewCols) {
   if (!compQuizResultsColNames.includes(col)) {

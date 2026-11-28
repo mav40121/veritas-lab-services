@@ -8,12 +8,13 @@
 // No answers, no answer key, nothing about the questions: the quiz card's Results keeps those. GET
 // /api/labs/:labId/competency/quiz-scores and its .xlsx in routes.ts call these; shared/quizScores.ts filters both.
 import { personKey, sortQuizScores, SOURCE_LABEL, RESULT_LABEL, type QuizScoreRow } from "../shared/quizScores";
+import { recordedPassScore } from "../shared/quizPassScore";
 
 const nameOf = (first: any, last: any, fallback: any) => `${first || ""} ${last || ""}`.trim() || String(fallback || "").trim() || "Unnamed";
 
 export function quizScoreRows(sqlite: any, labId: number): QuizScoreRow[] {
   const results = sqlite.prepare(
-    `SELECT qr.id, qr.quiz_id, qr.score, qr.passed, qr.date_taken, qr.source, qr.voided_at, qr.void_reason,
+    `SELECT qr.id, qr.quiz_id, qr.score, qr.passed, qr.pass_score, qr.date_taken, qr.source, qr.voided_at, qr.void_reason,
             COALESCE(qr.staff_employee_id, ce.staff_employee_id) AS staff_employee_id, ce.id AS competency_employee_id,
             ce.name AS ce_name, ce.title AS ce_title, se.first_name, se.last_name, se.title AS se_title,
             q.title AS quiz_title, q.method_group_name, qa.attempt_no
@@ -39,6 +40,8 @@ export function quizScoreRows(sqlite: any, labId: number): QuizScoreRow[] {
       attempt_no: assigned ? Number(r.attempt_no ?? 1) : null,
       date_taken: r.date_taken || null,
       score: r.score != null ? Number(r.score) : null,
+      // The passing score the attempt was graded at (shared/quizPassScore.ts; 100 for one from before).
+      pass_score: recordedPassScore(r),
       // A voided attempt (server/quizAttemptVoid.ts) reads Voided whatever it scored.
       result: r.voided_at ? "voided" : Number(r.passed) === 1 ? "pass" : "fail",
       ...(r.voided_at ? { void_reason: r.void_reason ?? null } : {}),
@@ -96,6 +99,8 @@ export function quizScoreRows(sqlite: any, labId: number): QuizScoreRow[] {
       attempt_no: null,
       date_taken: date,
       score,
+      // A typed score has no passing score on file: the evaluator marks the element.
+      pass_score: null,
       result: Number(it.passed) === 1 ? "pass" : "not_marked",
     });
   }
@@ -109,7 +114,7 @@ export function rowsForPerson(rows: QuizScoreRow[], staffEmployeeId: number): Qu
 
 export const QUIZ_SCORE_COLUMNS: Array<[string, number]> = [
   ["Date Taken", 12], ["Person", 24], ["Title", 20], ["Quiz", 34], ["Covers", 26],
-  ["Attempt", 8], ["Score (%)", 9], ["Result", 11], ["Recorded As", 19],
+  ["Attempt", 8], ["Score (%)", 9], ["Result", 11], ["Recorded As", 19], ["Passing Score (%)", 10],
 ];
 
 // Header and footer codes treat & as a control character.
@@ -173,13 +178,13 @@ export async function buildQuizScoresWorkbook(
   const people = new Set(rows.map(personKey)).size;
   const count = (res: string) => rows.filter((x) => x.result === res).length;
   section("About this workbook");
-  body(`The Quiz Scores sheet lists ${ownOnly ? "your" : "every"} scored competency quiz in VeritaComp for this laboratory, one row per attempt, newest first: the date taken, the person, the quiz, what it covers, the attempt number for an assigned quiz, the score and the result. It holds three kinds of score: a quiz assigned to a staff member and taken on their own login, a quiz an evaluator gave on a competency record, and a score typed on a record's Element 6 for a quiz taken outside VeritaComp.`);
+  body(`The Quiz Scores sheet lists ${ownOnly ? "your" : "every"} scored competency quiz in VeritaComp for this laboratory, one row per attempt, newest first: the date taken, the person, the quiz, what it covers, the attempt number for an assigned quiz, the score, the result and the passing score it was graded at. It holds three kinds of score: a quiz assigned to a staff member and taken on their own login, a quiz an evaluator gave on a competency record, and a score typed on a record's Element 6 for a quiz taken outside VeritaComp.`);
   blank();
   section("What this export covers");
   body(`${rows.length} score${rows.length === 1 ? "" : "s"} for ${people} ${people === 1 ? "person" : "people"}: ${count("pass")} Pass, ${count("fail")} Fail, ${count("not_marked")} Not marked${count("voided") ? `, ${count("voided")} Voided` : ""}.${filtered ? " These are the rows the screen's filters showed when the workbook was downloaded." : ""} Exported ${today}.`);
   blank();
   section("How to use this workbook");
-  body("Filter Person to see one person's scores, Quiz to see everyone who took one quiz, or Result to find the attempts that need a retake. A VeritaComp quiz passes at 100%. A score typed on Element 6 reads Pass when the element is marked Pass and Not marked otherwise; the evaluator decides it on the record. The answers given on each attempt stay in VeritaComp, under Results on the quiz.");
+  body("Filter Person to see one person's scores, Quiz to see everyone who took one quiz, or Result to find the attempts that need a retake. A VeritaComp quiz passes at the passing score the laboratory set for it, shown in the Passing Score column for each attempt; a quiz made before passing scores could be set passes at 100%. A score typed on Element 6 reads Pass when the element is marked Pass and Not marked otherwise; the evaluator decides it on the record. The answers given on each attempt stay in VeritaComp, under Results on the quiz.");
   blank();
   section("Disclaimer");
   body("This workbook lists what is recorded in VeritaComp. It does not decide anyone's competency; the competency record signed by the evaluator does. VeritaAssure does not certify regulatory compliance and does not advise on whether a given person meets a specific CLIA or accreditation requirement.");
@@ -216,12 +221,12 @@ export async function buildQuizScoresWorkbook(
     const resultText = row.result === "voided" && row.void_reason ? `Voided: ${row.void_reason}` : RESULT_LABEL[row.result];
     const out = ws.addRow([
       row.date_taken ?? "", row.person_name, row.person_title ?? "", row.quiz_title, row.covers ?? "",
-      row.attempt_no ?? "", row.score ?? "", resultText, SOURCE_LABEL[row.source],
+      row.attempt_no ?? "", row.score ?? "", resultText, SOURCE_LABEL[row.source], row.pass_score ?? "",
     ]);
     const even = (i + 2) % 2 === 0;
     out.eachCell({ includeEmpty: true }, (cell, col) => {
       cell.font = { name: "Calibri", size: 10, color: { argb: "FF28251D" } };
-      cell.alignment = { vertical: "middle", wrapText: true, ...(col === 6 || col === 7 ? { horizontal: "center" as const } : {}) };
+      cell.alignment = { vertical: "middle", wrapText: true, ...(col === 6 || col === 7 || col === 10 ? { horizontal: "center" as const } : {}) };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: even ? "FFEBF3F8" : "FFFFFFFF" } };
       cell.border = border;
       if (col === 8) cell.font = { name: "Calibri", bold: true, size: 10, color: { argb: color[row.result] } };

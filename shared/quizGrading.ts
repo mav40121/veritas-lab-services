@@ -4,6 +4,7 @@
 // that no earlier answer took, so two questions sharing an id (Redington 2026-11-19, before ids were made unique) are graded
 // against their own keys, and the same answer sent twice can't count twice (it could pass a quiz by repetition).
 import { shownOptions } from "./quizOptions";
+import { passesAt } from "./quizPassScore";
 
 export interface SubmittedAnswer { question_id?: unknown; selected_answer?: unknown }
 export interface GradedAnswer { question_id: unknown; selected_answer: unknown; correct: boolean }
@@ -14,8 +15,10 @@ export interface QuizGrade {
   correct: number;
   /** Whole percent of the quiz's questions answered right. */
   score: number;
-  /** 100% passes. */
+  /** The score is at least the quiz's passing score (shared/quizPassScore.ts passesAt). */
   passed: boolean;
+  /** The passing score it was graded against, recorded on the result. */
+  passScore: number;
   /** 1-based positions of the questions with no answer that is one of their own choices. */
   unanswered: number[];
   /** Each question's graded answer, by the question's position (null when none was sent for it). */
@@ -30,7 +33,8 @@ export function isChoiceOf(question: any, letter: unknown): boolean {
   return shownOptions(question?.options).some((o) => o.letter === letter);
 }
 
-export function gradeQuizAnswers(questions: readonly any[], answers: readonly SubmittedAnswer[]): QuizGrade {
+/** `passScore` is the quiz's own (passScoreOf); every caller passes it, so no grader can fall back to a number of its own. */
+export function gradeQuizAnswers(questions: readonly any[], answers: readonly SubmittedAnswer[], passScore: number): QuizGrade {
   const byQuestion: Array<GradedAnswer | null> = questions.map(() => null);
   const answeredAt = new Set<number>();
   let correct = 0;
@@ -49,7 +53,7 @@ export function gradeQuizAnswers(questions: readonly any[], answers: readonly Su
   });
   const score = questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0;
   const unanswered = questions.map((_, i) => i).filter((i) => !answeredAt.has(i)).map((i) => i + 1);
-  return { graded, correct, score, passed: score === 100, unanswered, byQuestion };
+  return { graded, correct, score, passed: passesAt(correct, questions.length, passScore), passScore, unanswered, byQuestion };
 }
 
 /** What the staff attempt route says when a question has no answer. */

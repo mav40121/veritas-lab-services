@@ -41,23 +41,23 @@ check("2f. repeatedQuestionIds names q8 and q9 on quiz 14, none once fixed", JSO
 
 // gradeQuizAnswers on the stored (repeated) shape
 const keys = Q14.map((q) => ({ question_id: q.id, selected_answer: q.correct_answer }));
-const allRight = gradeQuizAnswers(Q14, keys);
+const allRight = gradeQuizAnswers(Q14, keys, 100);
 check("3a. every key chosen on quiz 14 as stored scores 100% and Pass (the old rule scored 82%: questions 8 and 9 read Wrong)",
   allRight.score === 100 && allRight.passed && allRight.graded.every((g) => g.correct) && allRight.unanswered.length === 0, JSON.stringify(allRight));
 // The 11/19 attempt's letters: on the old screen a pick on question 8 or 9 replaced 6 or 7's (shared id), so 6 held B and 7 held C.
 const attempt = ["A", "A", "A", "A", "B", "B", "C", "B", "C", "B", "B"].map((s, i) => ({ question_id: Q14[i].id, selected_answer: s }));
 const old = attempt.filter((a) => { const q = Q14.find((qq) => qq.id === a.question_id)!; return a.selected_answer === q.correct_answer; }).length;
-const now = gradeQuizAnswers(Q14, attempt);
+const now = gradeQuizAnswers(Q14, attempt, 100);
 check("3b. that attempt: the old rule's 7 of 11 (64%, stored) against the new rule's 9 of 11 (82%); questions 6 and 7 stay wrong (their answers were overwritten), 8 and 9 read right",
   old === 7 && now.correct === 9 && now.score === 82 && JSON.stringify(now.graded.map((g) => g.correct)) === JSON.stringify([true, true, true, true, true, false, false, true, true, true, true]),
   `${old} ${now.correct} ${JSON.stringify(now.graded.map((g) => g.correct))}`);
 check("3c. question 7 held C, which isn't one of its two choices: it counts as unanswered (the stop the lab asked for)", JSON.stringify(now.unanswered) === "[7]", JSON.stringify(now.unanswered));
-const repeated = gradeQuizAnswers([{ id: "q1", options: two, correct_answer: "A" }, { id: "q2", options: two, correct_answer: "B" }], [{ question_id: "q1", selected_answer: "A" }, { question_id: "q1", selected_answer: "A" }]);
+const repeated = gradeQuizAnswers([{ id: "q1", options: two, correct_answer: "A" }, { id: "q2", options: two, correct_answer: "B" }], [{ question_id: "q1", selected_answer: "A" }, { question_id: "q1", selected_answer: "A" }], 100);
 check("3d. the same right answer sent twice counts once: 50% and question 2 unanswered (the old rule scored 100%, Pass)", repeated.score === 50 && !repeated.passed && JSON.stringify(repeated.unanswered) === "[2]", JSON.stringify(repeated));
-const shuffled = gradeQuizAnswers(fixed.questions, [...fixed.questions].reverse().map((q) => ({ question_id: q.id, selected_answer: q.correct_answer })));
+const shuffled = gradeQuizAnswers(fixed.questions, [...fixed.questions].reverse().map((q) => ({ question_id: q.id, selected_answer: q.correct_answer })), 100);
 check("3e. answers in another order (a randomized quiz) still pair by id: 100%", shuffled.score === 100 && shuffled.byQuestion.every((g, i) => g?.question_id === fixed.questions[i].id));
-check("3f. a number id matches its string form, as the old screens sent", gradeQuizAnswers([{ id: 7, options: two, correct_answer: "A" }], [{ question_id: "7", selected_answer: "A" }]).score === 100);
-const none = gradeQuizAnswers(Q14, []);
+check("3f. a number id matches its string form, as the old screens sent", gradeQuizAnswers([{ id: 7, options: two, correct_answer: "A" }], [{ question_id: "7", selected_answer: "A" }], 100).score === 100);
+const none = gradeQuizAnswers(Q14, [], 100);
 check("3g. no answers: 0%, every question unanswered", none.score === 0 && none.unanswered.length === 11);
 
 // isChoiceOf and the message

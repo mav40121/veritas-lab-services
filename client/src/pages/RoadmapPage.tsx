@@ -61,7 +61,7 @@ const completedItems: RoadmapItem[] = [
   {
     title: "VeritaComp™ - Competency Assessment Management",
     description:
-      "Manages technical (6-element assessment per method group), waived (2-of-4 method selection), and non-technical (supervisor checklist) competency. Generates PDF records with per-element documentation fields. Element 6 problem-solving quiz engine is live: directors author quizzes in-app or upload JSON, edit questions in place, and attach a quiz to any method groups in their program. Each quiz requires a 100% score to pass; the full quiz and graded answers append to the competency PDF.",
+      "Manages technical (6-element assessment per method group), waived (2-of-4 method selection), and non-technical (supervisor checklist) competency. Generates PDF records with per-element documentation fields. Element 6 problem-solving quiz engine is live: directors author quizzes in-app or upload JSON, edit questions in place, and attach a quiz to any method groups in their program. Each quiz passes at a passing score the laboratory sets when it writes the quiz; the full quiz and graded answers append to the competency PDF.",
   },
   {
     title: "VeritaStaff™ - Personnel and Credentialing Management",

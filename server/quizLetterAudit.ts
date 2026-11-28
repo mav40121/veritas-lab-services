@@ -6,6 +6,7 @@
 // answer is read back to the one option that sent it and graded by position. An answer two options could have sent is
 // ambiguous and counts as not correct. Read-only; quiz, result and lab ids, scores and counts only, never names or answers.
 import { checkQuestionLetters, oldScreenLetter, optionLetter } from "@shared/quizOptions";
+import { passesAt, recordedPassScore } from "@shared/quizPassScore";
 
 export interface QuizLetterAttempt {
   resultId: number;
@@ -48,7 +49,7 @@ function parseList(raw: unknown): any[] {
 
 /** One attempt's score read back by position: each stored answer goes to the option that sent it under the old rule (its
  * first character), or to the option at that position when none did; two or more options sending it make it ambiguous. */
-export function scoreByPosition(questions: any[], answers: any[]): { score: number; ambiguous: number } {
+export function scoreByPosition(questions: any[], answers: any[]): { score: number; correct: number; ambiguous: number } {
   let correct = 0, ambiguous = 0;
   for (const q of questions) {
     const a = answers.find((x) => x && x.question_id === q.id);
@@ -62,7 +63,7 @@ export function scoreByPosition(questions: any[], answers: any[]): { score: numb
     else idx = opts.findIndex((_: unknown, i: number) => optionLetter(i) === sent);
     if (idx >= 0 && optionLetter(idx) === String(q.correct_answer ?? "")) correct++;
   }
-  return { score: questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0, ambiguous };
+  return { score: questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0, correct, ambiguous };
 }
 
 /** `beforeIso` is the moment the position rule went live: an attempt recorded at or after it holds position letters, which the
@@ -70,7 +71,7 @@ export function scoreByPosition(questions: any[], answers: any[]): { score: numb
 export function quizLetterAudit(sqlite: any, beforeIso: string): QuizLetterAudit {
   const before = new Date(beforeIso).toISOString();
   const quizzes = sqlite.prepare("SELECT id, lab_id, user_id, questions FROM competency_quizzes ORDER BY lab_id, id").all() as Array<{ id: number; lab_id: number | null; user_id: number; questions: string }>;
-  const resultsFor = sqlite.prepare("SELECT id, answers, score, passed, created_at, source FROM competency_quiz_results WHERE quiz_id = ? ORDER BY id");
+  const resultsFor = sqlite.prepare("SELECT id, answers, score, passed, pass_score, created_at, source FROM competency_quiz_results WHERE quiz_id = ? ORDER BY id");
   const out: QuizLetterQuiz[] = [];
   for (const qz of quizzes) {
     const questions = parseList(qz.questions);
@@ -83,14 +84,15 @@ export function quizLetterAudit(sqlite: any, beforeIso: string): QuizLetterAudit
     }
     if (keyedWrong === 0 && otherRight === 0 && shared === 0) continue;
     const attempts: QuizLetterAttempt[] = [];
-    for (const r of resultsFor.all(qz.id) as Array<{ id: number; answers: string; score: number; passed: number; created_at: string | null; source: string | null }>) {
+    for (const r of resultsFor.all(qz.id) as Array<{ id: number; answers: string; score: number; passed: number; pass_score: number | null; created_at: string | null; source: string | null }>) {
       const at = r.created_at ? Date.parse(r.created_at.includes("T") ? r.created_at : r.created_at.replace(" ", "T") + "Z") : NaN;
       if (Number.isFinite(at) && at >= Date.parse(before)) continue;
       const s = scoreByPosition(questions, parseList(r.answers));
       attempts.push({
         resultId: r.id, createdAt: r.created_at, source: r.source,
         storedScore: Number(r.score), storedPassed: Number(r.passed) === 1,
-        scoreByPosition: s.score, passedByPosition: s.score === 100, ambiguousAnswers: s.ambiguous,
+        // Judged at the passing score the attempt was graded at (100 for one from before shared/quizPassScore.ts).
+        scoreByPosition: s.score, passedByPosition: passesAt(s.correct, questions.length, recordedPassScore(r)), ambiguousAnswers: s.ambiguous,
       });
     }
     out.push({

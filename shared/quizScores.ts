@@ -8,7 +8,7 @@ export type QuizScoreSource =
   | "record"    // an evaluator gave the quiz on a competency record (POST /api/veritacomp/quiz-results)
   | "element6"; // a score typed on a record's Element 6, for a quiz taken outside VeritaComp or entered by hand
 
-/** Pass and Fail are a scored quiz's own result (VeritaComp passes a quiz at 100%). A typed Element 6 score reads
+/** Pass and Fail are a scored quiz's own result, at the passing score it was graded against (shared/quizPassScore.ts). A typed Element 6 score reads
  *  Pass when its element is marked Pass and Not marked otherwise, never Fail (Michael Q179 = 1). */
 export type QuizScoreResult = "pass" | "fail" | "not_marked" | "voided";
 
@@ -25,6 +25,8 @@ export interface QuizScoreRow {
   attempt_no: number | null;
   date_taken: string | null;
   score: number | null;
+  /** The passing score a scored attempt was graded at (100 for one from before); null for a score typed on Element 6. */
+  pass_score: number | null;
   result: QuizScoreResult;
   /** Why an attempt was voided (shared/quizAttemptVoid.ts); only on a voided row. */
   void_reason?: string | null;
