@@ -25,6 +25,8 @@ import { forecastFromGoal, chainGap, staffingGridFte, DEFAULT_HOURS_PER_FTE_YEAR
 import { generateLeverageReportPDF, type LeverageReportData } from "./leverageReport";
 import { exportAllPlanBypass } from "./exportAllContext";
 import { staffInventoryBlocked, inventoryNotAllowedBody } from "./inventoryPermission";
+import { stockLevels, parseStockLevels } from "@shared/stockLevels";
+import { isVlsSupportUser } from "./vlsSupport";
 
 // PR 4 helper: builds a lower-cased-name keyed map of VendorRecordForPdf
 // from the lab's stock_vendors directory. The PDF renderer uses this to
@@ -725,8 +727,9 @@ export function registerVeritaBenchRoutes(
     ).all(demoUser.id);
     const items = rows.map((item: any) => {
       const burnRate = item.burn_rate || 0;
-      const reorderPoint = burnRate * ((item.lead_time_days || 0) + (item.safety_stock_days || 0));
-      const orderToQty = burnRate * (item.desired_days_of_stock || 0);
+      const levels = stockLevels(item);
+      const reorderPoint = levels.reorderPoint;
+      const orderToQty = levels.orderUpTo;
       const daysRemaining = burnRate > 0 ? Math.round(item.quantity_on_hand / burnRate) : null;
       const needsReorder = item.quantity_on_hand <= reorderPoint;
       return {
@@ -767,6 +770,10 @@ export function registerVeritaBenchRoutes(
   //                     the threshold at which we flag the item for reorder
   //   order_to_qty      burn_rate * desired_days_of_stock
   //                     the TARGET INVENTORY LEVEL (not "amount to order")
+  //   B18: when the item has a typed minimum and maximum (both set), reorder_point
+  //   is the minimum and order_to_qty the maximum; the calculated pair is still
+  //   returned as calculated_reorder_point / calculated_order_to_qty (advice).
+  //   Both come from shared/stockLevels.ts stockLevels, the one function.
   //   days_remaining    floor(quantity_on_hand / burn_rate)
   //                     days of supply at current burn before stockout.
   //                     Use floor not round so "5d" never means "actually
@@ -793,8 +800,9 @@ export function registerVeritaBenchRoutes(
     // re-trigger Reorder Now and the buyer does not double-order what's coming.
     const inventoryPosition = onHand + onOrder;
     const upu = item.units_per_order_unit || 1;
-    const reorderPoint = burnRate * ((item.lead_time_days || 0) + (item.safety_stock_days || 0));
-    const orderToQty = burnRate * (item.desired_days_of_stock || 0);
+    const levels = stockLevels(item);
+    const reorderPoint = levels.reorderPoint;
+    const orderToQty = levels.orderUpTo;
     const daysRemaining = burnRate > 0 ? Math.floor(onHand / burnRate) : null;
 
     // Expiry-aware reordering. You can only count stock you will actually use
@@ -842,6 +850,9 @@ export function registerVeritaBenchRoutes(
       ...item,
       reorder_point: Math.round(reorderPoint),
       order_to_qty: Math.round(orderToQty),
+      level_source: levels.source,
+      calculated_reorder_point: levels.calculatedReorderPoint,
+      calculated_order_to_qty: levels.calculatedOrderUpTo,
       days_remaining: daysRemaining,
       needs_reorder: needsReorder,
       inventory_position: inventoryPosition,
@@ -1647,12 +1658,46 @@ export function registerVeritaBenchRoutes(
     res.json({ months, locations });
   });
 
+  // B18: the typed minimum and maximum on a create or an edit. Leaving both out keeps what the item has (an older screen,
+  // a partial save); sending them sets or clears the pair, checked by shared/stockLevels.ts parseStockLevels (400 with its
+  // code). A change is the location's own stock decision, so a Veritas support login is refused it (403), and each change
+  // writes one veritastock audit row with the pair before and after.
+  const isSupportLogin = (req: any): boolean => !!req.scope?.viaVlsSupport || isVlsSupportUser(sqlite, Number(req.userId));
+  const SUPPORT_LEVELS_REFUSAL = { error: "Veritas support can't set an item's minimum and maximum. A person at the location sets them.", code: "VLS_SUPPORT_CANNOT_SIGN" };
+  type LevelsResult = { ok: true; min: number | null; max: number | null; changed: boolean; before: { min: number | null; max: number | null } } | { ok: false; status: number; body: any };
+  function levelsFromRequest(req: any, existing: any | null): LevelsResult {
+    const body = req.body || {};
+    const before = { min: existing?.min_level ?? null, max: existing?.max_level ?? null };
+    if (body.min_level === undefined && body.max_level === undefined) return { ok: true, ...before, changed: false, before };
+    const parsed = parseStockLevels(body.min_level !== undefined ? body.min_level : before.min, body.max_level !== undefined ? body.max_level : before.max);
+    if (!parsed.ok) return { ok: false, status: 400, body: { error: parsed.error, code: parsed.code } };
+    const changed = parsed.min !== before.min || parsed.max !== before.max;
+    if (changed && isSupportLogin(req)) return { ok: false, status: 403, body: SUPPORT_LEVELS_REFUSAL };
+    return { ok: true, min: parsed.min, max: parsed.max, changed, before };
+  }
+  function auditLevels(req: any, item: any, before: { min: number | null; max: number | null }, after: { min: number | null; max: number | null }) {
+    const was = before.min == null ? "calculated par" : `${before.min} and ${before.max}`;
+    const label = after.min == null
+      ? `${item.item_name}: minimum and maximum cleared, calculated par applies (was ${was})`
+      : `${item.item_name}: minimum ${after.min}, maximum ${after.max} (was ${was})`;
+    try {
+      logAudit({
+        userId: req.userId, ownerUserId: resolveInventoryOwnerUserId(item, req), module: "veritastock", action: "update",
+        entityType: "inventory_item", entityId: item.id, entityLabel: label,
+        before: { min_level: before.min, max_level: before.max }, after: { min_level: after.min, max_level: after.max },
+        ipAddress: req.ip,
+      });
+    } catch { /* audit is best-effort */ }
+  }
+
   // POST /api/inventory - create new inventory item
   app.post("/api/inventory", authMiddleware, requireWriteAccess, requireModuleEdit('veritastock'), (req: any, res) => {
     if (!hasOpsAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaBench™ requires a suite subscription" });
     const accountId = req.ownerUserId ?? req.userId;
     const { item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date } = req.body;
     if (!item_name) return res.status(400).json({ error: "item_name is required" });
+    const levels = levelsFromRequest(req, null);
+    if (!levels.ok) return res.status(levels.status).json(levels.body);
     // 2026-06-09: count_unit defaults to order_unit (most labs count in
     // the same unit they order in); pack_size defaults to 1 (count by
     // each). Both validated to keep storage usage-unit math intact.
@@ -1663,9 +1708,9 @@ export function registerVeritaBenchRoutes(
     const now = new Date().toISOString();
     try {
       const result = sqlite.prepare(`
-        INSERT INTO inventory_items (account_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(accountId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, now, now);
+        INSERT INTO inventory_items (account_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, min_level, max_level, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(accountId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, levels.min, levels.max, now, now);
       // write-path Shape A (resolver unification PR B): tag via the SAME shared
       // resolveLegacyLabId the /api/inventory list read uses, so a new item
       // always appears in the lab the user is working in.
@@ -1680,6 +1725,7 @@ export function registerVeritaBenchRoutes(
         sqlite.prepare("UPDATE inventory_items SET barcode_value = 'VLS-' || printf('%08d', id) WHERE id = ? AND (barcode_value IS NULL OR barcode_value = '')").run(result.lastInsertRowid);
       } catch {}
       const row = sqlite.prepare("SELECT * FROM inventory_items WHERE id = ?").get(Number(result.lastInsertRowid));
+      if (levels.changed) auditLevels(req, row, levels.before, { min: levels.min, max: levels.max });
       res.json(row);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1743,6 +1789,9 @@ export function registerVeritaBenchRoutes(
       return res.status(404).json({ error: "Item not found" });
     }
     const { item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, barcode_value, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, intacct_item_id } = req.body;
+    // B18: typed minimum and maximum; preserved when the body leaves them out.
+    const levels = levelsFromRequest(req, existing);
+    if (!levels.ok) return res.status(levels.status).json(levels.body);
     // storage_temp / threshold: preserve on omit (partial edit shouldn't wipe
     // the storage requirement); blank string clears. Mirrors unit_cost / intacct.
     // Bug 1 (2026-10-09): Internal Item Number. Preserve on omit (a caller that
@@ -1814,10 +1863,11 @@ export function registerVeritaBenchRoutes(
       // resolveInventoryItemForMutation above, so the legacy `AND account_id = ?`
       // clause is no longer required and would mis-target seeded items.
       sqlite.prepare(`
-        UPDATE inventory_items SET item_name = ?, catalog_number = ?, internal_item_number = ?, lot_number = ?, department = ?, category = ?, quantity_on_hand = ?, unit = ?, expiration_date = ?, vendor = ?, storage_location = ?, storage_temp = ?, storage_temp_threshold = ?, notes = ?, status = ?, burn_rate = ?, order_unit = ?, usage_unit = ?, units_per_order_unit = ?, count_unit = ?, units_per_count_unit = ?, lead_time_days = ?, safety_stock_days = ?, desired_days_of_stock = ?, standing_order = ?, standing_order_review_date = ?, barcode_value = ?, unit_cost = ?, on_order_qty = ?, on_order_expected_date = ?, on_order_placed_date = ?, intacct_item_id = ?, updated_at = ?
+        UPDATE inventory_items SET item_name = ?, catalog_number = ?, internal_item_number = ?, lot_number = ?, department = ?, category = ?, quantity_on_hand = ?, unit = ?, expiration_date = ?, vendor = ?, storage_location = ?, storage_temp = ?, storage_temp_threshold = ?, notes = ?, status = ?, burn_rate = ?, order_unit = ?, usage_unit = ?, units_per_order_unit = ?, count_unit = ?, units_per_count_unit = ?, lead_time_days = ?, safety_stock_days = ?, desired_days_of_stock = ?, standing_order = ?, standing_order_review_date = ?, barcode_value = ?, unit_cost = ?, on_order_qty = ?, on_order_expected_date = ?, on_order_placed_date = ?, intacct_item_id = ?, min_level = ?, max_level = ?, updated_at = ?
         WHERE id = ?
-      `).run(item_name ?? (existing as any).item_name, catalog_number ?? null, resolvedInternalItemNumber, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, resolvedStorageTemp, resolvedStorageTempThreshold, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, normalizedBarcode, resolvedUnitCost, resolvedOnOrderQty, resolvedOnOrderExpected, resolvedOnOrderPlaced, resolvedIntacctItemId, now, id);
+      `).run(item_name ?? (existing as any).item_name, catalog_number ?? null, resolvedInternalItemNumber, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, resolvedStorageTemp, resolvedStorageTempThreshold, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, normalizedBarcode, resolvedUnitCost, resolvedOnOrderQty, resolvedOnOrderExpected, resolvedOnOrderPlaced, resolvedIntacctItemId, levels.min, levels.max, now, id);
       const row = sqlite.prepare("SELECT * FROM inventory_items WHERE id = ?").get(id);
+      if (levels.changed) auditLevels(req, row, levels.before, { min: levels.min, max: levels.max });
       res.json(row);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -2901,6 +2951,8 @@ export function registerVeritaBenchRoutes(
       if (!hasOpsAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaBench™ requires a suite subscription" });
       const { item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, barcode_value, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date } = req.body;
       if (!item_name) return res.status(400).json({ error: "item_name is required" });
+      const levels = levelsFromRequest(req, null);
+      if (!levels.ok) return res.status(levels.status).json(levels.body);
       // 2026-10-08: this lab-scoped create (the one every lab page uses) never
       // read count_unit, units_per_count_unit or barcode_value, so Pack Size,
       // Count Unit and a barcode typed on Add were silently dropped (only a later
@@ -2919,15 +2971,16 @@ export function registerVeritaBenchRoutes(
       const now = new Date().toISOString();
       try {
         const result = sqlite.prepare(`
-          INSERT INTO inventory_items (account_id, lab_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, barcode_value, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(accountId, req.scope.labId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, typedBarcode, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, now, now);
+          INSERT INTO inventory_items (account_id, lab_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, barcode_value, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, min_level, max_level, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(accountId, req.scope.labId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, typedBarcode, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, levels.min, levels.max, now, now);
         // Persist canonical barcode_value (VLS-<padded id>) at creation so
         // the label code never changes across runtime/algorithm shifts.
         try {
           sqlite.prepare("UPDATE inventory_items SET barcode_value = 'VLS-' || printf('%08d', id) WHERE id = ? AND (barcode_value IS NULL OR barcode_value = '')").run(result.lastInsertRowid);
         } catch {}
         const row = sqlite.prepare("SELECT * FROM inventory_items WHERE id = ?").get(Number(result.lastInsertRowid));
+        if (levels.changed) auditLevels(req, row, levels.before, { min: levels.min, max: levels.max });
         res.json(row);
       } catch (err: any) {
         res.status(500).json({ error: err.message });

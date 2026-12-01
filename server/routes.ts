@@ -39,6 +39,7 @@ import { parseRunDetails, serializeRunDetails } from "@shared/studyRunDetails";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { refRangeEntered } from "@shared/refRangeEntered";
 import { classifyCriterion, criterionOf } from "@shared/studyCriterion";
+import { typedLevels } from "@shared/stockLevels";
 import { sanitizeTypeDetails, parseTypeDetails, FINDING_SOURCE_TYPES } from "@shared/findingTypes";
 import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, type MonitoringPlan } from "@shared/effectivenessMeasure";
 import { PT_ROOT_CAUSE_CATEGORIES } from "@shared/ptFailure";
@@ -9312,13 +9313,16 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
               rowsByKey.set(key, row);
             }
             const onHandUsage = it.quantity_on_hand || 0;
-            const reorder = it.reorder_point ?? 0;
+            // B18: a typed minimum (shared/stockLevels.ts) is this location's reorder level, at or below it is low as on
+            // the item list. Without one the roll-up keeps reading the stored reorder_point column, as it always has.
+            const typed = typedLevels(it);
+            const reorder = typed ? typed.min : (it.reorder_point ?? 0);
             row.by_location[loc.id] = {
               item_id: it.id,
               quantity_on_hand: onHandUsage,
               count_on_hand: countOnHand(onHandUsage, it.units_per_count_unit),
               reorder_point: reorder,
-              low: onHandUsage < reorder,
+              low: typed ? onHandUsage <= typed.min : onHandUsage < reorder,
             };
             row.total_usage += onHandUsage;
           }

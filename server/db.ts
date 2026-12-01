@@ -6624,6 +6624,14 @@ try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_inv_receipts_lab ON inventory_
     if (!iiColNames.includes("storage_temp_threshold")) {
       try { sqlite.exec("ALTER TABLE inventory_items ADD COLUMN storage_temp_threshold TEXT"); } catch {}
     }
+    // B18: a typed minimum and maximum (whole usage units) for the item at its location. Both empty (NULL) = the
+    // calculated par, exactly as before; both set = they drive the reorder signal (shared/stockLevels.ts).
+    if (!iiColNames.includes("min_level")) {
+      try { sqlite.exec("ALTER TABLE inventory_items ADD COLUMN min_level INTEGER"); } catch {}
+    }
+    if (!iiColNames.includes("max_level")) {
+      try { sqlite.exec("ALTER TABLE inventory_items ADD COLUMN max_level INTEGER"); } catch {}
+    }
   }
 }
 
