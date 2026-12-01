@@ -13,6 +13,8 @@ import { generatePDFBuffer } from "./pdfReport";
 import { computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
 import { labLocalDate } from "./dateLocal";
 import { ownMapInstrument } from "./verificationLinks";
+import { attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
+import { attachDeviationsForPdf } from "./studyProtocolDeviations";
 
 export function studyRowToClient(row: any): any {
   if (!row) return row;
@@ -86,6 +88,14 @@ export function studyRowToClient(row: any): any {
     verdict_override_at: row.verdict_override_at,
     verdict_override_by_user_id: row.verdict_override_by_user_id,
     verdict_before_override: row.verdict_before_override,
+    // B14a: under a locked list of the lab's acceptance criteria, the analyte the criterion was checked against, and a value the
+    // lab's owner or an admin chose instead, with the reason (server/labAcceptanceCriteria.ts). Empty on every other study.
+    lab_criterion_analyte: row.lab_criterion_analyte ?? null,
+    lab_criterion_used: row.lab_criterion_used ?? null,
+    criterion_override_reason: row.criterion_override_reason ?? null,
+    criterion_override_at: row.criterion_override_at ?? null,
+    criterion_override_by_name: row.criterion_override_by_name ?? null,
+    criterion_override_lab_value: row.criterion_override_lab_value ?? null,
     // Sign-off group membership. Needed by the My Studies list so a study
     // already assigned to a VeritaCheck sign-off group shows its group at a
     // glance (was previously dropped here, so the client's "In group" cue
@@ -134,6 +144,8 @@ export async function buildStudyPdf(sqlite: any, row: any, lab: any, owner: any)
   const notEvaluable = notEvaluableReason(results);
   if (notEvaluable) throw new Error(notEvaluable);
   if (lab?.lab_name) study._labName = lab.lab_name;
+  attachCriterionOverrideForPdf(sqlite, study, row?.lab_id ?? null);
+  attachDeviationsForPdf(sqlite, study, row?.lab_id ?? null);
   if (study.instrumentMeta) {
     const resolved = resolveInstrumentDisplay(sqlite, study.instrumentMeta, row);
     if (resolved) study._instrumentDisplay = resolved;

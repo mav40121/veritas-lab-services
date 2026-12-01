@@ -38,6 +38,7 @@ const StudyResultsPage = lazy(() => import("@/pages/StudyResultsPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 const VeritaCheckSignoffGroupsPage = lazy(() => import("@/pages/VeritaCheckSignoffGroupsPage"));
 const VeritaCheckCoveragePage = lazy(() => import("@/pages/VeritaCheckCoveragePage"));
+const VeritaCheckAcceptanceCriteriaPage = lazy(() => import("@/pages/VeritaCheckAcceptanceCriteriaPage"));
 const ContactPage = lazy(() => import("@/pages/ContactPage"));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const NotFound = lazy(() => import("@/pages/not-found"));
@@ -444,6 +445,7 @@ function AppContent() {
           <Route path="/team" component={TeamPage} />
           <Route path="/veritacheck/signoff-groups">{wrapLegacy(VeritaCheckSignoffGroupsPage)}</Route>
           <Route path="/veritacheck/coverage">{wrapLegacy(VeritaCheckCoveragePage)}</Route>
+          <Route path="/veritacheck/acceptance-criteria">{wrapLegacy(VeritaCheckAcceptanceCriteriaPage)}</Route>
           <Route path="/veritacheck">{wrapLegacy(VeritaCheckPage)}</Route>
           <Route path="/study/new">{wrapLegacy(VeritaCheckPage)}</Route>
           <Route path="/study/:id/edit">{wrapLegacy(VeritaCheckPage)}</Route>
@@ -657,6 +659,7 @@ function AppContent() {
           <Route path="/labs/:labId/veritapolicy-app/cfr-reference" component={VeritaPolicyCfrReferencePage} />
           <Route path="/labs/:labId/veritacheck/signoff-groups" component={VeritaCheckSignoffGroupsPage} />
           <Route path="/labs/:labId/veritacheck/coverage" component={VeritaCheckCoveragePage} />
+          <Route path="/labs/:labId/veritacheck/acceptance-criteria" component={VeritaCheckAcceptanceCriteriaPage} />
           <Route path="/labs/:labId/veritacheck" component={VeritaCheckPage} />
           <Route path="/labs/:labId/veritacheck/cumsum" component={CumsumPage} />
           <Route path="/labs/:labId/veritastock" component={VeritaStockPage} />

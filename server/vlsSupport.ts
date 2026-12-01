@@ -97,6 +97,13 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/veritacheck/verifications": "create a verification package",
   // B14c: putting a laboratory's results into a study from a file is the laboratory's own work, its remembered columns included.
   "PUT /api/labs/:labId/veritacheck/import-mappings/:kind": "import study results from a file",
+  // B14a: the laboratory's acceptance criteria and their lock are its owner's or admin's to set (server/labAcceptanceCriteria.ts).
+  "PUT /api/labs/:labId/veritacheck/acceptance-criteria": "change the lab's acceptance criteria",
+  "POST /api/labs/:labId/veritacheck/acceptance-criteria/reset": "change the lab's acceptance criteria",
+  "POST /api/labs/:labId/veritacheck/acceptance-criteria/lock": "lock or unlock the lab's acceptance criteria",
+  // B14a part 3: a protocol deviation is part of the study's record, which is the lab's (server/studyProtocolDeviations.ts).
+  "POST /api/labs/:labId/studies/:id/deviations": "record a study's protocol deviation",
+  "DELETE /api/labs/:labId/studies/:id/deviations/:deviationId": "take back a study's protocol deviation",
   // VeritaMap
   "POST /api/labs/:labId/veritamap/maps/:id/analyte-values/:analyte/mec-review": "record MEC review of critical values",
   "POST /api/labs/:labId/veritamap/maps/:id/analyte-values/:analyte/attest-ref": "attest a reference range",
@@ -193,8 +200,12 @@ const WHEN_SIGNING: Record<string, { test: (b: any) => boolean; what: string }> 
   "POST /api/labs/:labId/staff/employees": { test: (b) => anyKey(b, QUAL_KEYS), what: "verify staff qualifications" },
   "PUT /api/labs/:labId/staff/employees/:id": { test: (b) => anyKey(b, QUAL_KEYS), what: "verify staff qualifications" },
   "POST /api/labs/:labId/studies/:id/points/:idx/exclude": { test: (b) => anyKey(b, ["justification"]), what: "override a study verdict" },
-  // B14c: a study save carrying a file import (server/studyFileImport.ts).
-  "PUT /api/labs/:labId/studies/:id": { test: (b) => Array.isArray(b?.fileImports) && b.fileImports.length > 0, what: "import study results from a file" },
+  // B14c: a study save carrying a file import (server/studyFileImport.ts). B14a: or a value other than the laboratory's locked
+  // acceptance criterion, which is the lab's owner's or admin's choice (server/labAcceptanceCriteria.ts).
+  "PUT /api/labs/:labId/studies/:id": {
+    test: (b) => (Array.isArray(b?.fileImports) && b.fileImports.length > 0) || anyKey(b, ["criterionOverrideReason"]),
+    what: "import study results from a file or set aside the lab's locked acceptance criterion",
+  },
   "POST /api/labs/:labId/members": { test: (b) => b?.role === "medical_director", what: "invite a medical director" },
   // Setting several VeritaScan items at once is setup; naming the person they belong to is the lab's (server/veritascanCarry.ts).
   "POST /api/labs/:labId/veritascan/scans/:id/items/bulk-set": { test: (b) => b?.owner_user_id != null, what: "assign VeritaScan items to a person" },

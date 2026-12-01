@@ -242,6 +242,7 @@ class DatabaseStorage implements IStorage {
   deleteStudy(id: number): void {
     // The study's own notes go with it (the study delete itself is recorded in the audit trail).
     (db as any).$client.prepare("DELETE FROM study_notes WHERE study_id = ?").run(id);
+    (db as any).$client.prepare("DELETE FROM study_protocol_deviations WHERE study_id = ?").run(id); // B14a: and its deviations
     db.delete(studies).where(eq(studies.id, id)).run();
   }
   createContactMessage(msg: InsertContact): void {

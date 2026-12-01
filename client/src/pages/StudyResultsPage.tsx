@@ -8,6 +8,7 @@ import { StudyCensoringPolicyDialog } from "@/components/StudyCensoringPolicyDia
 import { StudyArchiveDialog } from "@/components/StudyArchiveDialog";
 import { StudyNotes } from "@/components/StudyNotes";
 import { StudyFindingPanel } from "@/components/StudyFindingPanel";
+import { StudyDeviationsPanel } from "@/components/StudyDeviationsPanel";
 import { hasRunDetails, runDetailRows } from "@shared/studyRunDetails";
 import { studyLotRows } from "@shared/studyLotRows";
 import { generateNarrative, studyTeaDisplay as formatTeaDisplay, isUnitsCriterion } from "@/lib/studyNarrative";
@@ -2406,6 +2407,8 @@ function StudyResultsPage() {
   const findingPanel = labId && isLoggedIn
     ? <StudyFindingPanel labId={labId} studyId={study.id} studyStatus={String(study.status ?? "")} archived={!!(study as any).archived_at} />
     : null;
+  // B14a part 3: the study's protocol deviations, on every study type's page.
+  const deviationPanel = labId && isLoggedIn ? <StudyDeviationsPanel labId={labId} studyId={study.id} readOnly={isReadOnly} /> : null;
 
   // PT/Coag is now unlocked — Coming Soon gate removed (was previously behind
   // `if (false && ...)` after launch and has been verified live).
@@ -2499,6 +2502,7 @@ function StudyResultsPage() {
             </CardContent>
           </Card>
         </div>
+        {deviationPanel}
       </div>
     );
   }
@@ -2642,6 +2646,7 @@ function StudyResultsPage() {
             </CardContent>
           </Card>
         </div>
+        {deviationPanel}
       </div>
     );
   }
@@ -3099,6 +3104,7 @@ function StudyResultsPage() {
           </div>
         ) : null}
         {findingPanel}
+        {deviationPanel}
         {labId && isLoggedIn && <StudyNotes labId={labId} studyId={study.id} readOnly={isReadOnly} />}
       </div>
     );
@@ -3391,6 +3397,7 @@ function StudyResultsPage() {
 
       <EvalBox results={results} study={study} />
       <UserSpecs study={study} instrumentNames={instrumentNames} />
+      {deviationPanel}
       {labId && isLoggedIn && <StudyNotes labId={labId} studyId={study.id} readOnly={isReadOnly} />}
 
       <div className="mt-6 flex gap-3 justify-end">

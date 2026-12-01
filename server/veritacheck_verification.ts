@@ -43,6 +43,8 @@ import {
   type CensoringPolicy,
 } from "./censoring";
 import { setPdfContent } from "./pdfContent";
+import { deviationsForLinkedStudy } from "./studyProtocolDeviations";
+import { deviationsPackageHTML } from "./studyRecordPdf";
 import { labToday } from "./dateLocal";
 import { logAudit } from "./audit";
 import { complexityForAnalyte } from "./delegationGate";
@@ -903,7 +905,8 @@ export function buildVerificationBlockHtml(v: any, instruments: any[], studies: 
     if (slot?.manual_method === 1) {
       return renderManualMethodElementHtml(el.label, el.protocol, slot, teal);
     }
-    const appendix = slot ? renderStudyAppendix(slot, teal) : "";
+    // B14a part 3: the linked study's protocol deviations, from its own lab (a slot holding another lab's study has no study_id here).
+    const appendix = slot ? renderStudyAppendix(slot, teal) + (slot.study_id ? deviationsPackageHTML(deviationsForLinkedStudy(sqlite, Number(slot.study_id)), teal) : "") : "";
     return `<div style="margin-bottom:28px">
       <div style="font-weight:700;font-size:14px;color:${teal};border-bottom:2px solid ${teal};padding-bottom:4px;margin-bottom:12px">${el.label} (${el.protocol})</div>
       ${slot?.analyte ? `<div style="font-size:12px;margin-bottom:6px"><strong>Analyte:</strong> ${slot.analyte}</div>` : ""}

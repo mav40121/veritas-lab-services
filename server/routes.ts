@@ -56,6 +56,9 @@ import { fileImportClaimsOf, recordStudyFileImports, registerStudyImportRoutes }
 import { buildWasteReport, generateWasteReportPDF, generateWasteReportExcel, type WasteEventRow, type WasteReportContext } from "./wasteReport";
 import { entireLabFlag, sanitizeSpecialties, expandEntireLabRoles, cms209Gaps, withoutPlaceholderRoles } from "./cms209Roles";
 import { computeCoverageForLab, setLinearityExemption, alignStudyToAnalyte, resolvePresetMapAnalyte, presetCorroboratesName, studyNeedsAttribution, analyteMatch, stampMapDatesFromStudies, recordOutsideStudies, voidOutsideRecord } from "./veritacheckCoverage";
+// B14a: the laboratory's locked acceptance criteria, checked on every study save (server/labAcceptanceCriteria.ts).
+import { studySaveGate, afterStudySave, carryCriterionOverrideToAmendment, attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
+import { carryDeviationsToAmendment, attachDeviationsForPdf } from "./studyProtocolDeviations";
 import { buildCoverageReportRows, generateCoverageReportExcel } from "./coverageReport";
 import { CATEGORY_TO_MAP_FIELD, analyteFromTaskName, MAP_SIGNOFF_FIELDS } from "./veritatrackMapSync";
 import { evaluateManualDiff } from "./rumke";
@@ -13208,6 +13211,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B3: the study is stamped with the account's primary lab below, which can be one where this person is only Staff.
     const landingLabId = ((db as any).$client.prepare("SELECT COALESCE((SELECT lab_id FROM lab_members WHERE user_id = ? AND status = 'active' ORDER BY is_primary_lab DESC, id ASC LIMIT 1), (SELECT lab_id FROM users WHERE id = ?)) AS id").get(userId, userId) as any)?.id;
     if (landingLabId && staffOnlyInLab((db as any).$client, payload.userId, landingLabId)) return studyViewOnly();
+    // B14a: a locked lab's acceptance criteria hold here too; this older route never sets them aside (the lab's page does).
+    const critGate = studySaveGate(req, null, landingLabId ?? null);
+    if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
     // Track who actually ran the study so the Admin Report attributes
     // credit to the seat user (not just the primary seat holder).
     const createdByUserId = payload.userId;
@@ -13277,6 +13283,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         `).run(userId, userId, study.id);
       } catch {}
     }
+    afterStudySave(critGate, study.id, { userId: payload.userId, ownerUserId: userId });
 
     // VeritaCheck → VeritaScan integration bridge
     try {
@@ -13392,6 +13399,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       payload = parsed.data;
     }
+    // B14a: a locked lab's acceptance criteria (server/labAcceptanceCriteria.ts); this older route never sets them aside.
+    const critGate = studySaveGate(req, existing, existing.lab_id ?? null);
+    if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
 
     const verifiedStatus = isDraft ? 'draft' : computeStudyStatus(
       payload.studyType,
@@ -13437,6 +13447,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     writePrecisionEntryColumns(studyId, req.body);
     writeCriterionColumns(studyId, req.body);
     autoAttributeCoverageAnalyte(studyId, payload.cliaPresetLabel);
+    afterStudySave(critGate, studyId, { userId: req.userId, ownerUserId: dataUserId, ip: req.ip });
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyId) as any;
     markScanItemsOnFirstPass(existing, updated);
     // Stamp the VeritaMap grid's date column from this study (advance-only); see
@@ -13637,6 +13648,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // 2026-10-14 (Michael): a lab no longer needs a CLIA number to finalize a study. The report header prints
     // "CLIA: Not on file" until one is entered (CLAUDE.md section 5). The cliaGate block that stood here kept labs
     // without a CLIA from working in demos.
+    // B14a: a locked lab's acceptance criteria; only its owner or an admin sets one aside, with a reason (server/labAcceptanceCriteria.ts).
+    const critGate = studySaveGate(req, null);
+    if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
     const verifiedStatus = isDraft ? 'draft' : computeStudyStatus(
       parsed.data.studyType,
       parsed.data.dataPoints,
@@ -13672,6 +13686,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // Dual-write lab_id (drizzle schema may not yet include the column).
     (db as any).$client.prepare("UPDATE studies SET lab_id = ? WHERE id = ?").run(req.scope.labId, study.id);
     recordStudyFileImports(req, study.id, req.scope.labId, fileImports.claims);
+    afterStudySave(critGate, study.id, { userId: req.userId, ownerUserId, ip: req.ip });
     autoAttributeCoverageAnalyte(study.id, (parsed.data as any).cliaPresetLabel);
     if (!_scAccess.unlimited) consumeStudyCredit((db as any).$client, ownerUserId, req.scope.labId);
     try {
@@ -13735,6 +13750,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B14c: files imported into the form since it opened are added to the study's records (server/studyFileImport.ts).
     const fileImports = fileImportClaimsOf(req.body);
     if (fileImports.error) return res.status(400).json({ error: fileImports.error, code: "BAD_FILE_IMPORTS" });
+    // B14a: a locked lab's acceptance criteria. A save that keeps the stored criterion always passes (server/labAcceptanceCriteria.ts).
+    const critGate = studySaveGate(req, existing);
+    if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
 
     const verifiedStatus = isDraft ? 'draft' : computeStudyStatus(
       payload.studyType,
@@ -13779,6 +13797,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     writeCriterionColumns(studyId, req.body);
     recordStudyFileImports(req, studyId, req.scope.labId, fileImports.claims);
     autoAttributeCoverageAnalyte(studyId, payload.cliaPresetLabel);
+    afterStudySave(critGate, studyId, { userId: req.userId, ownerUserId: req.ownerUserId ?? req.userId, ip: req.ip });
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyId) as any;
     markScanItemsOnFirstPass(existing, updated);
     // Stamp the VeritaMap grid's date column from this study (advance-only); see
@@ -14143,6 +14162,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       FROM studies WHERE id = ?
     `).run(req.userId, now, studyRow.id);
     const newId = Number((ins as any).lastInsertRowid);
+    carryCriterionOverrideToAmendment((db as any).$client, studyRow.id, newId); // B14a: the override record goes with the criterion
+    carryDeviationsToAmendment((db as any).$client, studyRow.id, newId); // B14a part 3: and the deviations, so the amendment's record is whole
     const newRow = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(newId);
     res.json(newRow);
   }
@@ -14457,6 +14478,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       }
 
       if (cliaLabName) { (study as any)._labName = cliaLabName; }
+      // B14a: a locked criterion set aside prints from the study's own row in the signed-in lab, never from the request body.
+      attachCriterionOverrideForPdf((db as any).$client, study, resolvedLabId);
+      attachDeviationsForPdf((db as any).$client, study, resolvedLabId); // B14a part 3: its protocol deviations, the same way
       // A public sample report names the demo fixture. No signed-in lab, so its CLIA comes from the fixture, and only for that exact pair.
       if (!cliaNumber && !cliaLabName) cliaNumber = fixtureCliaForSampleReport(study);
 
@@ -37300,6 +37324,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM qc_rule_lock_events WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM veritaqc_import_mappings WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM veritacheck_import_mappings WHERE lab_id = ?").run(id);
+      // B14a: the lab's acceptance criteria, their history, and study protocol deviations.
+      sqlite.prepare("DELETE FROM study_protocol_deviations WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM lab_acceptance_criteria_history WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM lab_acceptance_criteria WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_vendor_contacts WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_vendors WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_recall_events WHERE recall_id IN (SELECT id FROM stock_recalls WHERE lab_id = ?)").run(id);
@@ -45626,6 +45654,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // VeritaQC rule settings (/api/labs/:labId/qc/rule-settings; B12 part 2, server/qcRuleSets.ts)
   const { registerQcRuleSettingsRoutes } = await import('./qcRuleSets');
   registerQcRuleSettingsRoutes(app, authMiddleware, requireWriteAccess);
+  // VeritaCheck acceptance criteria a laboratory sets and locks (/api/labs/:labId/veritacheck/acceptance-criteria; B14a)
+  const { registerLabAcceptanceCriteriaRoutes } = await import('./labAcceptanceCriteria');
+  registerLabAcceptanceCriteriaRoutes(app, authMiddleware, requireWriteAccess);
+  // Protocol deviations recorded on a VeritaCheck study (/api/labs/:labId/studies/:id/deviations; B14a part 3)
+  const { registerStudyDeviationRoutes } = await import('./studyProtocolDeviations');
+  registerStudyDeviationRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit);
   const { registerStainLogRoutes } = await import('./stainLog');
   registerStainLogRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess);
   const { registerBlankFormRoutes } = await import('./veritadcBlankForms');
