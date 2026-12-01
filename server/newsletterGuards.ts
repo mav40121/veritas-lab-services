@@ -7,6 +7,8 @@
 // never be a real mailbox, so the endpoint answers success for them and writes
 // nothing and sends nothing. The spec keeps proving the endpoint is reachable.
 
+import crypto from "node:crypto";
+
 const RESERVED_DOMAINS = ["example.com", "example.net", "example.org"];
 const RESERVED_TLDS = ["test", "invalid", "example", "localhost"];
 
@@ -90,4 +92,65 @@ export function isGmailAddress(email: string): boolean {
   const typed = String(email || "").toLowerCase().trim();
   const at = typed.lastIndexOf("@");
   return at >= 0 && GMAIL_DOMAINS.includes(typed.slice(at + 1).replace(/\.+$/, ""));
+}
+
+// NL2 (Michael 2026-12-01, option 1, step 2): since 11/25, 457 of 507 signups came through the homepage form, none named,
+// one to three an hour from rotating networks, so the per-IP limit never tripped and the hidden field stayed empty: they
+// post straight to the API. A signup is stored only with a form token our own page fetched from
+// GET /api/newsletter/form-token at least 3 seconds (a person typing an address) and under 12 hours before. The token is
+// "<issuedAtMs>.<HMAC-SHA256 over 'nlform:' + issuedAtMs>", keyed with a key derived from the server's JWT_SECRET
+// (ADMIN_SECRET if that is unset), so nothing is stored. Anything else gets the same answer a real signup gets and no row,
+// as the honeypot does. tests/integration/newsletter-form-token.test.ts pins it.
+
+/** The body field a signup form sends its token in. */
+export const NEWSLETTER_FORM_TOKEN_FIELD = "formToken";
+/** Younger than this, no person has typed an address yet. */
+export const NEWSLETTER_FORM_TOKEN_MIN_AGE_MS = 3 * 1000;
+/** At or past this, the token has expired. The forms fetch a fresh one when theirs is older than 11 hours. */
+export const NEWSLETTER_FORM_TOKEN_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+let processOnlyKey: Buffer | null = null;
+function formTokenKey(): Buffer {
+  const secret = process.env.JWT_SECRET || process.env.ADMIN_SECRET;
+  if (secret) return crypto.createHmac("sha256", secret).update("newsletter-form-token-key").digest();
+  // No secret at all (a bare local run): a key for this process only, so a token can't be forged; it stops working at a restart.
+  return (processOnlyKey ??= crypto.randomBytes(32));
+}
+
+function formTokenSignature(issuedAtMs: string): string {
+  return crypto.createHmac("sha256", formTokenKey()).update(`nlform:${issuedAtMs}`).digest("hex");
+}
+
+/** A token issued at `now`. Nothing is stored. */
+export function issueNewsletterFormToken(now: number = Date.now()): string {
+  const issuedAtMs = String(Math.floor(now));
+  return `${issuedAtMs}.${formTokenSignature(issuedAtMs)}`;
+}
+
+export type NewsletterFormTokenRefusal = "missing" | "malformed" | "tampered" | "tooNew" | "expired";
+
+/** Why a token is refused, or null when it may sign up. */
+export function newsletterFormTokenRefusal(token: unknown, now: number = Date.now()): NewsletterFormTokenRefusal | null {
+  if (token == null || token === "") return "missing";
+  const m = typeof token === "string" ? /^(\d{1,15})\.([0-9a-f]{64})$/.exec(token) : null;
+  if (!m) return "malformed";
+  if (!crypto.timingSafeEqual(Buffer.from(formTokenSignature(m[1]), "hex"), Buffer.from(m[2], "hex"))) return "tampered";
+  const age = now - Number(m[1]);
+  if (age < NEWSLETTER_FORM_TOKEN_MIN_AGE_MS) return "tooNew";
+  if (age >= NEWSLETTER_FORM_TOKEN_MAX_AGE_MS) return "expired";
+  return null;
+}
+
+// How many signups the token check let through or refused, by reason, since this process started. Counts only: no
+// address, no IP. GET /api/admin/newsletter/guard-counts returns them.
+const formTokenCounts: Record<NewsletterFormTokenRefusal | "passed", number> = { passed: 0, missing: 0, malformed: 0, tampered: 0, tooNew: 0, expired: 0 };
+const countsSince = new Date().toISOString();
+
+export function countNewsletterFormToken(outcome: NewsletterFormTokenRefusal | null): void {
+  formTokenCounts[outcome ?? "passed"]++;
+}
+
+export function newsletterGuardCounts() {
+  const refused = Object.entries(formTokenCounts).filter(([k]) => k !== "passed").reduce((n, [, v]) => n + v, 0);
+  return { since: countsSince, formToken: { ...formTokenCounts, refused } };
 }

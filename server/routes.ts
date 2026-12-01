@@ -8,7 +8,7 @@ import fs from "fs";
 import os from "os";
 import { storage } from "./storage";
 import { resolveFloor } from "./backfillAbsoluteFloor";
-import { isReservedTestAddress, isHoneypotFilled, newsletterRateLimitOk, newsletterDedupeKey, isGmailAddress } from "./newsletterGuards";
+import { isReservedTestAddress, isHoneypotFilled, newsletterRateLimitOk, newsletterDedupeKey, isGmailAddress, issueNewsletterFormToken, newsletterFormTokenRefusal, countNewsletterFormToken, newsletterGuardCounts, NEWSLETTER_FORM_TOKEN_FIELD } from "./newsletterGuards";
 import { blockNonOperatorSeat } from "./seatAccess";
 import { isDelegationPosition, isDelegationComplexity, sanitizeResponsibilities, DELEGATION_CATALOG, DELEGATION_POSITIONS, DELEGATION_COMPLEXITIES } from "./directorDelegation";
 import { mayAttestAsDirectorOrDesignee, complexityForAnalyte, labHighestComplexity, isLabOwnerUser } from "./delegationGate";
@@ -20460,6 +20460,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   app.post("/api/labs/:labId/veritascan/pdf/:scanId/:type", authMiddleware, labScopeMiddleware, veritascanPdfHandler);
 
   // ── NEWSLETTER ────────────────────────────────────────────────────────────
+  // The token every signup form fetches when it first renders and sends as formToken (NL2; server/newsletterGuards.ts).
+  app.get("/api/newsletter/form-token", (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json({ token: issueNewsletterFormToken() });
+  });
+
   app.post("/api/newsletter/subscribe", async (req, res) => {
     const { email, name, source } = req.body || {};
     // Bot guard 1 (Michael 2026-11-09, Q247 = 1): the hidden "website" field is filled. Answer exactly as a real signup
@@ -20470,6 +20476,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // nothing. Our own Playwright spec posted one to production on every smoke run (2026-11-09; server/newsletterGuards.ts).
     // It comes before the rate limit, so test runs that post many of them from one machine aren't counted.
     if (isReservedTestAddress(email)) return res.json({ success: true, message: "subscribed" });
+    // Form token (NL2, Michael 2026-12-01): a signup needs a token our own page fetched 3 seconds to 12 hours ago
+    // (server/newsletterGuards.ts). Without one: the same answer as a real signup, nothing stored, not counted by the rate limit.
+    const formTokenRefusal = newsletterFormTokenRefusal(req.body?.[NEWSLETTER_FORM_TOKEN_FIELD]);
+    countNewsletterFormToken(formTokenRefusal);
+    if (formTokenRefusal) return res.json({ success: true, message: "subscribed" });
     // Bot guard 2: at most NEWSLETTER_SIGNUPS_PER_IP_PER_HOUR attempts per IP per hour. clientIp reads the first
     // X-Forwarded-For entry (Railway's proxy; trust proxy is on in server/index.ts), then req.ip.
     if (!newsletterRateLimitOk(clientIp(req) || "unknown")) {
@@ -20538,6 +20549,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch subscribers" });
     }
+  });
+
+  // Admin: how many signups the form token check let through or refused, by reason, since the server started (NL2).
+  // Counts only, no addresses or IPs. Header x-admin-secret only, so the secret never lands in a URL.
+  app.get("/api/admin/newsletter/guard-counts", (req, res) => {
+    const secret = req.headers["x-admin-secret"] as string | undefined;
+    if (!secret || secret !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
+    res.json(newsletterGuardCounts());
   });
 
   // Admin — hard-delete a subscriber by email. Cleanup path for test/junk rows
