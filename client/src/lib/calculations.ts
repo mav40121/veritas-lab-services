@@ -2172,6 +2172,8 @@ export function calculateStudy(
 
 // ─── Export Deming for reuse ──────────────────────────────────────────────────
 export { demingRegression };
+// B14d: the t value the OLS intervals use, so the Excel report's calculation sheet states the same number.
+export { tCritical as olsTCritical };
 
 // ─── Type guards ──────────────────────────────────────────────────────────────
 export function isCalVer(r: StudyResults): r is CalVerResults { return r.type === "cal_ver"; }

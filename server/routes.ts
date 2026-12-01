@@ -45,6 +45,7 @@ import { sanitizeTypeDetails, parseTypeDetails, FINDING_SOURCE_TYPES } from "@sh
 import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, type MonitoringPlan } from "@shared/effectivenessMeasure";
 import { PT_ROOT_CAUSE_CATEGORIES } from "@shared/ptFailure";
 import { studyRowToClient, resolveInstrumentDisplay, studyPdfFilename } from "./studyPdf";
+import { registerStudyExportRoutes } from "./studyExports";
 import { foreignSlotCounts, ownMapInstrument, sameLabOrOwnerSql } from "./verificationLinks";
 import { lodFactorChangeList } from "./lodFactorChangeList";
 import { scanPhi } from "./phiScan";
@@ -13638,6 +13639,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!study) return res.status(404).json({ error: "Study not found" });
     res.json(studyRowToClient(study));
   });
+
+  // B14d: the study as an Excel report with a live-formula calculation sheet (server/studyExports.ts); the same read access.
+  registerStudyExportRoutes(app, { authMiddleware, labScopeMiddleware, licenseCtxFromReq });
 
   // ── Per-study notes (2026-10-26) ─────────────────────────────────────────
   // The lab's own working notes on a study, same shape as the policy notes: any lab member who can open the
