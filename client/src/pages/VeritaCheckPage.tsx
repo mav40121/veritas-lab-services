@@ -53,6 +53,7 @@ import { savePendingDiscountCode, readPendingDiscountCode, clearPendingDiscountC
 import type { InsertStudy } from "@shared/schema";
 import { isCensored, parseCensoredInput, displayPointValue, type CensoredPoint } from "@shared/censoring";
 import { hasRunDetails, parseRunDetails, serializeRunDetails, type AnalyzerRunDetails } from "@shared/studyRunDetails";
+import { REGRESSION_MODELS, REGRESSION_MODEL_LABEL, DEFAULT_REGRESSION_MODEL, REGRESSION_MODEL_STUDY_TYPES, savedRegressionModel, type RegressionModel } from "@shared/regressionModel";
 import fdaData from "@/lib/fdaInstrumentData.json";
 import { useLabRoute } from "@/hooks/useLabRoute";
 // CLIA Proficiency Testing Acceptance Limits (42 CFR Part 493 Subpart I): shared so the server reads a saved
@@ -386,6 +387,8 @@ export default function VeritaCheckPage() {
   const [analyst, setAnalyst] = useState("");
   // Calibration Verification + Correlation: the known-value material named on the report (blank = default wording).
   const [material, setMaterial] = useState("");
+  // B14e: the regression line a Correlation / Method Comparison (or Calibration Verification + Correlation) reports.
+  const [regressionModel, setRegressionModel] = useState<RegressionModel>(DEFAULT_REGRESSION_MODEL);
   // Correlation run details (2026-10-26): optional, Correlation / Method Comparison and Calibration Verification + Correlation.
   const [runSpecimenType, setRunSpecimenType] = useState("");
   const [runUnits, setRunUnits] = useState("");
@@ -555,6 +558,7 @@ export default function VeritaCheckPage() {
     try {
       setTestName(editStudy.test_name ?? editStudy.testName ?? "");
       setMaterial(editStudy.material ?? "");
+      setRegressionModel(savedRegressionModel(editStudy) ?? DEFAULT_REGRESSION_MODEL);
       if (hasRunDetails(editStudy.study_type ?? editStudy.studyType)) {
         const rd = parseRunDetails(editStudy.runDetails ?? editStudy.run_details);
         setRunSpecimenType(rd?.specimenType ?? "");
@@ -1344,6 +1348,8 @@ export default function VeritaCheckPage() {
       }
       if (study.studyType === "cal_ver_correlation") study = { ...study, material: material.trim() || null } as InsertStudy;
       study = { ...study, ...labCriterionBody } as InsertStudy; // B14a: an owner's or admin's reason under the lock
+      // B14e: the chosen regression model on a type that has one (a qualitative comparison draws no line); null otherwise.
+      study = { ...study, regressionModel: REGRESSION_MODEL_STUDY_TYPES.has(study.studyType) && !(study.studyType === "method_comparison" && assayType !== "quantitative") ? regressionModel : null } as InsertStudy;
       if (hasRunDetails(study.studyType)) {
         const current = Object.fromEntries(instrumentNames.filter((n) => runByAnalyzer[n]).map((n) => [n, runByAnalyzer[n]]));
         study = { ...study, runDetails: serializeRunDetails({ specimenType: runSpecimenType, instruments: current }), resultUnits: runUnits.trim() || null, comment: runComment.trim() || null } as InsertStudy;
@@ -2425,6 +2431,20 @@ return (
                     )}
                     {studyType === "cal_ver_correlation" && (
                       <div className="space-y-1.5 sm:col-span-2"><Label>Known-value material</Label><Input placeholder="e.g. Bio-Rad Liquichek Linearity, lot 12345" value={material} onChange={e => setMaterial(e.target.value)} data-testid="input-material" /><p className="text-xs text-muted-foreground">Printed on the report. Leave blank to print "calibration verification material with assigned values".</p></div>
+                    )}
+                    {((studyType === "method_comparison" && assayType === "quantitative") || studyType === "cal_ver_correlation") && (
+                      <div className="space-y-1.5 sm:col-span-2" data-testid="regression-model-field">
+                        <Label>Regression model</Label>
+                        <Select value={regressionModel} onValueChange={(v) => setRegressionModel(v as RegressionModel)}>
+                          <SelectTrigger className="sm:max-w-xs" data-testid="select-regression-model"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {REGRESSION_MODELS.map((m) => (
+                              <SelectItem key={m} value={m}>{REGRESSION_MODEL_LABEL[m]}{m === DEFAULT_REGRESSION_MODEL ? " (default)" : ""}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">The line the results page and the report draw and print. Each result still passes or fails against the acceptance criterion exactly as before. The choice is saved with the study and locks when the study is signed.</p>
+                      </div>
                     )}
                     <div className="space-y-1.5"><Label>Study Type</Label>
                       <Select value={studyType} onValueChange={v => setStudyType(v as any)}>

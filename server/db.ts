@@ -2242,6 +2242,12 @@ try { sqlite.exec("ALTER TABLE studies ADD COLUMN material TEXT"); } catch {}
 // 2026-10-26: correlation run details (reagent/calibrator lot and date run per analyzer, specimen type), JSON text.
 // Shown on the results page and in the report's Supporting Data; part of the study record. Additive + idempotent.
 try { sqlite.exec("ALTER TABLE studies ADD COLUMN run_details TEXT"); } catch {}
+// B14e (2026-12-01): the regression line a Correlation / Method Comparison study (and Calibration Verification +
+// Correlation) reports: ols, deming, weighted_deming or passing_bablok (shared/regressionModel.ts). NULL = saved before
+// the choice existed, read as Deming, so its numbers never change. Part of the study record: it locks with sign-off.
+if (!(sqlite.prepare("PRAGMA table_info(studies)").all() as any[]).some((c) => c.name === "regression_model")) {
+  sqlite.exec("ALTER TABLE studies ADD COLUMN regression_model TEXT");
+}
 
 // 2026-06-15: VeritaCheck Phase 2 (close the orphan-creation hole). Excluding a
 // data point now recomputes and persists the verdict in place, so a documented

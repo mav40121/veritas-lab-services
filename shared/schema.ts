@@ -72,6 +72,9 @@ export const studies = sqliteTable("studies", {
   // Correlation run details (2026-10-26): JSON {specimenType, instruments: {<analyzer>: {reagentLot, calibratorLot, dateRun}}}
   // for Correlation / Method Comparison and Calibration Verification + Correlation. NULL = none entered. See shared/studyRunDetails.ts.
   runDetails: text("run_details"),
+  // B14e (2026-12-01): the regression model the study reports (shared/regressionModel.ts). NULL = saved before the
+  // choice existed, read as Deming.
+  regressionModel: text("regression_model"),
   createdAt: text("created_at").notNull(),
 });
 

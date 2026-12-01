@@ -41,6 +41,9 @@ import { lodFactorWorking } from "@shared/lodFactor";
 // label names a preset whose criterion isn't the stored one; otherwise the saved label. shared/studyCriterion.ts.
 const presetSuffix = (study: Study): string => { const l = printedPresetLabel(study, CLIA_PRESETS); return l ? ` (${l})` : ""; };
 import { CLIA_TEA_TABLE_ECFR_DATE } from "../client/src/lib/cliaTeaData";
+// B14e: the chosen regression line comes from the module the results page uses.
+import { chosenRegression, narrativeRegression } from "../client/src/lib/calculations";
+import { REGRESSION_MODEL_LABEL, REGRESSION_CI_METHOD, type RegressionModel } from "@shared/regressionModel";
 import { evaluateManualDiff } from "./rumke";
 import { evaluateHeparinRange, normalizeHeparinInput, heparinRangeNarrative, heparinRangeChartSVG } from "@shared/heparinRange";
 import { setPdfContent } from "./pdfContent";
@@ -199,7 +202,8 @@ function olsCI(x: number[], y: number[]) {
 
 export function scatterSVG(
   xVals: number[], yVals: number[], xLabel: string, yLabel: string,
-  title: string, showIdentity: boolean, w = 320, h = 220
+  title: string, showIdentity: boolean, w = 320, h = 220,
+  line?: { slope: number; intercept: number }, // B14e: the study's chosen line; without it, the OLS line as always
 ): string {
   if (!xVals.length) return `<svg width="${w}" height="${h}"></svg>`;
   const ml = 48, mr = 16, mt = 28, mb = 36;
@@ -224,7 +228,7 @@ export function scatterSVG(
   }
 
   // Regression line
-  const slope = slopeFn(xVals, yVals), intercept = interceptFn(xVals, yVals);
+  const slope = line ? line.slope : slopeFn(xVals, yVals), intercept = line ? line.intercept : interceptFn(xVals, yVals);
   const ry1 = slope * xMin + intercept, ry2 = slope * xMax + intercept;
   const regLine = `<line x1="${cx(xMin)}" y1="${cy(ry1)}" x2="${cx(xMax)}" y2="${cy(ry2)}" stroke="#0ea5a0" stroke-width="1.2" stroke-dasharray="4,2"/>`;
 
@@ -1619,8 +1623,10 @@ function narrativeHTML(
     const mcLabel = criterionLabel(analyteName, study);
     const failing: string[] = [];
     let nPairs = 0;
+    // B14e: a study saved with a model names its chosen line; one saved before reads the Deming line as it always did.
+    const lineOf = (n: string) => results.regressionModel ? narrativeRegression(results, n) : { name: "Deming", row: (results.regression || {})[`${n} vs. Primary (Deming)`] };
     const lines = comps.map((n) => {
-      const dem: any = (results.regression || {})[`${n} vs. Primary (Deming)`];
+      const { name: lineName, row: dem } = lineOf(n) as { name: string; row: any };
       const ba: any = (results.blandAltman || {})[n];
       const r = Math.sqrt(dem?.r2 ?? 1);
       const interp = r >= 0.99 ? "excellent" : r >= 0.975 ? "acceptable" : "borderline, review carefully";
@@ -1630,7 +1636,7 @@ function narrativeHTML(
       const rows = (results.levelResults || []).filter((lr: any) => lr.instruments?.[n]);
       nPairs = Math.max(nPairs, rows.length);
       if (rows.some((lr: any) => lr.instruments[n].passFail !== "Pass")) failing.push(seriesNickname(n));
-      return `${seriesNickname(n)}: R ${sf(r, 3)} (${interp}), Deming slope ${sf(dem?.slope ?? 1, 3)}, mean bias ${bias}`;
+      return `${seriesNickname(n)}: R ${sf(r, 3)} (${interp}), ${lineName} slope ${sf(dem?.slope ?? 1, 3)}, mean bias ${bias}`;
     });
     const decisionRuleSentence = `Decision rule: with N=${nPairs} paired specimens per comparison, every specimen must fall within the acceptance criterion for that comparison to pass. Any single specimen exceeding the criterion fails the comparison and triggers investigation.`;
     narrative = `${comps.length} comparison analyzers were each compared with the primary for ${analyteName}. ${lines.join("; ")}. `;
@@ -1640,7 +1646,10 @@ function narrativeHTML(
       : `<b>Each paired specimen was individually evaluated against the ${mcAdj} acceptance criterion (${mcLabel}) of ${teaStr} ${mcAuthority} (${mcSource}). One or more paired specimens did not satisfy this criterion (${failing.join(", ") || "see the per-sample table"}); see the per-sample table for details.</b> Final approval and clinical determination must be made by the laboratory director or designee.`;
   } else if (studyType === "method_comp") {
     const regEntries = results.regression ? Object.values(results.regression as any) : [];
-    const firstReg: any = regEntries.find((r: any) => (r as any).regressionType === "Deming") || regEntries[0];
+    // B14e: a study saved with a model names its chosen line; one saved before reads the Deming line as it always did.
+    const chosenLine = results.regressionModel ? narrativeRegression(results, Object.keys(results.levelResults?.[0]?.instruments || {})[0] ?? "") : null;
+    const firstReg: any = chosenLine ? chosenLine.row : regEntries.find((r: any) => (r as any).regressionType === "Deming") || regEntries[0];
+    const lineName = chosenLine ? chosenLine.name : "Deming";
     const slopeVal: number = firstReg?.slope ?? 1;
     const interceptVal: number = firstReg?.intercept ?? 0;
     const r2Val: number = firstReg?.r2 ?? 1;
@@ -1678,7 +1687,7 @@ function narrativeHTML(
 
     if (results.overallPass) {
       narrative = `The Pearson correlation coefficient of ${sf(rVal, 3)} indicates ${correlationInterp} agreement between methods for ${analyteName}. `;
-      narrative += `The Deming regression slope of ${sf(slopeVal, 3)} (ideal: 1.000) indicates ${slopeInterp}. `;
+      narrative += `The ${lineName} regression slope of ${sf(slopeVal, 3)} (ideal: 1.000) indicates ${slopeInterp}. `;
       narrative += `The mean bias is ${biasDescr} (supporting statistic; not the verdict criterion). `;
       narrative += `The Bland-Altman analysis confirms no clinically significant systematic difference between the primary and comparison methods. `;
       narrative += `${equivalenceSentence} ${decisionRuleSentence} `;
@@ -1919,6 +1928,7 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
   const material = String((study as any).material || "").trim() || "calibration verification material with assigned values";
   const levels = cv.levelResults || [];
   const mcLevels = mc?.levelResults || [];
+  const mcRowType = chosenRegression(mc, comps[0] ?? "").rowType; // B14e: "Deming" for a study saved before the choice
   const colorOf = (n: string) => SERIES_COLORS[Math.max(0, names.indexOf(n)) % SERIES_COLORS.length];
   const dot = (n: string) => `<span style="color:${colorOf(n)}">\u25CF</span>`;
   const pNick = seriesNickname(primary);
@@ -1955,7 +1965,7 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
     const c = cvPassed(n);
     let corr = `<td colspan="3" class="text-right" style="color:${MUTED};font-style:italic">Primary for the correlation</td>`;
     if (n !== primary) {
-      const dem: any = (mc?.regression || {})[`${n} vs. Primary (Deming)`];
+      const dem: any = chosenRegression(mc, n).row; // B14e: the chosen line; Deming for a study saved before
       const ba: any = (mc?.blandAltman || {})[n];
       const m = mcPassed(n);
       const bias = ba ? (absolute ? `${(ba.meanDiff ?? 0) >= 0 ? "+" : ""}${sf(ba.meanDiff ?? 0, 2)} ${escapeHtml(unit)}`.trim() : `${(ba.pctMeanDiff ?? 0) >= 0 ? "+" : ""}${sf(ba.pctMeanDiff ?? 0, 2)}%`) : "---";
@@ -1966,7 +1976,7 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
   }).join("");
   const keyStats = `<table style="font-size:8pt;margin-bottom:6px">
     <thead>
-      <tr><th>Analyzer</th><th class="text-right">Slope vs. Assigned</th><th class="text-right">Max Error</th><th class="text-right">Levels Passing</th><th class="text-right">Deming Slope vs. ${escapeHtml(pNick)}</th><th class="text-right">Mean Bias</th><th class="text-right">Samples Passing</th></tr>
+      <tr><th>Analyzer</th><th class="text-right">Slope vs. Assigned</th><th class="text-right">Max Error</th><th class="text-right">Levels Passing</th><th class="text-right">${mcRowType} Slope vs. ${escapeHtml(pNick)}</th><th class="text-right">Mean Bias</th><th class="text-right">Samples Passing</th></tr>
     </thead>
     <tbody>${keyRows}
       <tr><td style="color:${MUTED};font-weight:700">Overall</td><td colspan="3" class="text-right ${cvPass ? "pass" : "fail"}">${cvPass ? "PASS" : "FAIL"} (${cv.passCount}/${cv.totalCount})</td><td colspan="3" class="text-right ${mcPass ? "pass" : "fail"}">${comps.length ? `${mcPass ? "PASS" : "FAIL"} (${mcPassCount}/${mcTotal})` : "No comparison analyzer"}</td></tr>
@@ -2005,9 +2015,11 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
     return `<td class="text-right ${v.passFail === "Pass" ? "pass" : "fail"}">${sf(v.value, 3)} (${err})</td>`;
   }).join("")}</tr>`).join("");
   const demRows = comps.map((n, i) => {
-    const dem: any = (mc?.regression || {})[`${n} vs. Primary (Deming)`];
+    const dem: any = chosenRegression(mc, n).row;
     const ba: any = (mc?.blandAltman || {})[n];
-    return `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${dot(n)} ${escapeHtml(abbreviateInstrumentName(n))}</td><td class="text-right">${dem?.n ?? "---"}</td><td class="text-right">${dem ? sf(dem.slope, 4) : "---"}</td><td class="text-right">${dem ? sf(dem.intercept, 4) : "---"}</td><td class="text-right">${dem ? sf(Math.sqrt(dem.r2 ?? 0), 4) : "---"}</td><td class="text-right">${ba ? sf(ba.meanDiff, 3) : "---"}</td><td class="text-right">${ba ? sf(ba.pctMeanDiff, 2) + "%" : "---"}</td></tr>`;
+    // B14e: a chosen model's line prints its 95% interval beside the slope and intercept.
+    const ci = (v: number, lo?: number, hi?: number) => mc?.regressionModel && lo !== undefined && hi !== undefined ? `${sf(v, 4)} (${sf(lo, 3)}-${sf(hi, 3)})` : sf(v, 4);
+    return `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${dot(n)} ${escapeHtml(abbreviateInstrumentName(n))}</td><td class="text-right">${dem?.n ?? "---"}</td><td class="text-right">${dem ? ci(dem.slope, dem.slopeLo, dem.slopeHi) : "---"}</td><td class="text-right">${dem ? ci(dem.intercept, dem.interceptLo, dem.interceptHi) : "---"}</td><td class="text-right">${dem ? sf(Math.sqrt(dem.r2 ?? 0), 4) : "---"}</td><td class="text-right">${ba ? sf(ba.meanDiff, 3) : "---"}</td><td class="text-right">${ba ? sf(ba.pctMeanDiff, 2) + "%" : "---"}</td></tr>`;
   }).join("");
   const mcRows = mcLevels.map((r, ri) => `<tr class="${ri % 2 === 1 ? "stripe" : ""}"><td>L${r.level}</td><td class="text-right">${sf(r.referenceValue, 3)}</td>${comps.map((n) => {
     const v = r.instruments?.[n];
@@ -2055,11 +2067,12 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
     </table>
 
     ${comps.length ? `<hr class="divider" style="margin-top:8px">
-    <div class="section-label">Correlation: Regression vs. ${escapeHtml(pNick)} (Deming)</div>
+    <div class="section-label">Correlation: Regression vs. ${escapeHtml(pNick)} (${mcRowType})</div>
     <table>
       <thead><tr><th></th><th class="text-right">N</th><th class="text-right">Slope</th><th class="text-right">Intercept</th><th class="text-right">R</th><th class="text-right">Mean Bias</th><th class="text-right">Mean % Bias</th></tr></thead>
       <tbody>${demRows}</tbody>
     </table>
+    ${mc?.regressionModel ? comps.map((n) => regressionModelNoteHTML(mc as any, n, false)).join("") : `<div style="font-size:6.5pt;color:${MUTED};margin-top:3px">Regression model: Deming.</div>`}
 
     <div class="section-label" style="margin-top:8px">Correlation: Sample-by-Sample Results (value, ${difHead})</div>
     <table>
@@ -2078,12 +2091,14 @@ interface MethodCompData {
     level: number; referenceValue: number;
     instruments: { [name: string]: { value: number; difference: number; pctDifference: number; passFail: string } };
   }>;
-  regression: { [key: string]: { slope: number; intercept: number; proportionalBias: number; r2: number; n: number; see: number; slopeLo?: number; slopeHi?: number; interceptLo?: number; interceptHi?: number } };
+  regression: { [key: string]: { slope: number; intercept: number; proportionalBias: number; r2: number; n: number; see: number; slopeLo?: number; slopeHi?: number; interceptLo?: number; interceptHi?: number; regressionType?: any; cusumH?: number; cusumCritical5?: number; linearityRejected5?: boolean } };
   blandAltman: { [key: string]: { meanDiff: number; sdDiff: number; loa_upper: number; loa_lower: number; pctMeanDiff: number } };
   overallPass: boolean; passCount: number; totalCount: number;
   xRange: { min: number; max: number };
   yRange: { [name: string]: { min: number; max: number } };
   summary: string;
+  regressionModel?: RegressionModel; // B14e: absent on a study saved before the choice existed
+  regressionRefusals?: { [name: string]: string };
 }
 
 // ─── Kappa interpretation (mirrors client) ──────────────────────────────────
@@ -2300,6 +2315,22 @@ function buildSemiQuantHTML(study: Study, results: any): string {
   </body></html>`;
 }
 
+// B14e: under each comparison's regression table, the model and how its intervals are worked out. A study saved before
+// the choice existed keeps its footnote and gains only the model's name.
+function regressionModelNoteHTML(results: MethodCompData, compName: string, showsOls = true): string {
+  const style = `font-size:6.5pt;color:${MUTED};margin-top:3px`;
+  if (!results.regressionModel) return `<div style="${style}">95% Confidence Intervals shown in parentheses (OLS only)</div><div style="${style}">Regression model: Deming.</div>`;
+  const c = chosenRegression(results, compName);
+  const label = REGRESSION_MODEL_LABEL[c.model];
+  const parts = [`Regression model: ${label}, chosen for this study. ${REGRESSION_CI_METHOD[c.model]}`];
+  if (c.model !== "ols" && showsOls) parts.push("OLS is shown beside it for reference; its 95% intervals use t with n - 2 degrees of freedom.");
+  if (c.row && typeof c.row.cusumH === "number") {
+    parts.push(`Cusum test for linearity: H = ${sf(c.row.cusumH, 3)}, 5% critical value ${sf(c.row.cusumCritical5 ?? 1.36, 2)}; ${c.row.linearityRejected5 ? "a departure from linearity is detected at the 5% level" : "no departure from linearity is detected at the 5% level"}.`);
+  }
+  if (c.refused) parts.push(`No ${label} line for ${escapeHtml(compName)}: ${escapeHtml(c.refused)}`);
+  return parts.map((p) => `<div style="${style}">${p}</div>`).join("");
+}
+
 export function buildMethodCompHTML(study: Study, results: MethodCompData): string {
   const allInstrumentNames: string[] = safeJsonParse(study.instruments) || [];
   const primaryName = allInstrumentNames[0] || "Primary";
@@ -2323,7 +2354,10 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
 
     // Supporting statistics
     const demKey = Object.keys(results.regression || {}).find(k => k.includes(compName) && k.includes("Deming"));
-    const demEntry = demKey ? (results.regression || {})[demKey] : undefined;
+    // B14e: R is the same on every row; a study saved with a model reads it from its chosen line (or OLS).
+    const demEntry = results.regressionModel
+      ? (chosenRegression(results, compName).row ?? (results.regression || {})[`${compName} vs. Primary (OLS)`])
+      : demKey ? (results.regression || {})[demKey] : undefined;
     const corrCoef = demEntry ? sf(Math.sqrt(demEntry.r2 ?? 0), 4) : "---";
     const xRange = results.xRange || { min: 0, max: 0 };
     const xMeanVal = sf(((xRange.min ?? 0) + (xRange.max ?? 0)) / 2, 3);
@@ -2353,10 +2387,11 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
     }
 
     // Regression rows for this comparison only
+    const chosen = chosenRegression(results, compName);
     const regRowsForComp = Object.entries(results.regression || {})
       .filter(([name]) => name.includes(compName))
       .map(([name, reg]) => {
-        const shortName = name.includes("Deming") ? "Deming" : "OLS";
+        const shortName = reg.regressionType ? String(reg.regressionType) : name.includes("Deming") ? "Deming" : "OLS";
         const slopeStr = reg.slopeLo !== undefined ? `${sf(reg.slope, 4)} (${sf(reg.slopeLo, 3)}-${sf(reg.slopeHi, 3)})` : sf(reg.slope, 4);
         const intStr = reg.interceptLo !== undefined ? `${sf(reg.intercept, 4)} (${sf(reg.interceptLo, 3)}-${sf(reg.interceptHi, 3)})` : sf(reg.intercept, 4);
         const biasClass = Math.abs(reg.proportionalBias ?? 0) <= study.cliaAllowableError ? "pass" : "fail";
@@ -2395,7 +2430,7 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
     <table style="font-size:8pt"><tbody>${suppRows}</tbody></table>
 
     <hr class="divider" style="margin-top:8px">
-    <div class="section-label">Deming Regression: ${compName} vs. ${primaryName}</div>
+    <div class="section-label">${chosen.rowType} Regression: ${compName} vs. ${primaryName}</div>
     <table>
       <thead><tr>
         <th>Method</th><th class="text-right">N</th><th class="text-right">Slope (95% CI)</th>
@@ -2404,7 +2439,7 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
       </tr></thead>
       <tbody>${regRowsForComp}</tbody>
     </table>
-    <div style="font-size:6.5pt;color:${MUTED};margin-top:3px">95% Confidence Intervals shown in parentheses (OLS only)</div>
+    ${regressionModelNoteHTML(results, compName)}
 
     <hr class="divider" style="margin-top:8px">
     <div class="section-label">Bland-Altman Bias Summary</div>
@@ -2499,7 +2534,9 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
   // Compact key stats for page 1 — use the first comparison instrument
   const firstCompName = comparisonNames[0] || "";
   const firstDemKey = Object.keys(results.regression || {}).find(k => k.includes(firstCompName) && k.includes("Deming"));
-  const firstDemEntry = firstDemKey ? (results.regression || {})[firstDemKey] : undefined;
+  // B14e: the chosen line (Deming for a study saved before the choice existed, so its page 1 is unchanged).
+  const p1Chosen = chosenRegression(results, firstCompName);
+  const firstDemEntry = results.regressionModel ? p1Chosen.row : firstDemKey ? (results.regression || {})[firstDemKey] : undefined;
   const firstBAEntry = (results.blandAltman || {})[firstCompName];
   const compactCorrCoef = firstDemEntry ? sf(Math.sqrt(firstDemEntry.r2 ?? 0), 4) : "---";
   const compactDemSlope = firstDemEntry ? sf(firstDemEntry.slope, 4) : "---";
@@ -2515,9 +2552,9 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
   });
   const teaUnitP1 = ((study as any).teaUnit || (study as any).tea_unit || "").trim();
   const multiKeyStats = multiComp ? `<table style="font-size:8pt;margin-bottom:6px">
-    <thead><tr><th>Comparison vs. ${escapeHtml(abbreviateInstrumentName(primaryName))}</th><th class="text-right">R</th><th class="text-right">Deming Slope</th><th class="text-right">Mean Bias</th><th class="text-right">Mean % Bias</th><th class="text-right">Points Passing</th></tr></thead>
+    <thead><tr><th>Comparison vs. ${escapeHtml(abbreviateInstrumentName(primaryName))}</th><th class="text-right">R</th><th class="text-right">${p1Chosen.rowType} Slope</th><th class="text-right">Mean Bias</th><th class="text-right">Mean % Bias</th><th class="text-right">Points Passing</th></tr></thead>
     <tbody>${comparisonNames.map((n, i) => {
-      const dem: any = (results.regression || {})[`${n} vs. Primary (Deming)`];
+      const dem: any = chosenRegression(results, n).row;
       const ba: any = (results.blandAltman || {})[n];
       const rows = levelResults.filter(r => r.instruments?.[n]);
       const passed = rows.filter(r => r.instruments[n].passFail === "Pass").length;
@@ -2535,7 +2572,8 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
   // Page-1 charts run shorter (160 vs the default 220) so the narrative, CFR box,
   // and the signed director-review block all fit on page 1 (signature-on-page-1
   // is non-negotiable). The full-height charts still render in the continuation.
-  const p1CorrSvg = scatterSVG(p1xVals, p1yVals.length ? p1yVals : p1xVals, `${abbreviateInstrumentName(primaryName)} (Primary)`, abbreviateInstrumentName(firstCompName), `${abbreviateInstrumentName(firstCompName)} vs. ${abbreviateInstrumentName(primaryName)}`, true, 320, 160);
+  const p1CorrSvg = scatterSVG(p1xVals, p1yVals.length ? p1yVals : p1xVals, `${abbreviateInstrumentName(primaryName)} (Primary)`, abbreviateInstrumentName(firstCompName), `${abbreviateInstrumentName(firstCompName)} vs. ${abbreviateInstrumentName(primaryName)}`, true, 320, 160,
+    results.regressionModel && p1Chosen.row ? p1Chosen.row : undefined);
   const p1BaSvg = blandAltmanSeriesSVG(compSeries.slice(0, 1), study.cliaAllowableError, isAbsoluteTea(study), teaUnitP1, 320, 160);
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>VeritaCheck\u00AE - Correlation / Method Comparison - ${study.testName}</title><style>${CSS}
@@ -2557,7 +2595,7 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
   <table style="font-size:8pt;margin-bottom:6px;${multiComp ? "display:none" : ""}">
     <tbody>
       <tr><td style="color:${MUTED};font-weight:700;width:25%">Corr Coef (R)</td><td style="width:25%">${compactCorrCoef}</td>
-          <td style="color:${MUTED};font-weight:700;width:25%">Deming Slope</td><td style="width:25%">${compactDemSlope}</td></tr>
+          <td style="color:${MUTED};font-weight:700;width:25%">${p1Chosen.rowType} Slope</td><td style="width:25%">${compactDemSlope}</td></tr>
       <tr><td style="color:${MUTED};font-weight:700">Mean Bias</td><td>${compactMeanBias}</td>
           <td style="color:${MUTED};font-weight:700">Mean % Bias</td><td>${compactMeanPctBias}</td></tr>
       <tr><td style="color:${MUTED};font-weight:700">Points Passing</td><td>${compactMCPassCount}</td>

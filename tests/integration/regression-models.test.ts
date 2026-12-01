@@ -1,0 +1,160 @@
+// tests/integration/regression-models.test.ts
+//
+// B14e (2026-12-01): the regression model a Correlation / Method Comparison study (and Calibration Verification +
+// Correlation) reports: ordinary least squares, Deming (the default, unchanged), weighted Deming or Passing-Bablok;
+// residual plots for method comparison and linearity; a precision profile. Boots the REAL routes on a scratch SQLite
+// file with made-up labs and people (tests/integration/inspectionFixture.ts). Proves:
+//   0. the old gap: origin/main e71a8bfa reported Deming and OLS only, with no choice saved on the study
+//   1. a study saved before the choice (no model) reads back through the lab-scoped GET and computes exactly what
+//      origin/main computed (tests/integration/regressionModelFixture.ts); an edit that doesn't send a model keeps it so
+//   2. a chosen model is saved, read back, recomputed by the shared calculation module, and changed by an edit; a draft
+//      keeps it; an unknown model, or one on a study type without a regression, is stored as nothing
+//   3. Passing-Bablok saved on Real Statistics' published example reads back with that page's printed line and limits
+//   4. the choice locks when the study is signed (an edit is refused 409, the model stays) and an amendment keeps it;
+//      Veritas support can't sign the study
+//   5. another lab's owner, a view-only seat and a support login on the wrong lab are refused, and nothing changes
+//   6. the report prints the model and how its intervals were worked out after the director's review block, so page 1
+//      keeps its signature; a study saved before still prints Deming
+// Run: npm run test:regression-models
+import { inspectionWorld } from "./inspectionFixture";
+import { LEGACY_STUDIES } from "./regressionModelRows";
+import { MAIN_E71A8BFA_RESULTS } from "./regressionModelFixture";
+
+async function main() {
+  const w = await inspectionWorld("b14e");
+  const { sqlite, call, check, finish, A, X, OWNER, OTHER, VIEWER, SUPPORT } = w;
+  const { computeStudyResults } = await import("../../client/src/lib/studyResults");
+  const { weightedDemingRegression, chosenRegression } = await import("../../client/src/lib/calculations");
+  const { buildMethodCompHTML, buildCalVerCorrelationHTML } = await import("../../server/pdfReport");
+
+  const stored = (id: number) => (sqlite.prepare("SELECT regression_model FROM studies WHERE id = ?").get(id) as any)?.regression_model ?? null;
+  const save = async (who: any, lab: number, body: any) => call(who, "POST", `/api/labs/${lab}/studies`, { status: "completed", createdAt: new Date().toISOString(), ...body }, lab);
+  const edit = async (who: any, lab: number, id: number, body: any) => call(who, "PUT", `/api/labs/${lab}/studies/${id}`, { status: "completed", createdAt: new Date().toISOString(), ...body }, lab);
+  const readBack = async (lab: number, id: number) => (await call(OWNER, "GET", `/api/labs/${lab}/studies/${id}`, undefined, lab)).j;
+  const strip = (s: any) => { const { regressionModel, ...rest } = s; return rest; };
+
+  // ── 0. The old gap ──
+  const mainKeys = Object.keys(MAIN_E71A8BFA_RESULTS.twoAnalyzers.regression);
+  check("0. before: origin/main reported a Deming row and an OLS row and nothing else, with no model on the study",
+    mainKeys.join("|") === "Analyzer B vs. Primary (Deming)|Analyzer B vs. Primary (OLS)" && !("regressionModel" in MAIN_E71A8BFA_RESULTS.twoAnalyzers), mainKeys.join("|"));
+
+  // ── 1. Studies saved before the choice ──
+  const legacyIds: Record<string, number> = {};
+  for (const [k, s] of Object.entries(LEGACY_STUDIES)) {
+    const r = await save(OWNER, A, s); // what a page from before sends: no regressionModel
+    legacyIds[k] = Number(r.j?.id);
+    const got = await readBack(A, legacyIds[k]);
+    const now = computeStudyResults(got);
+    check(`1a. ${k}: saved with no model, it reads back with none and computes exactly what origin/main e71a8bfa computed`,
+      (r.s === 200 || r.s === 201) && stored(legacyIds[k]) === null && got.regressionModel === null && JSON.stringify(now) === JSON.stringify(MAIN_E71A8BFA_RESULTS[k]), `${r.s} ${r.text.slice(0, 200)}`);
+  }
+  {
+    const id = legacyIds.twoAnalyzers;
+    const e = await edit(OWNER, A, id, { ...strip(LEGACY_STUDIES.twoAnalyzers), testName: "Made-up Glucose renamed" });
+    check("1b. an edit that sends no model leaves it as it was (none), and the numbers stay main's", e.s === 200 && stored(id) === null && JSON.stringify(computeStudyResults(await readBack(A, id))) === JSON.stringify(MAIN_E71A8BFA_RESULTS.twoAnalyzers), `${e.s}`);
+  }
+
+  // ── 2. A chosen model is saved, read back, recomputed and changed ──
+  const base = LEGACY_STUDIES.twoAnalyzers;
+  const wd = await save(OWNER, A, { ...base, regressionModel: "weighted_deming" });
+  const wdId = Number(wd.j?.id);
+  const wdRow = await readBack(A, wdId);
+  const wdRes: any = computeStudyResults(wdRow);
+  const xs = JSON.parse(base.dataPoints).map((d: any) => d.instrumentValues["Analyzer A"]), ys = JSON.parse(base.dataPoints).map((d: any) => d.instrumentValues["Analyzer B"]);
+  const expectWd = weightedDemingRegression(xs, ys).fit!;
+  const gotWd = chosenRegression(wdRes, "Analyzer B").row;
+  check("2a. weighted Deming saves, reads back, and the results page's computation reports the calculation module's line",
+    stored(wdId) === "weighted_deming" && wdRow.regressionModel === "weighted_deming" && wdRes.regressionModel === "weighted_deming"
+      && gotWd?.slope === expectWd.slope && gotWd?.slopeLo === expectWd.slopeLo && gotWd?.interceptHi === expectWd.interceptHi && /jackknife/.test(gotWd?.ciMethod || ""), JSON.stringify(gotWd));
+  check("2b. the verdict is the one the study had with Deming (the model changes the line, not the rule)",
+    wdRes.overallPass === MAIN_E71A8BFA_RESULTS.twoAnalyzers.overallPass && wdRes.passCount === MAIN_E71A8BFA_RESULTS.twoAnalyzers.passCount && wdRow.status === (sqlite.prepare("SELECT status FROM studies WHERE id = ?").get(legacyIds.twoAnalyzers) as any).status);
+  const ch = await edit(OWNER, A, wdId, { ...base, regressionModel: "ols" });
+  check("2c. an edit changes the model", ch.s === 200 && stored(wdId) === "ols" && Object.keys((computeStudyResults(await readBack(A, wdId)) as any).regression).join("|") === "Analyzer B vs. Primary (OLS)");
+  const junk = await edit(OWNER, A, wdId, { ...base, regressionModel: "made-up" });
+  check("2d. an unknown model is stored as nothing (the study reads as Deming)", junk.s === 200 && stored(wdId) === null);
+  const draft = await call(OWNER, "POST", `/api/labs/${A}/studies`, { testName: "Made-up draft", studyType: "method_comparison", status: "draft", instruments: base.instruments, dataPoints: base.dataPoints, regressionModel: "passing_bablok" }, A);
+  check("2e. a draft keeps its model", (draft.s === 200 || draft.s === 201) && stored(Number(draft.j?.id)) === "passing_bablok", `${draft.s} ${draft.text.slice(0, 160)}`);
+  const prec = await save(OWNER, A, { testName: "Made-up precision", instrument: "Analyzer A", analyst: "IT", date: "2026-11-30", studyType: "precision", cliaAllowableError: 0.05, instruments: JSON.stringify(["Analyzer A"]), dataPoints: JSON.stringify([{ level: 1, levelName: "L1", values: [5, 5.1, 4.9] }]), regressionModel: "passing_bablok" });
+  check("2f. a model sent with a study type that has no regression is stored as nothing", (prec.s === 200 || prec.s === 201) && stored(Number(prec.j?.id)) === null, `${prec.s}`);
+  const cvc = await save(OWNER, A, { ...LEGACY_STUDIES.calVerCorrelation, regressionModel: "weighted_deming" });
+  const cvcRes: any = computeStudyResults(await readBack(A, Number(cvc.j?.id)));
+  check("2g. Calibration Verification + Correlation saves the model and its correlation half reports that line",
+    stored(Number(cvc.j?.id)) === "weighted_deming" && cvcRes.correlation?.regressionModel === "weighted_deming" && !!chosenRegression(cvcRes.correlation, "Analyzer B").row
+      && JSON.stringify(cvcRes.calVer) === JSON.stringify(MAIN_E71A8BFA_RESULTS.calVerCorrelation.calVer));
+
+  // ── 3. Passing-Bablok on Real Statistics' published example (Figure 1 data; Figure 2's printed line and limits) ──
+  const RS_X = [347, 249, 369, 286, 329, 410, 267, 295, 500, 286, 271, 506, 117, 329, 132, 274, 277, 198];
+  const RS_Y = [371, 283, 373, 341, 353, 454, 214, 230, 510, 295, 286, 453, 114, 328, 109, 203, 305, 154];
+  const rs = await save(OWNER, A, {
+    testName: "Made-up RS example", instrument: "Existing, New", analyst: "IT", date: "2026-11-30", studyType: "method_comparison",
+    cliaAllowableError: 0.3, teaIsPercentage: 1, teaUnit: "%", instruments: JSON.stringify(["Existing", "New"]),
+    dataPoints: JSON.stringify(RS_X.map((x, i) => ({ level: i + 1, expectedValue: null, instrumentValues: { Existing: x, New: RS_Y[i] } }))), regressionModel: "passing_bablok",
+  });
+  const rsId = Number(rs.j?.id);
+  const rsRes: any = computeStudyResults(await readBack(A, rsId));
+  const pb = chosenRegression(rsRes, "New").row;
+  const near = (v: number | undefined, p: number, d: number) => typeof v === "number" && Math.abs(v - p) <= 0.5 * 10 ** -d + 1e-12;
+  check("3. read back, it reports b 1.127358 (0.919786 to 1.456376) and a -33.6179 (-134.362 to 32.77005), as Real Statistics prints",
+    stored(rsId) === "passing_bablok" && near(pb?.slope, 1.127358, 6) && near(pb?.slopeLo, 0.919786, 6) && near(pb?.slopeHi, 1.456376, 6)
+      && near(pb?.intercept, -33.6179, 4) && near(pb?.interceptLo, -134.362, 3) && near(pb?.interceptHi, 32.77005, 5), JSON.stringify(pb));
+
+  // ── 4. The choice locks when the study is signed ──
+  const sup = await call(SUPPORT, "POST", `/api/labs/${A}/studies/${rsId}/finalize`, { typed_name: "Vera Support", password: "x", decision: "accepted" }, A);
+  check("4a. Veritas support can't sign the study, so it can't lock a model in", sup.s === 403 && (sqlite.prepare("SELECT lifecycle_state FROM studies WHERE id = ?").get(rsId) as any).lifecycle_state !== "finalized", `${sup.s} ${sup.text.slice(0, 160)}`);
+  sqlite.prepare("UPDATE studies SET lifecycle_state = 'finalized', finalized_at = ?, finalized_by_user_id = ? WHERE id = ?").run(new Date().toISOString(), OWNER.id, rsId);
+  const locked = await edit(OWNER, A, rsId, { testName: "Made-up RS example", studyType: "method_comparison", instruments: JSON.stringify(["Existing", "New"]), dataPoints: "[]", instrument: "Existing, New", analyst: "IT", date: "2026-11-30", cliaAllowableError: 0.3, regressionModel: "ols" });
+  check("4b. signed: an edit to the model is refused (409) and the model stays", locked.s === 409 && stored(rsId) === "passing_bablok", `${locked.s}`);
+  const amend = await call(OWNER, "POST", `/api/labs/${A}/studies/${rsId}/amend`, {}, A);
+  check("4c. an amendment of the signed study carries its model over", amend.s === 200 && stored(Number(amend.j?.id)) === "passing_bablok", `${amend.s}`);
+
+  // ── 5. Wrong lab, wrong role, support on another customer's lab ──
+  const before = stored(legacyIds.percentWithFloor);
+  const other = await edit(OTHER, A, legacyIds.percentWithFloor, { ...LEGACY_STUDIES.percentWithFloor, regressionModel: "passing_bablok" });
+  const otherViaX = await edit(OTHER, X, legacyIds.percentWithFloor, { ...LEGACY_STUDIES.percentWithFloor, regressionModel: "passing_bablok" });
+  const otherRead = await call(OTHER, "GET", `/api/labs/${A}/studies/${legacyIds.percentWithFloor}`, undefined, A);
+  const otherPost = await save(OTHER, A, { ...base, regressionModel: "passing_bablok" });
+  check("5a. another lab's owner can't read, edit or add a model to lab A's study (nor reach it through their own lab)",
+    other.s === 403 && otherViaX.s === 404 && otherRead.s === 403 && otherPost.s === 403 && stored(legacyIds.percentWithFloor) === before, `${other.s} ${otherViaX.s} ${otherRead.s} ${otherPost.s}`);
+  const viewerEdit = await edit(VIEWER, A, legacyIds.percentWithFloor, { ...LEGACY_STUDIES.percentWithFloor, regressionModel: "passing_bablok" });
+  const viewerPost = await save(VIEWER, A, { ...base, regressionModel: "passing_bablok" });
+  check("5b. a view-only seat can't save or change a model", viewerEdit.s === 403 && viewerPost.s === 403 && stored(legacyIds.percentWithFloor) === before, `${viewerEdit.s} ${viewerPost.s}`);
+  sqlite.prepare("UPDATE labs SET vls_support_access = 0 WHERE id = ?").run(X);
+  const xStudy = await save(OTHER, X, { ...base, regressionModel: "deming" });
+  const supX = await edit(SUPPORT, X, Number(xStudy.j?.id), { ...base, regressionModel: "passing_bablok" });
+  check("5c. a support login on a lab that hasn't let support in is refused, and the model stays", supX.s === 403 && stored(Number(xStudy.j?.id)) === "deming", `${supX.s}`);
+
+  // ── 6. The report ──
+  const pdfOf = (row: any) => { const s = row; const r: any = computeStudyResults(s); return { s, r }; };
+  {
+    const { s, r } = pdfOf(await readBack(A, legacyIds.twoAnalyzers));
+    const html = buildMethodCompHTML(s, r);
+    const sig = html.indexOf("Laboratory Director or Designee Review");
+    check("6a. a study saved before prints Deming as it did and names the model",
+      html.includes("Deming Regression: Analyzer B vs. Analyzer A") && html.includes("Deming Slope") && html.includes("95% Confidence Intervals shown in parentheses (OLS only)")
+        && html.includes("Regression model: Deming.") && !html.includes("Passing-Bablok") && sig > 0);
+  }
+  {
+    const { s, r } = pdfOf(await readBack(A, rsId));
+    const html = buildMethodCompHTML(s, r);
+    const sig = html.indexOf("Laboratory Director or Designee Review");
+    check("6b. Passing-Bablok prints its name on page 1's key statistics and narrative, and its line, limits, rank method and cusum test after the review block",
+      html.includes("Passing-Bablok Slope") && html.includes("Passing-Bablok regression slope of 1.127") && html.includes("Passing-Bablok Regression: New vs. Existing")
+        && html.includes("1.1274 (0.920-1.456)") && html.includes("Regression model: Passing-Bablok, chosen for this study") && html.includes("rank method")
+        && html.includes("Cusum test for linearity") && sig > 0 && html.indexOf("Regression model: Passing-Bablok") > sig);
+  }
+  {
+    const s = { ...(await readBack(A, Number(cvc.j?.id))) };
+    const html = buildCalVerCorrelationHTML(s, computeStudyResults(s) as any);
+    check("6c. Calibration Verification + Correlation prints the chosen line and the jackknife note", html.includes("Weighted Deming Slope vs.") && html.includes("(Weighted Deming)") && html.includes("jackknife"));
+  }
+  {
+    const s = await readBack(A, rsId);
+    const pdf = await call(OWNER, "POST", "/api/generate-pdf", { study: s, results: computeStudyResults(s) }, A);
+    const got = pdf.j?.token ? await call(OWNER, "GET", `/api/pdf/${pdf.j.token}`) : null;
+    check("6f. the PDF route renders the Passing-Bablok study", pdf.s === 200 && !!got && got.s === 200 && got.buf.subarray(0, 4).toString() === "%PDF", `${pdf.s} ${pdf.text.slice(0, 160)}`);
+  }
+
+  finish();
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });
