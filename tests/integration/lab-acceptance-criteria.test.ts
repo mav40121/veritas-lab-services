@@ -13,6 +13,8 @@
 //   5. Locked: a new study must carry the laboratory's value (by test name, or by preset when the name matches nothing); an
 //      editor's other value is refused (403 CRITERIA_LOCKED), on the older route too; the owner or an admin sets it aside only
 //      with a reason (stored, audited, no patient information); precision, LoQ and agreement limits hold their study types.
+//   6. Existing studies don't move: every study saved before the list and the lock reads back exactly as saved, criterion and
+//      verdict; an edit that keeps a stored criterion saves; an amendment keeps the override record.
 //   7. The study PDF prints the override and its reason after the review block; a study without one prints as before. Both new
 //      tables are in the lab's export and the customer purge.
 // Run: npm run test:lab-acceptance-criteria
@@ -253,6 +255,31 @@ async function main() {
     check("5. a test that matches nothing on the list is held to nothing (the lab has no value for it)", free.status === 200, String(free.status));
     const spPut = await call("PUT", `${L}/studies/${okLab.body.id}`, studyBody({ testName: "Creatinine", value: 0.12, label: "Lab-defined", extra: { criterionOverrideReason: "x" } }), support.token, A.labId);
     check("5. Veritas support can't set the lock aside", spPut.status === 403 && /veritas/i.test(String(spPut.body.error)), JSON.stringify(spPut.body));
+
+    // ── 6. Existing studies don't move ──
+    const after = ids.map((id) => rowOf(id));
+    check("6. every study saved before the list and the lock reads back exactly as saved (criterion, verdict, data, state)", after.every((r) => JSON.stringify(r) === JSON.stringify(before.get(r.id))),
+      JSON.stringify(after.filter((r) => JSON.stringify(r) !== JSON.stringify(before.get(r.id)))));
+    const viaApi = await Promise.all(ids.map((id) => call("GET", `${L}/studies/${id}`, undefined, editor.token, A.labId)));
+    check("6. ... through the study route too", viaApi.every((r, i) => r.status === 200 && r.body.cliaAllowableError === before.get(ids[i]).clia_allowable_error && r.body.status === before.get(ids[i]).status && r.body.cliaAbsoluteFloor === before.get(ids[i]).clia_absolute_floor));
+    const keep = await save(editor.token, studyBody({ testName: "Creatinine", ...creatClia, draft: true }), ids[2]);
+    check("6. an editor re-saves the old draft with the criterion it has (±10%): it doesn't move", keep.status === 200 && rowOf(ids[2]).clia_allowable_error === CREAT.value && rowOf(ids[2]).lab_criterion_analyte == null, JSON.stringify(keep.body).slice(0, 200));
+    const move = await save(editor.token, studyBody({ testName: "Creatinine", value: 0.3, label: "Lab-defined", draft: true }), ids[2]);
+    const toLab = await save(editor.token, studyBody({ testName: "Creatinine", ...labVal, draft: true }), ids[2]);
+    check("6. ... changing it is held to the lock: ±30% refused, the laboratory's value saves", move.status === 403 && toLab.status === 200 && rowOf(ids[2]).clia_allowable_error === 0.08, `${move.status} ${toLab.status}`);
+    const signedPut = await save(editor.token, studyBody({ testName: "Creatinine", ...labVal }), ids[3]);
+    check("6. a signed study can't be changed at all (amendment workflow, as before)", signedPut.status === 409);
+    sqlite.prepare("UPDATE studies SET lifecycle_state = 'finalized', finalized_at = ?, finalized_signature = 'Made-up Director' WHERE id = ?").run(now, ovr.body.id);
+    const amend = await call("POST", `${L}/studies/${ovr.body.id}/amend`, {}, A.token, A.labId);
+    const amendRow = sqlite.prepare("SELECT clia_allowable_error, criterion_override_reason, criterion_override_by_name, lab_criterion_analyte FROM studies WHERE id = ?").get(amend.body.id) as any;
+    check("6. an amendment of a study saved with a reason keeps its criterion and the override record", amend.status === 200 && amendRow.clia_allowable_error === 0.12 && amendRow.criterion_override_reason === reason && amendRow.lab_criterion_analyte === "Creatinine", JSON.stringify(amendRow));
+    const amendKeep = await save(editor.token, studyBody({ testName: "Creatinine", value: 0.12, label: "Lab-defined", draft: true }), amend.body.id);
+    check("6. ... and an editor can save that amendment as it is", amendKeep.status === 200, JSON.stringify(amendKeep.body).slice(0, 200));
+    const unlocked = await call("POST", `${C}/lock`, { locked: false }, admin.token, A.labId);
+    const freeAgain = await save(editor.token, studyBody({ testName: "Creatinine", value: 0.25, label: "Lab-defined" }));
+    check("6. unlocked again (by an admin), an editor saves another value again", unlocked.status === 200 && freeAgain.status === 200, `${unlocked.status} ${freeAgain.status}`);
+    const lockHist = (await call("GET", C, undefined, A.token, A.labId)).body.history.filter((h: any) => h.action === "lock" || h.action === "unlock");
+    check("6. the lock and unlock are in the history with who", lockHist.length === 2 && lockHist.some((h: any) => h.action === "lock" && h.who === "Owner A") && lockHist.some((h: any) => h.action === "unlock" && h.who === "Ada Admin"), JSON.stringify(lockHist));
 
     // ── 7. The PDF, export and purge ──
     const pdfStudy = (id: number) => { const s = studyRowToClient(sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(id)); attachCriterionOverrideForPdf(sqlite, s, A.labId); return s; };
