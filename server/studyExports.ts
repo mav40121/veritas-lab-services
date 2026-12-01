@@ -13,6 +13,7 @@ import { db } from "./db";
 import { studyRowToClient, resolveInstrumentDisplay } from "./studyPdf";
 import { attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
 import { attachDeviationsForPdf } from "./studyProtocolDeviations";
+import { attachChangeHistoryForPdf } from "./studyChangeHistory";
 import { computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
 import { buildStudyWorkbook, studyExportFilename, studyExportMeta } from "./studyWorkbook";
 import { labTimeZoneOf } from "./dateLocal";
@@ -80,6 +81,7 @@ export function prepareStudyAsPrinted(study: any, row: any, lab: any): { preferr
   const sqlite = sqliteOf();
   attachCriterionOverrideForPdf(sqlite, study, row?.lab_id ?? null);
   attachDeviationsForPdf(sqlite, study, row?.lab_id ?? null);
+  attachChangeHistoryForPdf(sqlite, study, row?.lab_id ?? null); // part 3: the PDF's change history appendix
   if (study.instrumentMeta) {
     const resolved = resolveInstrumentDisplay(sqlite, study.instrumentMeta, row);
     if (resolved) study._instrumentDisplay = resolved;

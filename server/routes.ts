@@ -46,6 +46,7 @@ import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, ty
 import { PT_ROOT_CAUSE_CATEGORIES } from "@shared/ptFailure";
 import { studyRowToClient, resolveInstrumentDisplay, studyPdfFilename } from "./studyPdf";
 import { registerStudyExportRoutes } from "./studyExports";
+import { attachChangeHistoryForPdf } from "./studyChangeHistory";
 import { foreignSlotCounts, ownMapInstrument, sameLabOrOwnerSql } from "./verificationLinks";
 import { lodFactorChangeList } from "./lodFactorChangeList";
 import { scanPhi } from "./phiScan";
@@ -14612,6 +14613,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // B14a: a locked criterion set aside prints from the study's own row in the signed-in lab, never from the request body.
       attachCriterionOverrideForPdf((db as any).$client, study, resolvedLabId);
       attachDeviationsForPdf((db as any).$client, study, resolvedLabId); // B14a part 3: its protocol deviations, the same way
+      attachChangeHistoryForPdf((db as any).$client, study, resolvedLabId); // B14d part 3: its change history appendix, the same way
       // A public sample report names the demo fixture. No signed-in lab, so its CLIA comes from the fixture, and only for that exact pair.
       if (!cliaNumber && !cliaLabName) cliaNumber = fixtureCliaForSampleReport(study);
 

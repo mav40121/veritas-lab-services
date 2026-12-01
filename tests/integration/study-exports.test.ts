@@ -20,6 +20,13 @@
 //      signed record is the PDF in VeritaCheck." on the first line and every page, with the study id and export time;
 //      the same content as the PDF: every line of the PDF's own HTML, as the browser lays it out, is in the document, in
 //      order within the line; charts are pictures; no signature line beyond the PDF's own; the same access as the PDF.
+//   7. Part 3, the change history on the PDF (server/studyChangeHistory.ts): before, a study's report carried no history.
+//      Now an appendix after everything else (the review block stays on page 1) lists the study's audit entries and the
+//      dated facts its record holds, oldest first, with who, when, what, before and after: made, a point excluded with
+//      its reason, a protocol deviation recorded and taken back; notes are left out. Signed: the history runs to the
+//      signature and lists later amendments (opened, signed, the original archived), and leaves out anything else after
+//      the signature. Read for the study in the signed-in lab only: the PDF route prints it for its own lab, not for a
+//      body sent from another lab or signed out; the Word copy carries the same appendix.
 // Run: npm run test:study-exports (Git Bash on Windows: env DB_PATH=... npx tsx tests/integration/study-exports.test.ts).
 // STUDY_EXPORT_SAMPLES=<folder> also saves each downloaded file there for the owner's review.
 
@@ -263,6 +270,82 @@ async function main() {
       const sigLines = (t: string) => (t.match(/Signature/g) || []).length;
       check(`6. ${f.key}: no new signature line: "Signature" appears as often as in the PDF`, sigLines(body) === sigLines(pdfText), `${sigLines(body)} vs ${sigLines(pdfText)}`);
     }
+    // ── 7. Change history on the PDF ──
+    const { studyChangeHistory } = await import("../../server/studyChangeHistory");
+    const { PDFDocument } = await import("pdf-lib");
+    const pdfPages = async (study: any, token?: string, lab?: number) => {
+      const r = await call("POST", "/api/generate-pdf", { study, results: computeStudyResults(study) }, token, lab);
+      if (!r.body.token) return -1;
+      const pdf = await download(`/api/pdf/${r.body.token}`);
+      return (await PDFDocument.load(pdf.buf)).getPageCount();
+    };
+    const histText = (h: any[] | null) => (h || []).map((e) => `${e.what} | ${e.who} | ${e.before} | ${e.after}`).join("\n");
+    const hBody = { ...fixtures.find((x) => x.key === "cal_ver")!.body, testName: "Made-up history study", dataPoints: JSON.stringify(JSON.parse(fixtures[0].body.dataPoints as string).map((p: any) => ({ ...p, excluded: undefined, exclusion_reason: undefined, excluded_at: undefined, excluded_by_user_id: undefined }))) };
+    const H = Number((await call("POST", `${L}/studies`, hBody, A.token, A.labId)).body.id);
+    const before = (await call("GET", `${L}/studies/${H}`, undefined, A.token, A.labId)).body;
+    const pagesNoHistory = await pdfPages(before);
+    check("7. before: a report printed with no lab carries no change history (the PDF as it always was)", pagesNoHistory > 0);
+    // Level 6 is the failing level, so excluding it turns FAIL into PASS and needs the justification (422 first).
+    const ex1 = await call("POST", `${L}/studies/${H}/points/5/exclude`, { reason: "Made-up: clotted sample" }, A.token, A.labId);
+    const ex2 = await call("POST", `${L}/studies/${H}/points/5/exclude`, { reason: "Made-up: clotted sample", justification: "Made-up: the director accepts the exclusion." }, A.token, A.labId);
+    check("7. (setup) the failing point is excluded with a justification", ex1.status === 422 && ex2.status === 200, `${ex1.status} ${ex2.status}`);
+    await call("POST", `${L}/studies/${H}/deviations`, { kind: "fewer_replicates", doneInstead: "One run per level instead of two.", justification: "Made-up: reagent shortage." }, A.token, A.labId);
+    const d2 = await call("POST", `${L}/studies/${H}/deviations`, { kind: "fewer_days", doneInstead: "Made-up mistake", justification: "Made-up" }, A.token, A.labId);
+    await call("DELETE", `${L}/studies/${H}/deviations/${d2.body.id}`, undefined, A.token, A.labId);
+    await call("POST", `${L}/studies/${H}/notes`, { body: "Made-up working note" }, A.token, A.labId);
+    const h1 = studyChangeHistory(sqlite, H, A.labId);
+    const t1 = histText(h1);
+    check("7. unsigned: made, the point excluded with its reason, the deviation recorded and taken back, who and when, oldest first",
+      !!h1 && /^Study created \| Owner A/.test(t1) && /Level 6 excluded from the statistics \| Owner A \| included \| excluded; reason: Made-up: clotted sample/.test(t1)
+        && /Protocol deviation recorded \| Owner A \|  \| kind: Fewer replicates or runs than the protocol; done instead: One run per level instead of two\.; justification: Made-up: reagent shortage\./.test(t1)
+        && /Result changed by an exclusion \| Owner A \| FAIL \| PASS; justification: Made-up: the director accepts the exclusion\./.test(t1)
+        && /Protocol deviation taken back \| Owner A \| kind: Fewer days than the protocol/.test(t1)
+        && h1!.every((e, i) => i === 0 || h1![i - 1].at <= e.at) && h1!.every((e) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} /.test(e.when)), t1);
+    check("7. notes are left out (they are never part of the record)", !/note/i.test(t1));
+    const after = (await call("GET", `${L}/studies/${H}`, undefined, A.token, A.labId)).body;
+    // The PDF route, by page count on a study with no other lab-only section (no deviation or criterion override).
+    const K = Number((await call("POST", `${L}/studies`, { ...hBody, testName: "Made-up history study K" }, A.token, A.labId)).body.id);
+    await call("POST", `${L}/studies/${K}/points/2/exclude`, { reason: "Made-up: short sample" }, A.token, A.labId);
+    const kStudy = (await call("GET", `${L}/studies/${K}`, undefined, A.token, A.labId)).body;
+    const pagesOwn = await pdfPages(kStudy, A.token, A.labId);
+    const pagesAnon = await pdfPages(kStudy);
+    const pagesOther = await pdfPages(kStudy, B.token, B.labId);
+    check("7. the PDF route prints the appendix for its own lab's study (one more page), and not signed out or for another lab's sign-in",
+      pagesNoHistory > 0 && pagesOwn === pagesAnon + 1 && pagesOther === pagesAnon, `own ${pagesOwn}, signed out ${pagesAnon}, other lab ${pagesOther}`);
+    check("7. another lab reads no history for the study", studyChangeHistory(sqlite, H, B.labId) === null);
+    const histHtml = (() => { const s = { ...after, _labName: LAB.lab_name }; prepareStudyAsPrinted(s, { lab_id: A.labId }, { id: A.labId }); return studyReportHtml(s, computeStudyResults(s), LAB.clia_number); })();
+    const reviewAt = histHtml.indexOf("Laboratory Director or Designee Review"), histAt = histHtml.indexOf("Change History");
+    check("7. the appendix comes after the review block, on its own page", reviewAt > 0 && histAt > reviewAt && /page-break-before:always[^>]*>\s*<div class="section-label">Change History/.test(histHtml));
+
+    // Sign it, change something after the signature, then amend it.
+    sqlite.prepare("UPDATE labs SET medical_director_email = ?, medical_director_name = 'Owner A' WHERE id = ?").run(A.email, A.labId);
+    const signed = await call("POST", `${L}/studies/${H}/finalize`, { signature: "Owner A", password: PW, decision: "accepted" }, A.token, A.labId);
+    const signedAt = (sqlite.prepare("SELECT finalized_at FROM studies WHERE id = ?").get(H) as any).finalized_at as string;
+    const later = new Date(new Date(signedAt).getTime() + 3600_000).toISOString().replace("T", " ").slice(0, 19);
+    sqlite.prepare("INSERT INTO audit_log (user_id, owner_user_id, module, action, entity_type, entity_id, entity_label, before_json, after_json, created_at) VALUES (0, ?, 'veritacheck', 'update', 'study', ?, 'Made-up later correction', ?, ?, ?)")
+      .run(A.userId, String(H), JSON.stringify({ status: "pass" }), JSON.stringify({ status: "made-up later value" }), later);
+    const amend = await call("POST", `${L}/studies/${H}/amend`, {}, A.token, A.labId);
+    const M = Number(amend.body.id);
+    const signedM = await call("POST", `${L}/studies/${M}/finalize`, { signature: "Owner A", password: PW, decision: "accepted" }, A.token, A.labId);
+    const h2 = studyChangeHistory(sqlite, H, A.labId);
+    const t2 = histText(h2);
+    check("7. signed: the signature with its decision, the later amendment opened and signed, and the original archived for it",
+      signed.status === 200 && signedM.status === 200 && /^Signed \| Owner A \| record: draft; result: PASS \| record: signed; decision: accepted; signed as: Medical director; signed with: name and password/m.test(t2)
+        && new RegExp(`Amendment opened: study ${M} \\| Owner A`).test(t2) && new RegExp(`Amendment signed: study ${M} \\| Owner A`).test(t2) && /Archived: replaced by its amendment/.test(t2), `${signed.status} ${signedM.status}\n${t2}`);
+    check("7. signed: nothing else after the signature is printed (a later record correction is left out)", !/made-up later value/.test(t2) && /Level 6 excluded/.test(t2), t2);
+    const amendHist = histText(studyChangeHistory(sqlite, M, A.labId));
+    check("7. the amendment's own history says what it amends", new RegExp(`^Study created as an amendment of study ${H} \\| Owner A`, "m").test(amendHist), amendHist);
+    const hx = await download(`${L}/studies/${H}/export.docx`, A.token, A.labId);
+    const hxText = docxText(await (await JSZip.loadAsync(hx.buf)).file("word/document.xml").async("string"));
+    check("7. the Word copy carries the same appendix", hx.status === 200 && /Change History/.test(hxText) && /Protocol deviation recorded/.test(hxText) && new RegExp(`Amendment signed: study ${M}`).test(hxText) && !/made-up later value/.test(hxText));
+    if (SAMPLES) {
+      const signedStudy = (await call("GET", `${L}/studies/${H}`, undefined, A.token, A.labId)).body;
+      const r = await call("POST", "/api/generate-pdf", { study: signedStudy, results: computeStudyResults(signedStudy) }, A.token, A.labId);
+      const pdf = await download(`/api/pdf/${r.body.token}`);
+      fs.writeFileSync(path.join(SAMPLES, `VeritaCheck_CalVer_signed_study${H}_with_change_history.pdf`), pdf.buf);
+      fs.writeFileSync(path.join(SAMPLES, `VeritaCheck_CalVer_signed_study${H}_with_change_history.docx`), hx.buf);
+    }
+
     const dAnon = await download(`${L}/studies/${ids.cal_ver}/export.docx`);
     const dOther = await download(`${L}/studies/${ids.cal_ver}/export.docx`, B.token, B.labId);
     const dSupport = await download(`${L}/studies/${ids.cal_ver}/export.docx`, support.token, A.labId);
