@@ -335,6 +335,14 @@ async function main() {
     check("7. ... and a study with no override prints no such section", !plainHtml.includes("Acceptance Criterion</div>") && !plainHtml.includes("laboratory's acceptance criteria were locked"));
     const otherLab = studyRowToClient(sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(ovr.body.id)); attachCriterionOverrideForPdf(sqlite, otherLab, B.labId);
     check("7. ... read only for the study's own lab", otherLab._criterionOverride === null);
+    // The admin's orphan-lab purge: a lab holding acceptance criteria isn't empty (the tables reference labs), and an empty one purges.
+    const orphan = Number(sqlite.prepare("INSERT INTO labs (lab_name, owner_user_id, created_at) VALUES ('Made-up Orphan Lab', ?, ?)").run(B.userId, now).lastInsertRowid);
+    sqlite.prepare("INSERT INTO lab_acceptance_criteria (lab_id, analyte, analyte_key, tea_value, tea_is_percentage, tea_unit, updated_at, created_at) VALUES (?, 'Made-up', 'made up', 0.1, 1, '%', ?, ?)").run(orphan, now, now);
+    const purgeHeld = await call("POST", "/api/admin/purge-orphan-lab", { secret: ADMIN, labId: orphan, confirm: true });
+    sqlite.prepare("DELETE FROM lab_acceptance_criteria WHERE lab_id = ?").run(orphan);
+    const purged = await call("POST", "/api/admin/purge-orphan-lab", { secret: ADMIN, labId: orphan, confirm: true });
+    check("7. the orphan-lab purge counts a lab's acceptance criteria as data, and purges the lab once it holds none", purgeHeld.status === 409 && purgeHeld.body.blockers?.["lab_acceptance_criteria.lab_id"] === 1
+      && purged.status === 200 && !sqlite.prepare("SELECT 1 FROM labs WHERE id = ?").get(orphan), `${purgeHeld.status} ${JSON.stringify(purgeHeld.body.blockers)} ${purged.status}`);
     check("7. both new tables are in the lab's export and the customer purge", EXPORT_TABLES.lab_acceptance_criteria?.scope.kind === "lab" && EXPORT_TABLES.lab_acceptance_criteria_history?.scope.kind === "lab"
       && !unclassifiedTables(sqlite).some((t: string) => t.startsWith("lab_acceptance")) && !unruledTables(sqlite).some((t: string) => t.startsWith("lab_acceptance"))
       && purgeRule("lab_acceptance_criteria")?.kind === "delete" && purgeRule("lab_acceptance_criteria_history")?.kind === "delete");

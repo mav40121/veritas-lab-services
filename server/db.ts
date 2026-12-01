@@ -9240,7 +9240,8 @@ sqlite.exec(`
     source TEXT,
     updated_by_user_id INTEGER,
     updated_at TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (lab_id) REFERENCES labs(id)
   );
   CREATE TABLE IF NOT EXISTS lab_acceptance_criteria_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -9251,7 +9252,8 @@ sqlite.exec(`
     after_json TEXT,
     changed_by_user_id INTEGER,
     changed_by_name TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (lab_id) REFERENCES labs(id)
   );
   CREATE INDEX IF NOT EXISTS idx_lab_acceptance_criteria_history_lab ON lab_acceptance_criteria_history(lab_id, id);
 
@@ -9268,7 +9270,8 @@ sqlite.exec(`
     recorded_by_user_id INTEGER,
     recorded_by_name TEXT,
     recorded_at TEXT NOT NULL,
-    carried_from_id INTEGER
+    carried_from_id INTEGER,
+    FOREIGN KEY (lab_id) REFERENCES labs(id)
   );
   CREATE INDEX IF NOT EXISTS idx_study_protocol_deviations_study ON study_protocol_deviations(study_id);
 `);
