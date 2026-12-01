@@ -115,6 +115,8 @@ export interface AccessRow {
   userId: number;
   name: string;
   email: string;
+  /** B17: the person's role name in this lab (shared/roleName.ts), a label only; null when none was given. */
+  roleName: string | null;
   module: string;
   entityId: string | null;
   path: string;
@@ -130,12 +132,13 @@ export function accessReport(sqlite: any, labId: number, opts: { days: number; u
   if (opts.userId) { where.push("v.user_id = ?"); args.push(opts.userId); }
   const total = Number((sqlite.prepare(`SELECT COUNT(*) AS n FROM record_views v WHERE ${where.join(" AND ")}`).get(...args) as any)?.n || 0);
   const rows = (sqlite.prepare(
-    `SELECT v.viewed_at, v.user_id, COALESCE(u.name, u.email) AS name, u.email, v.module, v.entity_id, v.path, v.ip_address, v.vls_support
+    `SELECT v.viewed_at, v.user_id, COALESCE(u.name, u.email) AS name, u.email, v.module, v.entity_id, v.path, v.ip_address, v.vls_support,
+            (SELECT lm.role_name FROM lab_members lm WHERE lm.lab_id = v.lab_id AND lm.user_id = v.user_id LIMIT 1) AS role_name
        FROM record_views v LEFT JOIN users u ON u.id = v.user_id
       WHERE ${where.join(" AND ")}
       ORDER BY v.viewed_at DESC, v.id DESC LIMIT ?`
   ).all(...args, Math.min(opts.limit ?? 500, 20000)) as any[]).map((r) => ({
-    viewedAt: r.viewed_at, userId: Number(r.user_id), name: r.name || "", email: r.email || "", module: r.module,
+    viewedAt: r.viewed_at, userId: Number(r.user_id), name: r.name || "", email: r.email || "", roleName: r.role_name ?? null, module: r.module,
     entityId: r.entity_id, path: r.path, ipAddress: r.ip_address, veritasSupport: Number(r.vls_support) === 1,
   }));
   return { rows, total, from };
@@ -175,7 +178,7 @@ export async function accessReportExcel(report: { rows: AccessRow[]; from: strin
   section("About this workbook");
   body(`Every time someone signed in opened records in this lab during the last ${ctx.days} days (from ${report.from.slice(0, 10)}), with who it was, when, which module and record, and the address they connected from. The same person opening the same page within 10 minutes is listed once. Changes, approvals and signatures are in the lab's audit trail, not here.`);
   section("How to use it");
-  body("Filter the Access Log sheet by person, module or date. Rows marked Veritas support were opened by Veritas Lab Services staff helping with set-up; the lab owner can switch that access off on the Members page.");
+  body("Filter the Access Log sheet by person, module or date. Rows marked Veritas support were opened by Veritas Lab Services staff helping with set-up; the lab owner can switch that access off on the Members page. Role name is the label the lab gave the person on the Members page; it shows no access of its own.");
   section("Source");
   body("VeritaAssure record-view log for this lab only. It never includes another lab's or another customer's activity. Records are kept for two years.");
   section("Disclaimer");
@@ -188,13 +191,13 @@ export async function accessReportExcel(report: { rows: AccessRow[]; from: strin
 
   const log = wb.addWorksheet("Access Log");
   const COLS = [
-    { header: "Opened (UTC)", width: 20 }, { header: "Person", width: 24 }, { header: "Email", width: 30 },
+    { header: "Opened (UTC)", width: 20 }, { header: "Person", width: 24 }, { header: "Role name", width: 20 }, { header: "Email", width: 30 },
     { header: "Module", width: 18 }, { header: "Record #", width: 10 }, { header: "Page or record address", width: 50 },
     { header: "IP address", width: 16 }, { header: "Veritas support", width: 14 },
   ];
   log.columns = COLS.map((c) => ({ header: c.header, width: c.width }));
   for (const r of report.rows) {
-    log.addRow([r.viewedAt.replace("T", " ").slice(0, 19), r.name, r.email, r.module, r.entityId ?? "", r.path, r.ipAddress ?? "", r.veritasSupport ? "Yes" : ""]);
+    log.addRow([r.viewedAt.replace("T", " ").slice(0, 19), r.name, r.roleName ?? "", r.email, r.module, r.entityId ?? "", r.path, r.ipAddress ?? "", r.veritasSupport ? "Yes" : ""]);
   }
   const h = log.getRow(1);
   h.height = 20;

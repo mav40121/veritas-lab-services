@@ -12,13 +12,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Loader2, UserPlus, ShieldCheck, ShieldOff, Trash2, Crown, ArrowRightLeft, Clock, Link as LinkIcon, RotateCw, X, KeyRound, Copy, Check, MapPin, Stethoscope, Pencil, Download, SlidersHorizontal } from "lucide-react";
+import { Loader2, UserPlus, ShieldCheck, ShieldOff, Trash2, Crown, ArrowRightLeft, Clock, Link as LinkIcon, RotateCw, X, KeyRound, Copy, Check, MapPin, Stethoscope, Pencil, Download, SlidersHorizontal, Tag } from "lucide-react";
 import { labLocaleDate } from "@/lib/labDate";
 import { RosterStaffCard } from "@/components/RosterStaffCard";
 import { ModuleAccessDialog } from "@/components/ModuleAccessDialog";
 import { STAFF_SEAT_TYPE_LABEL } from "@shared/seatEditRule";
 import { seatHiddenModules } from "@shared/moduleVisibility";
 import { seatManualLimit } from "@shared/dcManualLimit";
+import { ROLE_NAME_MAX, ROLE_NAME_NOTE } from "@shared/roleName";
 
 interface LabMember {
   membership_id: number;
@@ -36,6 +37,8 @@ interface LabMember {
   has_seat?: boolean;
   seat_permissions?: unknown;
   manages_lab?: boolean;
+  // B17: the person's role name in this lab, a label only (shared/roleName.ts).
+  role_name?: string | null;
 }
 
 interface PendingInvite {
@@ -267,6 +270,17 @@ export default function LabMembersPage() {
   const [editNameValue, setEditNameValue] = useState("");
   // B17: the member whose module access is open (components/ModuleAccessDialog.tsx).
   const [accessFor, setAccessFor] = useState<LabMember | null>(null);
+  // B17: a person's role name in this lab, a label only (shared/roleName.ts). Owner or admin, as for a name.
+  const [editRoleFor, setEditRoleFor] = useState<number | null>(null);
+  const [editRoleValue, setEditRoleValue] = useState("");
+  const roleNameMutation = useMutation({
+    mutationFn: async ({ memberId, roleName }: { memberId: number; roleName: string }) => {
+      const res = await apiRequest("PATCH", `/api/labs/${activeLabId}/members/${memberId}/role-name`, { roleName });
+      return res.json();
+    },
+    onSuccess: () => { toast({ title: "Role name saved" }); setEditRoleFor(null); setEditRoleValue(""); invalidate(); },
+    onError: (err: any) => toast({ title: "Role name not saved", description: apiErrorMessage(err, "Try again."), variant: "destructive" }),
+  });
   const nameMutation = useMutation({
     mutationFn: async ({ memberId, name }: { memberId: number; name: string }) => {
       const res = await apiRequest("PATCH", `/api/labs/${activeLabId}/members/${memberId}/name`, { name });
@@ -482,6 +496,7 @@ export default function LabMembersPage() {
               <span className="ml-1 text-xs font-normal text-muted-foreground">+ {pendingInvites.length} pending</span>
             )})</>}
           </CardTitle>
+          {!ownOnly && <p className="text-xs text-muted-foreground" data-testid="role-name-note">{ROLE_NAME_NOTE}</p>}
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -553,7 +568,32 @@ export default function LabMembersPage() {
                                 {m.name || m.email}{isSelf && <span className="text-xs text-muted-foreground">(you)</span>}
                               </div>
                               {m.name && <div className="text-xs text-muted-foreground">{m.email}</div>}
+                              {m.role_name && editRoleFor !== m.membership_id && (
+                                <div className="text-xs font-medium text-foreground/80" data-testid={`role-name-shown-${m.membership_id}`}>{m.role_name}</div>
+                              )}
                             </>
+                          )}
+                          {editRoleFor === m.membership_id && (
+                            <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                              <Input
+                                value={editRoleValue}
+                                onChange={e => setEditRoleValue(e.target.value)}
+                                className="h-8 w-48 text-sm"
+                                placeholder="Quality Manager"
+                                maxLength={ROLE_NAME_MAX}
+                                autoFocus
+                                aria-label="Role name"
+                                data-testid={`role-name-input-${m.membership_id}`}
+                                onKeyDown={e => {
+                                  if (e.key === "Enter") roleNameMutation.mutate({ memberId: m.membership_id, roleName: editRoleValue });
+                                  if (e.key === "Escape") { setEditRoleFor(null); setEditRoleValue(""); }
+                                }}
+                              />
+                              <Button size="sm" data-testid={`role-name-save-${m.membership_id}`} onClick={() => roleNameMutation.mutate({ memberId: m.membership_id, roleName: editRoleValue })} disabled={roleNameMutation.isPending}>
+                                {roleNameMutation.isPending && <Loader2 className="animate-spin mr-1" size={12} />} Save
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => { setEditRoleFor(null); setEditRoleValue(""); }}>Cancel</Button>
+                            </div>
                           )}
                         </td>
                         <td className="py-2 pr-3">
@@ -581,6 +621,11 @@ export default function LabMembersPage() {
                           {canManage && m.has_seat && !m.manages_lab && (
                             <Button size="sm" variant="outline" data-testid={`access-${m.membership_id}`} onClick={() => setAccessFor(m)} title="View, Edit or Hidden for each module">
                               <SlidersHorizontal size={12} className="mr-1" /> Module access
+                            </Button>
+                          )}
+                          {canManage && editRoleFor !== m.membership_id && (
+                            <Button size="sm" variant="ghost" data-testid={`role-name-${m.membership_id}`} onClick={() => { setEditNameFor(null); setEditEmailFor(null); setEditRoleFor(m.membership_id); setEditRoleValue(m.role_name || ""); }} title="A label shown on screens and reports. It gives no access.">
+                              <Tag size={12} className="mr-1" /> Role name
                             </Button>
                           )}
                           {isOwner && !isMemberOwner && m.role === "staff" && (
@@ -1021,7 +1066,7 @@ function AccountStatusCard({ labId }: { labId: number }) {
 // first, filterable by person and period, with an Excel download. Owner or admin only; this lab's rows only.
 interface AccessReportResponse {
   days: number; from: string; total: number; shown: number;
-  rows: Array<{ viewedAt: string; userId: number; name: string; email: string; module: string; entityId: string | null; path: string; ipAddress: string | null; veritasSupport: boolean }>;
+  rows: Array<{ viewedAt: string; userId: number; name: string; email: string; roleName?: string | null; module: string; entityId: string | null; path: string; ipAddress: string | null; veritasSupport: boolean }>;
   people: Array<{ id: number; name: string }>;
 }
 function AccessReportCard({ labId }: { labId: number }) {
@@ -1090,7 +1135,7 @@ function AccessReportCard({ labId }: { labId: number }) {
                 {data.rows.map((r, i) => (
                   <tr key={i} className="border-t border-border">
                     <td className="p-2 whitespace-nowrap">{new Date(r.viewedAt).toLocaleString("en-US")}</td>
-                    <td className="p-2">{r.name}{r.veritasSupport ? <span className="ml-1 rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Veritas support</span> : null}</td>
+                    <td className="p-2">{r.name}{r.veritasSupport ? <span className="ml-1 rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Veritas support</span> : null}{r.roleName ? <div className="text-xs text-muted-foreground">{r.roleName}</div> : null}</td>
                     <td className="p-2">{r.module}</td>
                     <td className="p-2 font-mono text-xs break-all" title={r.path}>{r.entityId ? `#${r.entityId}` : r.path.replace(/^\/api\/labs\/\d+\//, "")}</td>
                     <td className="p-2 font-mono text-xs">{r.ipAddress || ""}</td>

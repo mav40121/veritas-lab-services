@@ -89,6 +89,7 @@ import { effectiveSeatPermission, staffSeatEditRefusal } from "@shared/seatEditR
 import { hiddenModuleForRequest, hiddenModulesInLab } from "./moduleVisibility";
 import { dcManualLimitFor, dcManualRefusal, inLimit as inManualLimit, outsideLimit as outsideManualLimit } from "./dcManualLimit";
 import { BAD_MANUALS, LAB_WIDE_CHANGE_MESSAGE, MANUAL_NOT_ALLOWED, seatManualLimit } from "@shared/dcManualLimit";
+import { cleanRoleName, ROLE_NAME_MAX } from "@shared/roleName";
 import { badModuleSetting, MANAGER_SEES_ALL, MANAGER_SEES_ALL_MESSAGE, MODULE_HIDDEN, moduleHiddenMessage, seatHiddenModules } from "@shared/moduleVisibility";
 import { staffSeatEditCounts } from "./staffSeatEditCounts";
 import { seatFactsForUser } from "./seatFacts";
@@ -11493,7 +11494,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       ? { email: String(lab.medical_director_email), name: lab.medical_director_name ? String(lab.medical_director_name) : null }
       : null;
     const rows = sqlite.prepare(`
-      SELECT lm.id AS membership_id, lm.user_id, lm.role, lm.is_primary_lab,
+      SELECT lm.id AS membership_id, lm.user_id, lm.role, lm.role_name, lm.is_primary_lab,
              lm.status, lm.accepted_at, lm.created_at, lm.last_active_at,
              u.name, u.email,
              COALESCE(us.seat_type, 'active') AS seat_type
@@ -12468,6 +12469,29 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     sqlite.prepare("UPDATE users SET name = ? WHERE id = ?").run(newName, userRow.id);
     console.log(`[labs/${req.scope.labId}/members/${memberId}/name PATCH] user_id=${userRow.id} "${userRow.name}" -> "${newName}" (by user_id=${req.userId})`);
     res.json({ ok: true, name: newName });
+  });
+
+  // PATCH /api/labs/:labId/members/:memberId/role-name (B17, shared/roleName.ts): the person's role name in this lab, such as
+  // "Quality Manager", shown on the Members page and in the access report. A label only: it grants and removes nothing, and
+  // nothing reads it to decide access. Owner or admin, as for a name; refused to Veritas support (server/vlsSupport.ts).
+  // Body { roleName }: blank or null clears it.
+  app.patch("/api/labs/:labId/members/:memberId/role-name", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    if (!canManageLabMembers(req.scope)) return res.status(403).json({ error: "Owner or admin required" });
+    const memberId = Number(req.params.memberId);
+    if (!Number.isFinite(memberId)) return res.status(400).json({ error: "Invalid memberId" });
+    const roleName = cleanRoleName(req.body?.roleName);
+    if (roleName === "bad") return res.status(400).json({ error: `A role name is text of ${ROLE_NAME_MAX} characters at most.`, code: "BAD_ROLE_NAME" });
+    const sqlite = (db as any).$client;
+    const member = sqlite.prepare(
+      "SELECT lm.id, lm.user_id, lm.role_name, COALESCE(u.name, u.email) AS who FROM lab_members lm JOIN users u ON u.id = lm.user_id WHERE lm.id = ? AND lm.lab_id = ?"
+    ).get(memberId, req.scope.labId) as any;
+    if (!member) return res.status(404).json({ error: "Member not found in this lab" });
+    const before = member.role_name ?? null;
+    if (before === roleName) return res.json({ ok: true, roleName, unchanged: true });
+    sqlite.prepare("UPDATE lab_members SET role_name = ?, updated_at = ? WHERE id = ?").run(roleName, new Date().toISOString(), memberId);
+    const lab = sqlite.prepare("SELECT owner_user_id FROM labs WHERE id = ?").get(req.scope.labId) as any;
+    logAudit({ userId: req.userId, ownerUserId: lab?.owner_user_id ?? req.userId, module: "account", action: "update", entityType: "lab_member.role_name", entityId: member.user_id, entityLabel: `${member.who}: role name in lab ${req.scope.labId}`, before: { role_name: before }, after: { role_name: roleName }, ipAddress: req.ip });
+    res.json({ ok: true, roleName });
   });
 
   // PATCH /api/labs/:labId/members/:memberId/permissions — update a member's

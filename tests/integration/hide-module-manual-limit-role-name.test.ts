@@ -27,6 +27,12 @@
 //  13. only this lab's manuals, only with Edit on VeritaDC, never on an admin; an editor and Veritas support can't set it
 //  14. the sweep: every VeritaDC and IQCP write carrying requireModuleEdit, aimed outside the chosen manuals, is refused
 //  15. the shared rules
+//   Part 3, laboratory role names (shared/roleName.ts, lab_members.role_name), a label only:
+//  16. role names, the powerful-sounding ones included, change no answer to any request (read only, edit, hidden, manual limit,
+//      managing members); the role stays; each change writes an audit row; the Members list shows them
+//  17. an editor, another lab's owner and Veritas support can't give one; an admin can; too long or not text is refused; blank
+//      clears; another lab's route can't reach the member
+//  18. the access report, on screen and in the workbook, carries the role name
 // Run: rm -f <db> && DB_PATH=<db> JWT_SECRET=test-jwt-secret ADMIN_SECRET=test-admin-secret STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_dummy npx tsx tests/integration/hide-module-manual-limit-role-name.test.ts
 import http from "node:http";
 import fs from "node:fs";
@@ -412,6 +418,75 @@ async function main() {
       && dcl.seatManualLimit({ veritapolicy: "edit", dcManuals: [3] }) === null && dcl.seatManualLimit(null) === null && dcl.seatManualLimit("{bad") === null);
     const under = dcl.manualsUnder([{ id: 1, parent_id: null }, { id: 2, parent_id: 1 }, { id: 3, parent_id: 2 }, { id: 4, parent_id: null }], [1]);
     check("15b. a chosen manual brings every sub-manual under it, and nothing beside it", [...under].sort().join(",") === "1,2,3", [...under].join(","));
+
+    // ══ Part 3: laboratory role names, a label only ══
+    const VIEWER = await register("Viewer");
+    const viewerMember = member(labId, VIEWER.id); seat(OWNER.id, labId, VIEWER, "active", { mode: "view_all" });
+    const editorMember = Number((sqlite.prepare("SELECT id FROM lab_members WHERE lab_id = ? AND user_id = ?").get(labId, EDITOR.id) as any).id);
+    const roleNameOf = (mid: number) => (sqlite.prepare("SELECT role_name FROM lab_members WHERE id = ?").get(mid) as any)?.role_name ?? null;
+    const roleAudit = (uid: number) => sqlite.prepare("SELECT before_json, after_json, user_id FROM audit_log WHERE entity_type = 'lab_member.role_name' AND entity_id = ? ORDER BY id").all(String(uid)) as any[];
+    const setRole = (mid: number, roleName: unknown, token: string) => call("PATCH", `${L}/members/${mid}/role-name`, { roleName }, token);
+    // What each person can do, asked the same way before and after role names are given.
+    const rights = async () => {
+      const meV = ((await call("GET", "/api/labs/me", undefined, VIEWER.token)).j as any[]).find((m) => m.labId === labId);
+      return JSON.stringify({
+        viewerWrite: (await call("POST", `${L}/veritascan/scans`, { name: "Made-up viewer scan" }, VIEWER.token)).s,
+        viewerRead: (await call("GET", `${L}/veritascan/scans`, undefined, VIEWER.token)).s,
+        viewerManage: (await call("PATCH", `${L}/members/${editorMember}/name`, { name: "Made-up Editor" }, VIEWER.token)).s,
+        viewerMe: { role: meV?.role, seatType: meV?.seatType, hidden: meV?.hiddenModules },
+        editorWrite: (await call("POST", `${L}/veritascan/scans`, { name: "Made-up editor scan" }, EDITOR.token)).s,
+        editorManage: (await call("PATCH", `${L}/members/${viewerMember}/name`, { name: "Made-up Viewer" }, EDITOR.token)).s,
+        hiderMap: (await call("GET", `${L}/veritamap/maps/${mapId}`, undefined, HIDER.token)).j?.code ?? "",
+        dcUpload: (await upload(DC_ED.token, { title: "Made-up role check", manual_id: String(hem) })).j?.code ?? "",
+      });
+    };
+    const rightsBefore = await rights();
+    const g1 = await setRole(viewerMember, "Laboratory Director", OWNER.token);
+    const g2 = await setRole(editorMember, "Quality Manager", OWNER.token);
+    const g3 = await setRole(hiderMember, "Section Lead", OWNER.token);
+    const g4 = await setRole(dcMember, "Owner", OWNER.token);
+    check("16a. the owner gives four people role names, the powerful-sounding ones included (200)",
+      [g1, g2, g3, g4].every((r) => r.s === 200) && roleNameOf(viewerMember) === "Laboratory Director" && roleNameOf(editorMember) === "Quality Manager", [g1, g2, g3, g4].map((r) => `${r.s} ${JSON.stringify(r.j)}`).join(" | "));
+    const rightsAfter = await rights();
+    check("16b. a role name never changes a right: every answer is the same as before, read only stays read only, hidden stays hidden, a manual limit stays", rightsAfter === rightsBefore, `${rightsBefore} vs ${rightsAfter}`);
+    const roleCol = (sqlite.prepare("SELECT role FROM lab_members WHERE id = ?").get(viewerMember) as any)?.role;
+    check("16c. the person's role stays staff; nothing but the label changed", roleCol === "staff" && JSON.parse(rightsAfter).viewerMe.role === "staff", String(roleCol));
+    const ra = roleAudit(EDITOR.id);
+    check("16d. each change wrote an audit row: who, the person, before and after",
+      ra.length === 1 && ra[0].user_id === OWNER.id && JSON.parse(ra[0].before_json).role_name === null && JSON.parse(ra[0].after_json).role_name === "Quality Manager", JSON.stringify(ra));
+    const memR = await call("GET", `${L}/members`, undefined, PEER.token);
+    check("16e. the Members list shows each person's role name beside their role",
+      (memR.j.members as any[]).some((m) => m.user_id === EDITOR.id && m.role_name === "Quality Manager" && m.role === "staff"), JSON.stringify((memR.j.members as any[]).map((m) => [m.user_id, m.role, m.role_name])));
+
+    // 17. Who may give one, and what it takes.
+    const byEd17 = await setRole(viewerMember, "Made-up", EDITOR.token);
+    const byOther17 = await setRole(viewerMember, "Made-up", OWNER2.token);
+    const bySup17 = await setRole(viewerMember, "Made-up", SUPPORT.token);
+    check("17a. an editor, another lab's owner and Veritas support can't (403; support VLS_SUPPORT_CANNOT_SIGN)",
+      byEd17.s === 403 && byOther17.s === 403 && bySup17.s === 403 && bySup17.j?.code === "VLS_SUPPORT_CANNOT_SIGN", `${byEd17.s} ${byOther17.s} ${bySup17.s} ${JSON.stringify(bySup17.j)}`);
+    const byAdmin17 = await setRole(viewerMember, "Bench Lead", ADMIN_M.token);
+    check("17b. a lab admin can (the same people who manage members)", byAdmin17.s === 200 && roleNameOf(viewerMember) === "Bench Lead", `${byAdmin17.s}`);
+    const tooLong = await setRole(viewerMember, "x".repeat(61), OWNER.token);
+    const notText = await setRole(viewerMember, 42, OWNER.token);
+    check("17c. more than 60 characters, or not text, is refused (400 BAD_ROLE_NAME) and nothing changes",
+      tooLong.s === 400 && tooLong.j?.code === "BAD_ROLE_NAME" && notText.s === 400 && roleNameOf(viewerMember) === "Bench Lead", `${tooLong.s} ${notText.s}`);
+    const cleared = await setRole(viewerMember, "   ", OWNER.token);
+    check("17d. a blank role name clears it", cleared.s === 200 && roleNameOf(viewerMember) === null, `${cleared.s} ${roleNameOf(viewerMember)}`);
+    const wrongLab = await call("PATCH", `${L2}/members/${viewerMember}/role-name`, { roleName: "Made-up" }, OWNER2.token);
+    check("17e. a member of another lab can't be named through that lab's route (404)", wrongLab.s === 404, String(wrongLab.s));
+
+    // 18. Reports: the access report names the role.
+    await call("GET", `${L}/veritamap/maps/${mapId}`, undefined, EDITOR.token);
+    const rep = await call("GET", `${L}/access-report?days=1&userId=${EDITOR.id}`, undefined, OWNER.token);
+    check("18a. the access report's rows carry the person's role name", rep.s === 200 && (rep.j.rows as any[]).length > 0 && (rep.j.rows as any[]).every((r) => r.roleName === "Quality Manager"), `${rep.s} ${JSON.stringify(rep.j.rows?.[0])}`);
+    const xr = await fetch(`${base}${L}/access-report.xlsx?days=1&userId=${EDITOR.id}`, { headers: { Authorization: `Bearer ${OWNER.token}` } });
+    const { default: ExcelJS } = await import("exceljs");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(await xr.arrayBuffer()) as any);
+    const log = wb.getWorksheet("Access Log");
+    const header = (log?.getRow(1).values as any[] || []).map(String);
+    const roleCol18 = header.indexOf("Role name");
+    check("18b. the downloaded access report has a Role name column holding it", xr.status === 200 && roleCol18 > 0 && String(log?.getRow(2).getCell(roleCol18).value) === "Quality Manager", `${xr.status} ${JSON.stringify(header)}`);
   } finally {
     server.close();
   }

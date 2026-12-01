@@ -57,6 +57,7 @@ const ALWAYS: Record<string, string> = {
   "PATCH /api/labs/:labId/members/:memberId": "change a member role",
   "PATCH /api/labs/:labId/members/:memberId/email": "change a member login email",
   "PATCH /api/labs/:labId/members/:memberId/permissions": "change member permissions",
+  "PATCH /api/labs/:labId/members/:memberId/role-name": "change a member's role name",
   "DELETE /api/labs/:labId/members/:memberId": "remove a member",
   // Two-factor sign-in: a lab's security rule and resets stay with the lab's own owner/admins.
   "PUT /api/labs/:labId/two-factor": "change the lab's two-factor sign-in rule",
