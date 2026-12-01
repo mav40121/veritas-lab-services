@@ -40,8 +40,9 @@ test.describe("Correction pass: book waitlist endpoint + VeritaOps seat gate", (
   // 2026-11-09: this ran against production on every smoke run and left a row plus a welcome email each time (914 by
   // 11/8). The endpoint now answers a reserved test address (example.com) with success and stores nothing, so this
   // still proves the endpoint is reachable and writes nothing. tests/integration/newsletter-reserved-domain.test.ts pins it.
+  // 2026-12-01: it posts to the signup endpoint, so it runs only against a local build, never production.
   test("live: /api/newsletter/subscribe accepts a book-source signup", async () => {
-    if (!BASE) { test.skip(true, "Needs PW_BASE."); return; }
+    if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) { test.skip(true, "Needs a local PW_BASE (posts to the signup endpoint)."); return; }
     const ctx = await pwRequest.newContext({ baseURL: BASE });
     const r = await ctx.post("/api/newsletter/subscribe", {
       data: { email: `pw-book-${Date.now()}@example.com`, source: "book" },

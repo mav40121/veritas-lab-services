@@ -240,6 +240,8 @@ for (const P of PAGES) {
   const done = page.getByTestId("content-upgrade-done");
   await done.waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
   check(`${P.key} 5c. the box shows its success state`, await done.isVisible(), (await done.innerText().catch(() => "")).replace(/\s+/g, " "));
+  // 2026-12-01 (Michael, option 1): no email on signup, so the success state promises none.
+  check(`${P.key} 5c2. the success state promises no email`, !/emailed you|welcome/i.test(await done.innerText().catch(() => "")), (await done.innerText().catch(() => "")).replace(/\s+/g, " "));
   check(`${P.key} 5d. the download starts under the name ${P.assetName}`, !!dl && dl.suggestedFilename() === P.assetName, dl ? dl.suggestedFilename() : "no download event");
   if (dl) {
     const saved = path.join(OUT, "downloads", dl.suggestedFilename());

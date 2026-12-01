@@ -5,9 +5,11 @@
 // address now answers success and writes nothing and sends nothing. This pins:
 //   1. reserved addresses (example.com/.net/.org and their subdomains, .test, .invalid, .example, .localhost) answer
 //      200 success, add no row and make no Resend call, whatever the case or a trailing dot
-//   2. a real-looking address still subscribes: one row with its source, one welcome email
+//   2. a real-looking address still subscribes: one row with its source, and no email (Michael 2026-12-01, option 1:
+//      no email on signup; before that this case expected one welcome email); re-subscribing an unsubscribed exact
+//      address re-activates it and sends nothing
 //   3. look-alikes are not caught (example.com.au, notexample.com, example.co)
-// Outgoing mail is captured at the network edge (requests to api.resend.com); nothing is sent.
+// Every outbound fetch from the server is captured at the network edge and answered locally; nothing leaves the machine.
 // Run: npm run test:newsletter-reserved-domain
 
 import http from "node:http";
@@ -22,15 +24,15 @@ function check(name: string, cond: boolean, detail = "") {
   if (!cond) failures++;
 }
 
-const sent: any[] = [];
+// Every fetch the server makes (the test itself calls realFetch) is recorded and answered here, never sent.
+const sent: Array<{ url: string; to?: string }> = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === "string" ? input : input?.url || String(input);
-  if (url.startsWith("https://api.resend.com")) {
-    try { sent.push(JSON.parse(String(init?.body || "{}"))); } catch { sent.push({ raw: init?.body }); }
-    return new Response(JSON.stringify({ id: `test-${sent.length}` }), { status: 200, headers: { "Content-Type": "application/json" } });
-  }
-  return realFetch(input, init);
+  let to: string | undefined;
+  try { to = JSON.parse(String(init?.body || "{}")).to; } catch { /* not JSON */ }
+  sent.push({ url, to });
+  return new Response(JSON.stringify({ id: `test-${sent.length}` }), { status: 200, headers: { "Content-Type": "application/json" } });
 }) as any;
 
 async function main() {
@@ -69,14 +71,26 @@ async function main() {
     check("1. no reserved address added a row", rows() === before, `${before} -> ${rows()}`);
     check("1. no reserved address made a Resend call", sent.length === sentBefore, `${sent.length - sentBefore} calls`);
 
-    // 2. a real-looking address still subscribes and gets one welcome email
+    // 2. a real-looking address still subscribes and is sent nothing
     const real = `it-newsletter-${stamp}@veritas-it-mail.com`;
+    const sent2 = sent.length;
     const r = await subscribe(real, "upgrade-tea-table");
     check("2. a real address answers 200 subscribed", r.status === 200 && r.body.message === "subscribed", `${r.status} ${JSON.stringify(r.body)}`);
     const row = sqlite.prepare("SELECT source, active FROM newsletter_subscribers WHERE email = ?").get(real) as any;
     check("2. it is stored with its source and active", !!row && row.source === "upgrade-tea-table" && row.active === 1, JSON.stringify(row));
-    for (let i = 0; i < 30 && !sent.some((m) => m.to === real); i++) await new Promise((res) => setTimeout(res, 100));
-    check("2. it gets exactly one welcome email", sent.filter((m) => m.to === real).length === 1);
+    // Wait as long as main's version waited for its welcome email to show up, so a late send would still be caught.
+    await new Promise((res) => setTimeout(res, 3000));
+    check("2. it gets no welcome email and makes no outbound call (main expected exactly one email here)", sent.filter((m) => m.to === real).length === 0 && sent.length === sent2, `${sent.length - sent2} calls`);
+    const again = await subscribe(real, "upgrade-tea-table");
+    check("2. the same address again: already_subscribed, still one row", again.status === 200 && again.body.message === "already_subscribed" && Number((sqlite.prepare("SELECT COUNT(*) AS n FROM newsletter_subscribers WHERE email = ?").get(real) as any).n) === 1, `${again.status} ${JSON.stringify(again.body)}`);
+    // An unsubscribed exact address comes back: same row, active again, nothing sent.
+    sqlite.prepare("UPDATE newsletter_subscribers SET active = 0, unsubscribed_at = ? WHERE email = ?").run(new Date().toISOString(), real);
+    const back = await subscribe(real, "upgrade-tea-table");
+    await new Promise((res) => setTimeout(res, 500));
+    const backRow = sqlite.prepare("SELECT active, unsubscribed_at FROM newsletter_subscribers WHERE email = ?").get(real) as any;
+    check("2. an unsubscribed exact address re-subscribes: 200 subscribed, same row, active, unsubscribed_at cleared", back.status === 200 && back.body.message === "subscribed" && backRow?.active === 1 && backRow?.unsubscribed_at === null, `${back.status} ${JSON.stringify(backRow)}`);
+    check("2. the re-subscribe sends nothing", sent.length === sent2, `${sent.length - sent2} calls`);
+    check("2. the whole run made zero calls to api.resend.com and zero outbound fetches", sent.length === 0, sent.map((m) => m.url).join(", "));
 
     // 3. look-alikes are real domains and are not caught
     for (const email of ["x@example.com.au", "x@notexample.com", "x@example.co", "x@test.com", "x@invalid.org"]) {

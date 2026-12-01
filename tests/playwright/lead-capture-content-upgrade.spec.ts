@@ -12,11 +12,14 @@
 // address was NOT stored: since 2026-11-09 the endpoint stores nothing and sends
 // nothing for a reserved test address. That a real address is stored with its
 // `source` is pinned by tests/integration/newsletter-reserved-domain.test.ts.
-// Run: PW_LEADCAP=1 [PW_ADMIN_SECRET=...] npx playwright test lead-capture-content-upgrade
+// Since 2026-12-01 (Michael, option 1) no signup sends an email, so the success state must not promise one. The
+// submit tests post to the signup endpoint and run only against a local build (PW_BASE localhost or 127.0.0.1).
+// Run: PW_LEADCAP=1 PW_BASE=http://localhost:5199 [PW_ADMIN_SECRET=...] npx playwright test lead-capture-content-upgrade
 
 import { test, expect } from "@playwright/test";
 
 const BASE = process.env.PW_BASE || "https://www.veritaslabservices.com";
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
 const ENABLED = process.env.PW_LEADCAP === "1";
 const ADMIN = process.env.PW_ADMIN_SECRET || "";
 
@@ -36,6 +39,7 @@ test.describe("Lead-capture content upgrade (TEa)", () => {
   for (const path of PAGES) {
     test(`capture on ${path} submits, shows success, and stores no test address`, async ({ page, request }) => {
       test.skip(!ENABLED, "PW_LEADCAP=1 required (feature must be deployed)");
+      test.skip(!LOCAL, "posts to the signup endpoint: local build only");
       const email = `pw-leadcap-${Date.now()}@example.com`;
       await page.goto(`${BASE}${path}`);
       const box = page.getByTestId("content-upgrade-upgrade-tea-table");
@@ -43,6 +47,7 @@ test.describe("Lead-capture content upgrade (TEa)", () => {
       await box.getByLabel("Work email").fill(email);
       await box.getByRole("button", { name: /get the free pdf|prefer|download/i }).click();
       await expect(page.getByTestId("content-upgrade-done")).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId("content-upgrade-done"), "no email is promised").not.toContainText(/emailed you|welcome/i);
 
       if (ADMIN) {
         const subs = await request.get(`${BASE}/api/admin/newsletter?secret=${encodeURIComponent(ADMIN)}`);
