@@ -12,10 +12,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Loader2, UserPlus, ShieldCheck, ShieldOff, Trash2, Crown, ArrowRightLeft, Clock, Link as LinkIcon, RotateCw, X, KeyRound, Copy, Check, MapPin, Stethoscope, Pencil, Download } from "lucide-react";
+import { Loader2, UserPlus, ShieldCheck, ShieldOff, Trash2, Crown, ArrowRightLeft, Clock, Link as LinkIcon, RotateCw, X, KeyRound, Copy, Check, MapPin, Stethoscope, Pencil, Download, SlidersHorizontal } from "lucide-react";
 import { labLocaleDate } from "@/lib/labDate";
 import { RosterStaffCard } from "@/components/RosterStaffCard";
+import { ModuleAccessDialog } from "@/components/ModuleAccessDialog";
 import { STAFF_SEAT_TYPE_LABEL } from "@shared/seatEditRule";
+import { seatHiddenModules } from "@shared/moduleVisibility";
 
 interface LabMember {
   membership_id: number;
@@ -29,6 +31,10 @@ interface LabMember {
   name: string | null;
   email: string;
   seat_type: "active" | "view_only" | "staff_portal";
+  // B17: for whoever manages members: the person's seat here, its module settings, and whether they manage the lab.
+  has_seat?: boolean;
+  seat_permissions?: unknown;
+  manages_lab?: boolean;
 }
 
 interface PendingInvite {
@@ -258,6 +264,8 @@ export default function LabMembersPage() {
   // last name mistyped at signup. Same owner/admin gate as Edit email.
   const [editNameFor, setEditNameFor] = useState<number | null>(null);
   const [editNameValue, setEditNameValue] = useState("");
+  // B17: the member whose module access is open (components/ModuleAccessDialog.tsx).
+  const [accessFor, setAccessFor] = useState<LabMember | null>(null);
   const nameMutation = useMutation({
     mutationFn: async ({ memberId, name }: { memberId: number; name: string }) => {
       const res = await apiRequest("PATCH", `/api/labs/${activeLabId}/members/${memberId}/name`, { name });
@@ -556,9 +564,19 @@ export default function LabMembersPage() {
                             {isMedicalDirector(m.email) && medicalDirectorBadge()}
                           </div>
                         </td>
-                        <td className="py-2 pr-3">{seatTypeBadge(m.seat_type || "active")}</td>
+                        <td className="py-2 pr-3">
+                          {seatTypeBadge(m.seat_type || "active")}
+                          {(() => {
+                            const n = m.manages_lab ? 0 : seatHiddenModules(m.seat_permissions).length;
+                            return n > 0 ? <div className="mt-1 text-xs text-muted-foreground" data-testid={`hidden-count-${m.membership_id}`}>{n} module{n === 1 ? "" : "s"} hidden</div> : null;
+                          })()}                        </td>
                         <td className="py-2 pr-3 text-muted-foreground">{fmtDate(m.last_active_at || m.accepted_at)}</td>
                         <td className="py-2 pr-3 text-right space-x-1">
+                          {canManage && m.has_seat && !m.manages_lab && (
+                            <Button size="sm" variant="outline" data-testid={`access-${m.membership_id}`} onClick={() => setAccessFor(m)} title="View, Edit or Hidden for each module">
+                              <SlidersHorizontal size={12} className="mr-1" /> Module access
+                            </Button>
+                          )}
                           {isOwner && !isMemberOwner && m.role === "staff" && (
                             <Button size="sm" variant="outline" onClick={() => roleMutation.mutate({ memberId: m.membership_id, role: "admin" })} disabled={roleMutation.isPending}>
                               <ShieldCheck size={12} className="mr-1" /> Promote to admin
@@ -748,6 +766,7 @@ export default function LabMembersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {accessFor && activeLabId && <ModuleAccessDialog labId={activeLabId} member={accessFor} onClose={() => setAccessFor(null)} />}
     </div>
   );
 }

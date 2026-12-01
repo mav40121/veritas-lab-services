@@ -16,6 +16,7 @@ import { useActiveLabId, stripLabPrefix } from "@/hooks/useActiveLabId";
 import { isStockHost, isSingleSiteDemo } from "@/lib/host";
 import { setActiveLabId } from "@/lib/auth";
 import { pickCurrentMembership } from "@/lib/currentLab";
+import { screenPathModule } from "@shared/moduleVisibility";
 
 // Mobile menu IA \u2014 mirrors the desktop nav structure (top-level links +
 // collapsible groups) instead of dumping every route as a flat 27-item
@@ -74,7 +75,6 @@ const plainLabel = (l: string) => l.replace(/\u2122/g, "").trim();
 const alphabetical = (links: NavLink[]): NavLink[] =>
   [...links].sort((a, b) => plainLabel(a.label).localeCompare(plainLabel(b.label), "en", { sensitivity: "base" }));
 const desktopModules: NavLink[] = alphabetical(allModules);
-const desktopRows = Math.ceil(desktopModules.length / 2);
 // Routes that light the single VeritaAssure nav entry as active. Covers both
 // overview pages, every module route, and the legacy -app aliases wrapLegacy
 // redirects from, so the entry highlights everywhere it used to under the old
@@ -164,6 +164,11 @@ export function NavBar() {
   const activeMembership = pickCurrentMembership(memberships, activeLabId) ?? undefined;
   const showMembersLink = activeMembership && (activeMembership.role === "owner" || activeMembership.role === "admin");
   const membersHref = activeMembership ? `/labs/${activeMembership.labId}/members` : null;
+  // B17: a module hidden for this person in the lab they're working in leaves the menus (shared/moduleVisibility.ts).
+  const hiddenHere = new Set<string>(isLoggedIn ? activeMembership?.hiddenModules ?? [] : []);
+  const shown = (links: NavLink[]) => hiddenHere.size ? links.filter((l) => !hiddenHere.has(screenPathModule(l.href) ?? "")) : links;
+  const navModules = shown(desktopModules);
+  const navRows = Math.ceil(navModules.length / 2);
 
   // Host-aware chrome: when served from the VeritaStock inventory domain
   // (veritastock.com), drop the lab-compliance marketing nav and swap the
@@ -292,8 +297,8 @@ export function NavBar() {
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
-              <div className="grid grid-cols-2 grid-flow-col gap-0.5 p-1" style={{ gridTemplateRows: `repeat(${desktopRows}, auto)` }} data-testid="nav-modules-grid">
-                {desktopModules.map(m => (
+              <div className="grid grid-cols-2 grid-flow-col gap-0.5 p-1" style={{ gridTemplateRows: `repeat(${navRows}, auto)` }} data-testid="nav-modules-grid">
+                {navModules.map(m => (
                   <DropdownMenuItem asChild key={m.href}>
                     <Link href={m.href} className="text-sm py-1.5">{m.label}</Link>
                   </DropdownMenuItem>
@@ -497,7 +502,7 @@ export function NavBar() {
               icon={<ShieldCheck size={14} className="text-primary" />}
               expanded={mobileExpanded.has("va")}
               onToggle={() => toggleMobileGroup("va")}
-              links={mobileVeritaassureLinksFor(isLoggedIn ? labRoute(digestLink.href) : null)}
+              links={shown(mobileVeritaassureLinksFor(isLoggedIn ? labRoute(digestLink.href) : null))}
               onLinkClick={closeMobile}
             />
             <MobileGroup

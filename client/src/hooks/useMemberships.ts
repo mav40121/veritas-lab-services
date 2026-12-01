@@ -15,6 +15,9 @@ export interface Membership {
   competencyOwnOnly?: boolean;
   // Step D: in VeritaDC this person sees only what's assigned to them, plus a read-only lookup (server/policyReadSign.ts).
   documentsOwnOnly?: boolean;
+  // B17: modules hidden for this person in this lab (shared/moduleVisibility.ts); the menus and module list leave them out.
+  // Always empty for the lab's owner and admins. Optional for deploy skew.
+  hiddenModules?: string[];
   ownEmployeeId?: number | null;
   permissions: Record<string, any>;
   isPrimaryLab: boolean;

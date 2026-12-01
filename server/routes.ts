@@ -83,9 +83,11 @@ import { renderMonthlyReviewPDF, type MonthlyReviewPayload, type MonthlyReviewRe
 import { buildMonthlyReviewPayload } from "./qcMonthlyReviewPayload";
 import { applyLicenseToExcelJS } from "./licenseStamp";
 import { resolveLegacyLabId as sharedResolveLegacyLabId, ownerMatchCounts, ownerRowInReach, isOlderSeatDate, editRefusedInRecordLab, moduleEditInLab } from "./labAccessGuard";
-import { adminSeatLabId, editSeatInLab, labForNewAccountSeat, legacySeatForUser, seatForRequest, seatInLabOrderSql, seatInLabSql, seatTypeInLabSql, staffLabForRequest, staffOnlyInLab, stampLablessSeatLab } from "./seatContext";
+import { adminSeatLabId, editSeatInLab, labForNewAccountSeat, legacySeatForUser, managesLab, seatForRequest, seatInLabOrderSql, seatInLabSql, seatTypeInLabSql, staffLabForRequest, staffOnlyInLab, stampLablessSeatLab } from "./seatContext";
 import { auditInvite, endInviteDesignation, inviteEmailForAccount, inviteLabId, inviteRoleLabel, memberInviteRefusal, recordInviteDesignation, registerLabInviteRoutes, rosterEntryTaken, staffInviteRefusal } from "./labInvites";
 import { effectiveSeatPermission, staffSeatEditRefusal } from "@shared/seatEditRule";
+import { hiddenModuleForRequest, hiddenModulesInLab } from "./moduleVisibility";
+import { badModuleSetting, MANAGER_SEES_ALL, MANAGER_SEES_ALL_MESSAGE, MODULE_HIDDEN, moduleHiddenMessage, seatHiddenModules } from "@shared/moduleVisibility";
 import { staffSeatEditCounts } from "./staffSeatEditCounts";
 import { seatFactsForUser } from "./seatFacts";
 import { checkAuthToken, verifySessionJwt, issueSession, endSessions, touchSession, issuePurposeToken, verifyPurposeToken, describeDevice, clientIp } from "./sessionAuth";
@@ -8067,6 +8069,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       })(),
       // Step D: in VeritaDC this person sees only what's assigned to them, plus a read-only lookup (server/policyReadSign.ts). The same rule as the routes.
       documentsOwnOnly: holdsStaffSeat ? !!staffOwnScope((db as any).$client, req.userId, m.lab_id, "veritapolicy") : false,
+      // B17: modules hidden for this person in this lab; the navigation and module list leave them out and the server refuses
+      // their routes (server/moduleVisibility.ts). Empty for owners, admins and Veritas support.
+      hiddenModules: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? [] : hiddenModulesInLab((db as any).$client, req.userId, m.lab_id),
       permissions: (() => { try { return JSON.parse(m.permissions_json || '{}'); } catch { return {}; } })(),
       isPrimaryLab: !!m.is_primary_lab,
       isAccountHomeLab: homeLabId != null && Number(m.lab_id) === homeLabId,
@@ -8349,6 +8354,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         is_demo: labFields.is_demo,
       },
     };
+
+    // B17: a module hidden for this person in this lab (server/moduleVisibility.ts) is refused here, for every one of its lab
+    // routes but the few lookups other modules' screens make (shared/moduleVisibility.ts KEPT_READS). Owners and admins pass.
+    const hiddenModule = hiddenModuleForRequest(sqlite, req, labId, role);
+    if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
 
     // Per-lab time zone: this request's dates are the lab's calendar days.
     setRequestLabTz(labTimeZoneById(sqlite, labId));
@@ -11571,7 +11581,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // reads as admin here but is refused invitation links (server/vlsSupport.ts), so not them.
     if (!canManageLabMembers(req.scope) || req.scope?.viaVlsSupport) pendingInvites = pendingInvites.map((inv) => ({ ...inv, invite_token: null }));
 
-    res.json({ members: rows, pendingInvites, seatLimits, seatCounts, staffPortal, medicalDirector, ownOnly: false });
+    // B17: for whoever manages members, each person's module settings as their seat here holds them (the seat every edit check
+    // reads, editSeatInLab), and whether they manage the lab (never hidden, never limited).
+    const manager = canManageLabMembers(req.scope);
+    const members = manager
+      ? (rows as any[]).map((r) => {
+          const s = editSeatInLab(sqlite, Number(r.user_id), req.scope.labId, "permissions") as { permissions: string | null } | null;
+          let perms: unknown = null;
+          try { perms = s ? JSON.parse(s.permissions || "{}") : null; } catch { perms = {}; }
+          return { ...r, has_seat: !!s, seat_permissions: perms, manages_lab: r.role === "owner" || r.role === "admin" || managesLab(sqlite, Number(r.user_id), req.scope.labId) };
+        })
+      : rows;
+    res.json({ members, pendingInvites, seatLimits, seatCounts, staffPortal, medicalDirector, ownOnly: false });
   });
 
   // PUT /api/labs/:labId/medical-director
@@ -12463,6 +12484,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!member) return res.status(404).json({ error: "Member not found in this lab" });
     const lab = sqlite.prepare("SELECT owner_user_id FROM labs WHERE id = ?").get(req.scope.labId) as any;
     if (!lab) return res.status(404).json({ error: "Lab not found" });
+    // B17: a module is View, Edit or Hidden; the lab's owner and its admins see every module (shared/moduleVisibility.ts).
+    const badSetting = badModuleSetting(permissions);
+    if (badSetting) return res.status(400).json({ error: `A module can be View, Edit or Hidden (${badSetting}).`, code: "BAD_MODULE_SETTING" });
+    if (seatHiddenModules(permissions).length && managesLab(sqlite, Number(member.user_id), req.scope.labId)) {
+      return res.status(400).json({ error: MANAGER_SEES_ALL_MESSAGE, code: MANAGER_SEES_ALL });
+    }
     // The seat the edit check reads (editSeatInLab's rule and order): tied to this lab before one with no lab (Q287 = 1; a
     // seat with no lab counts here when the member holds it), a writer seat before a Staff seat, so the seat that edits changes.
     const seat = sqlite.prepare(

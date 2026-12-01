@@ -235,11 +235,14 @@ export const seatModuleLabel = (key: string): string => (SEAT_MODULE_LABELS as R
 // 'edit_all' so future modules are inherited (this is what David's seat hits).
 export type SeatPermLevel = 'view' | 'edit';
 export type SeatPermMode = 'edit_all' | 'view_all' | 'custom';
+// B17 (2026-12-01): a module can also be Hidden for a seat (shared/moduleVisibility.ts). For every edit check Hidden reads as
+// 'view' (resolveSeatPermission below), so a hidden module never edits; the read refusal is labScopeMiddleware's.
+export type SeatModuleSetting = SeatPermLevel | 'hidden';
 
 export type SeatPermissionsLegacy = Record<string, SeatPermLevel>;
 export interface SeatPermissionsModeShape {
   mode: SeatPermMode;
-  overrides?: Record<string, SeatPermLevel>;
+  overrides?: Record<string, SeatModuleSetting>;
 }
 export type SeatPermissions = SeatPermissionsLegacy | SeatPermissionsModeShape | null;
 
@@ -266,10 +269,13 @@ export function resolveSeatPermission(
   // New shape
   if (typeof (perms as any).mode === 'string') {
     const m = perms as SeatPermissionsModeShape;
-    if (m.mode === 'edit_all') return m.overrides?.[moduleKey] ?? 'edit';
-    if (m.mode === 'view_all') return m.overrides?.[moduleKey] ?? 'view';
+    // A module set to Hidden (B17) reads as view: it never edits.
+    const set = m.overrides?.[moduleKey];
+    const o: SeatPermLevel | undefined = set === 'hidden' ? 'view' : set;
+    if (m.mode === 'edit_all') return o ?? 'edit';
+    if (m.mode === 'view_all') return o ?? 'view';
     // custom
-    return (m.overrides?.[moduleKey] ?? 'view') as SeatPermLevel;
+    return (o ?? 'view') as SeatPermLevel;
   }
   // Legacy flat map -- check for auto-upgrade signal first.
   // Auto-upgrade fires iff: at least one key present AND every present key

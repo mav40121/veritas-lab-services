@@ -1,6 +1,8 @@
 import { useSEO } from "@/hooks/useSEO";
 import { Link } from "wouter";
 import { useAuth } from "@/components/AuthContext";
+import { useHiddenModules } from "@/hooks/useHiddenModules";
+import { screenPathModule } from "@shared/moduleVisibility";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -274,9 +276,11 @@ function ModuleGrid({ modules }: { modules: typeof COMPLIANCE_MODULES }) {
   // A module with no public page has a publicHref: logged-out visitors go to its
   // demo instead of landing on the app's sign-in gate.
   const { isLoggedIn } = useAuth();
+  // B17: a module hidden for this person in their lab isn't listed (shared/moduleVisibility.ts).
+  const hidden = useHiddenModules();
   return (
     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      {modules.map(({ href, publicHref, label, desc, detail, badge, badgeColor, icon: Icon, color, formerly }: any) => (
+      {modules.filter(({ href }: any) => !hidden.has(screenPathModule(href) ?? "")).map(({ href, publicHref, label, desc, detail, badge, badgeColor, icon: Icon, color, formerly }: any) => (
         <Link key={href} href={!isLoggedIn && publicHref ? publicHref : href}>
           <Card className="h-full hover:border-primary/40 hover:shadow-md transition-all cursor-pointer group">
             <CardContent className="p-5">
