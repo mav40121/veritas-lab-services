@@ -9,6 +9,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Study } from "@shared/schema";
 import { PlusCircle, FileText, Trash2, CheckCircle2, XCircle, FlaskConical, Download, Edit2, FileEdit, Archive, GitBranch, FolderOpen } from "lucide-react";
 import { AddToSignoffGroup } from "@/components/AddToSignoffGroup";
+import { FileStack } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useIsReadOnly } from "@/components/SubscriptionBanner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -173,6 +174,12 @@ export default function Dashboard() {
             <Link href={labRoute("/veritacheck/signoff-groups")}>
               <FolderOpen size={13} />
               Sign-off Groups
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm" className="h-8 text-xs gap-1">
+            <Link href={labRoute("/veritacheck/assay-report")} data-testid="button-assay-report">
+              <FileStack size={13} />
+              Assay Report
             </Link>
           </Button>
           {readOnly ? (
