@@ -15,6 +15,7 @@ import { isQuizImage } from "@shared/quizImages";
 import { optionIndexFor, shownOptions } from "@shared/quizOptions";
 import { hasRunDetails, runDetailRows } from "@shared/studyRunDetails";
 import { studyLotRows } from "@shared/studyLotRows";
+import { fileImportLines } from "@shared/studyFileImport";
 import { BEING_VERIFIED, displayRef, displayRefList, unverifiedRefNote } from "@shared/accreditorRefs";
 import { PT_CHECKLIST, parseTypeDetails, ptScorePercent, PATIENT_IMPACT, FDA_DISPOSITIONS, QC_CAUSES, saferPlacement, validateTjcEscFields } from "@shared/findingTypes";
 import { rootCauseLabel } from "@shared/ptFailure";
@@ -4869,6 +4870,19 @@ export async function generateLetterOfDelegationPDF(
   }
 }
 
+// B14c: a study whose values were imported from a file says so at the end of the report, every study type alike: the file's
+// name, the kind of import, the rows, who imported it and when (shared/studyFileImport.ts). It follows everything else, so
+// page 1 and its review block are unchanged; a study with no import is byte-identical.
+export function withFileImportRecord(html: string, study: any): string {
+  const lines = fileImportLines(study);
+  if (!lines.length) return html;
+  const block = `<div class="file-import-record" style="margin-top:14px;padding-top:6px;border-top:1px solid #D0D0D0;font-size:9px;color:#28251D;page-break-inside:avoid;">`
+    + `<div style="font-weight:700;color:#0A3A3D;margin-bottom:2px;">Data imported from a file</div>`
+    + lines.map((l) => `<div>${escHtml(l)}</div>`).join("") + `</div>`;
+  const at = html.lastIndexOf("</body>");
+  return at < 0 ? html + block : html.slice(0, at) + block + html.slice(at);
+}
+
 export async function generatePDFBuffer(study: Study, results: any, cliaNumber?: string, preferredStandards?: AccreditationBody[] | null, licenseCtx?: Partial<LicenseContext> | null): Promise<Buffer> {
   if (!study || typeof study !== "object") {
     throw new Error("generatePDFBuffer: study must be a valid object, received " + typeof study);
@@ -4925,7 +4939,7 @@ export async function generatePDFBuffer(study: Study, results: any, cliaNumber?:
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
-    const stamped = applyLicenseToPuppeteer(html, FOOTER_TEMPLATE, licenseCtx);
+    const stamped = applyLicenseToPuppeteer(withFileImportRecord(html, study), FOOTER_TEMPLATE, licenseCtx);
     await setPdfContent(page, stamped.html);
     const pdfBuffer = await page.pdf({
       format: "Letter",

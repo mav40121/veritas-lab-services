@@ -7,7 +7,7 @@
 // automated reference: each cell class is acceptable when the reference % falls
 // within the binomial 95% CI of the manual count. Limits computed from the shared
 // evaluator (@shared/rumke), identical to the server-side verdict.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DecimalInput } from "@/components/ui/decimal-input";
@@ -23,7 +23,7 @@ interface Row { name: string; manualCount: string; referencePct: string }
 const STANDARD_CLASSES = ["Neutrophils", "Lymphocytes", "Monocytes", "Eosinophils", "Basophils"];
 
 export default function ManualDifferentialForm({
-  testName, analyst, date, saving, onSave, initial,
+  testName, analyst, date, saving, onSave, initial, imported,
 }: {
   testName: string;
   analyst: string;
@@ -32,6 +32,8 @@ export default function ManualDifferentialForm({
   onSave: (study: InsertStudy) => void;
   // Editing an unsigned study: its saved data points (the parent remounts the form once they load).
   initial?: string | object | null;
+  // B14c: cell classes read from a file (StudyImportDialog); each new import replaces the rows, as typing them would.
+  imported?: { seq: number; rows: Row[] } | null;
 }) {
   const init = useMemo(() => {
     try { return typeof initial === "string" ? JSON.parse(initial) : initial ?? null; } catch { return null; }
@@ -41,6 +43,7 @@ export default function ManualDifferentialForm({
   const [rows, setRows] = useState<Row[]>(() => Array.isArray(init?.classes) && init.classes.length
     ? init.classes.map((c: any) => ({ name: String(c.name ?? ""), manualCount: c.manualCount == null ? "" : String(c.manualCount), referencePct: c.referencePct == null ? "" : String(c.referencePct) }))
     : STANDARD_CLASSES.map((name) => ({ name, manualCount: "", referencePct: "" })));
+  useEffect(() => { if (imported?.rows.length) setRows(imported.rows.map((r) => ({ ...r }))); }, [imported?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live evaluation from the shared Rümke evaluator (same code the server runs).
   const evalRows = useMemo(() => {

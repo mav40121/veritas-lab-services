@@ -95,6 +95,8 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/studies/:id/amend": "reopen a signed study",
   "POST /api/labs/:labId/veritacheck/signoff-groups/:id/sign": "sign a study sign-off group",
   "POST /api/labs/:labId/veritacheck/verifications": "create a verification package",
+  // B14c: putting a laboratory's results into a study from a file is the laboratory's own work, its remembered columns included.
+  "PUT /api/labs/:labId/veritacheck/import-mappings/:kind": "import study results from a file",
   // VeritaMap
   "POST /api/labs/:labId/veritamap/maps/:id/analyte-values/:analyte/mec-review": "record MEC review of critical values",
   "POST /api/labs/:labId/veritamap/maps/:id/analyte-values/:analyte/attest-ref": "attest a reference range",
@@ -191,6 +193,8 @@ const WHEN_SIGNING: Record<string, { test: (b: any) => boolean; what: string }> 
   "POST /api/labs/:labId/staff/employees": { test: (b) => anyKey(b, QUAL_KEYS), what: "verify staff qualifications" },
   "PUT /api/labs/:labId/staff/employees/:id": { test: (b) => anyKey(b, QUAL_KEYS), what: "verify staff qualifications" },
   "POST /api/labs/:labId/studies/:id/points/:idx/exclude": { test: (b) => anyKey(b, ["justification"]), what: "override a study verdict" },
+  // B14c: a study save carrying a file import (server/studyFileImport.ts).
+  "PUT /api/labs/:labId/studies/:id": { test: (b) => Array.isArray(b?.fileImports) && b.fileImports.length > 0, what: "import study results from a file" },
   "POST /api/labs/:labId/members": { test: (b) => b?.role === "medical_director", what: "invite a medical director" },
   // Setting several VeritaScan items at once is setup; naming the person they belong to is the lab's (server/veritascanCarry.ts).
   "POST /api/labs/:labId/veritascan/scans/:id/items/bulk-set": { test: (b) => b?.owner_user_id != null, what: "assign VeritaScan items to a person" },

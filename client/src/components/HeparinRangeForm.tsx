@@ -4,7 +4,7 @@
 // like ManualDifferentialForm: the parent renders it when studyType === "heparin_range" and passes testName/analyst/
 // date + an onSave callback (the existing saveMutation). The live summary comes from the shared evaluator
 // (@shared/heparinRange), the same code the server verdict, the results page and the PDF run.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ const emptyRow = (): Row => ({ patientCode: "", antiXa: "", aptt: "", inr: "", p
 const sid = (i: number) => `S-${String(i + 1).padStart(2, "0")}`;
 
 export default function HeparinRangeForm({
-  testName, analyst, date, saving, onSave, initial,
+  testName, analyst, date, saving, onSave, initial, imported,
 }: {
   testName: string;
   analyst: string;
@@ -30,6 +30,8 @@ export default function HeparinRangeForm({
   onSave: (study: InsertStudy) => void;
   // Editing an unsigned study: the saved analyzer and data points (the parent remounts the form once they load).
   initial?: { instrument?: string; data?: string | object | null };
+  // B14c: samples read from a file (StudyImportDialog); each new import replaces the rows, as the paste does.
+  imported?: { seq: number; rows: Array<Pick<Row, "patientCode" | "antiXa" | "aptt" | "inr" | "plasma">> } | null;
 }) {
   const init = useMemo(() => {
     let raw: any = null;
@@ -53,6 +55,11 @@ export default function HeparinRangeForm({
   });
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  useEffect(() => {
+    if (!imported?.rows.length) return;
+    const read = imported.rows.map((r) => ({ ...emptyRow(), ...r }));
+    setRows(read.length >= HEPARIN_MIN_SAMPLES ? read : [...read, ...Array.from({ length: HEPARIN_MIN_SAMPLES - read.length }, emptyRow)]);
+  }, [imported?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const input: HeparinRangeInput = useMemo(() => ({
     reagentLot, reagentExp, antiXaMethod, antiXaLot,

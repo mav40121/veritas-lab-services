@@ -9183,6 +9183,31 @@ for (const alterSql of [
   try { sqlite.exec(alterSql); } catch {}
 }
 
+// VeritaCheck file import (B14c, 2026-12-01; server/studyFileImport.ts). A laboratory's last column mapping for each import
+// kind, and on the study the record of each file imported into it (name, kind, row counts, who and when; never the file).
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS veritacheck_import_mappings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    import_kind TEXT NOT NULL,
+    mapping_json TEXT NOT NULL,
+    updated_by_user_id INTEGER,
+    updated_by_name TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (lab_id) REFERENCES labs(id),
+    UNIQUE(lab_id, import_kind)
+  )
+`);
+{
+  const have = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as any[]).map((c) => c.name);
+  const mappingCols = have("veritacheck_import_mappings");
+  for (const [col, type] of [["updated_by_user_id", "INTEGER"], ["updated_by_name", "TEXT"]] as const) {
+    if (!mappingCols.includes(col)) { try { sqlite.exec(`ALTER TABLE veritacheck_import_mappings ADD COLUMN ${col} ${type}`); } catch {} }
+  }
+  if (!have("studies").includes("file_imports")) { try { sqlite.exec("ALTER TABLE studies ADD COLUMN file_imports TEXT"); } catch {} }
+}
+
 // Per-manual (department) approver mapping (#39 MediaLab parity). Lets a lab
 // say "only the Microbiology lab director approves Microbiology policies": when
 // a document in a given manual reaches a workflow step requiring a role, and

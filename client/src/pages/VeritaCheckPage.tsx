@@ -2,9 +2,8 @@ import { useSEO } from "@/hooks/useSEO";
 import { labTodayIso } from "@/lib/labDate";
 import { useIsReadOnly } from "@/components/SubscriptionBanner";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-// .xlsx parsing uses ExcelJS via dynamic import (CLAUDE.md §6: ExcelJS only).
-// ExcelJS handles .xlsx (Office Open XML). The legacy .xls (BIFF binary)
-// format is not supported and will surface the existing parse-error message.
+// File import (.csv and .xlsx through ExcelJS, CLAUDE.md §6) lives in components/StudyImportDialog.tsx and
+// lib/studyImport.ts (B14c). The legacy .xls (BIFF binary) format is not supported and surfaces the parse-error message.
 import { useLocation, useSearch, useRoute, Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,13 +16,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { PlusCircle, Trash2, FlaskConical, CheckCircle2, DollarSign, Loader2, XCircle, LayoutDashboard, BookOpen, ChevronRight, ChevronLeft, Shield, Info, HelpCircle, Upload, AlertTriangle, FileSpreadsheet, ClipboardCheck, Tag, ListChecks } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { PlusCircle, Trash2, FlaskConical, CheckCircle2, DollarSign, Loader2, XCircle, LayoutDashboard, BookOpen, ChevronRight, ChevronLeft, Shield, Info, HelpCircle, Upload, ClipboardCheck, Tag, ListChecks } from "lucide-react";
 import { CoverageAttributionDialog } from "@/components/CoverageAttributionDialog";
 import ManualDifferentialForm from "@/components/ManualDifferentialForm";
 import HeparinRangeForm from "@/components/HeparinRangeForm";
 import { VeritaQcImportModal, type VeritaQcImportPayload } from "@/components/VeritaQcImportModal";
 import { VeritaQcBulkImportModal, type VeritaQcBulkImportPayload } from "@/components/VeritaQcBulkImportModal";
+import { StudyImportDialog } from "@/components/StudyImportDialog";
+import { importKindsFor, isLegacyKind, type ImportContext, type ImportedForms, type ImportPreview } from "@/lib/studyImport";
+import type { FileImportClaim, StudyImportKind } from "@shared/studyFileImport";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -1120,276 +1121,13 @@ export default function VeritaCheckPage() {
     Array.from({ length: 24 }, (_, i) => ({ id: `S${String(i + 1).padStart(3, "0")}`, ptNew: "", ptOld: "", apttNew: "", apttOld: "", fibNew: "", fibOld: "" }))
   );
 
-  // CSV Import state
-  type CsvImportStep = "upload" | "mapping" | "preview" | "done";
-  const [csvModalOpen, setCsvModalOpen] = useState(false);
-  const [csvStep, setCsvStep] = useState<CsvImportStep>("upload");
-  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvRows, setCsvRows] = useState<string[][]>([]);
-  const [csvMapping, setCsvMapping] = useState<Record<string, string>>({});
-  const [csvErrors, setCsvErrors] = useState<string[]>([]);
-  const [csvWarnings, setCsvWarnings] = useState<string[]>([]);
-  const [csvConfirmReplace, setCsvConfirmReplace] = useState(false);
-  const csvFileRef = useRef<HTMLInputElement>(null);
-
-  const processImportedData = (headers: string[], rows: string[][]) => {
-      setCsvHeaders(headers);
-      setCsvRows(rows);
-      setCsvErrors([]);
-      setCsvWarnings([]);
-      // Auto-detect column mappings
-      const autoMap: Record<string, string> = {};
-      const lowerHeaders = headers.map(h => h.toLowerCase());
-      if (studyType === "method_comparison") {
-        const primaryKeys = ["primary", "instrument 1", "method 1", "result 1", "reference"];
-        const compKeys = ["comparison", "instrument 2", "method 2", "result 2", "test"];
-        const sampleKeys = ["sample", "specimen", "id", "sample id", "specimen id"];
-        for (let i = 0; i < lowerHeaders.length; i++) {
-          const h = lowerHeaders[i];
-          if (!autoMap.primary && primaryKeys.some(k => h.includes(k))) autoMap.primary = headers[i];
-          if (!autoMap.comparison && compKeys.some(k => h.includes(k))) autoMap.comparison = headers[i];
-          if (!autoMap.sampleId && sampleKeys.some(k => h.includes(k))) autoMap.sampleId = headers[i];
-        }
-        // Fallback: if columns have "result" or "value", assign first to primary, second to comparison
-        if (!autoMap.primary || !autoMap.comparison) {
-          const resultCols = headers.filter((_, i) => lowerHeaders[i].includes("result") || lowerHeaders[i].includes("value"));
-          if (resultCols.length >= 2) {
-            if (!autoMap.primary) autoMap.primary = resultCols[0];
-            if (!autoMap.comparison) autoMap.comparison = resultCols[1];
-          }
-        }
-      } else {
-        // cal_ver
-        const assignedKeys = ["assigned", "expected", "target", "nominal", "known"];
-        const measuredKeys = ["measured", "instrument", "result", "observed", "actual"];
-        const levelKeys = ["level", "concentration", "tier"];
-        for (let i = 0; i < lowerHeaders.length; i++) {
-          const h = lowerHeaders[i];
-          if (!autoMap.assigned && assignedKeys.some(k => h.includes(k))) autoMap.assigned = headers[i];
-          if (!autoMap.measured && measuredKeys.some(k => h.includes(k))) autoMap.measured = headers[i];
-          if (!autoMap.levelLabel && levelKeys.some(k => h.includes(k))) autoMap.levelLabel = headers[i];
-        }
-      }
-      setCsvMapping(autoMap);
-      setCsvStep("mapping");
-  };
-
-  const parseImportFile = (file: File) => {
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (ext === "xlsx" || ext === "xls") {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        try {
-          const arrayBuffer = e.target?.result as ArrayBuffer;
-          const { default: ExcelJS } = await import("exceljs");
-          const workbook = new ExcelJS.Workbook();
-          await workbook.xlsx.load(arrayBuffer);
-          const sheet = workbook.worksheets[0];
-          if (!sheet) {
-            setCsvErrors(["Excel file contains no sheets."]);
-            return;
-          }
-          // ExcelJS row.values is 1-indexed; slot 0 is undefined. Slice it off.
-          const rawRows: any[][] = [];
-          sheet.eachRow({ includeEmpty: false }, (row) => {
-            const values = row.values as any[];
-            rawRows.push(values.slice(1).map((v) => (v == null ? "" : v)));
-          });
-          if (rawRows.length < 2) {
-            setCsvErrors(["File must contain at least a header row and one data row."]);
-            return;
-          }
-          const headers = rawRows[0].map((c: any) => String(c ?? "").trim());
-          const rows = rawRows.slice(1)
-            .map(r => headers.map((_, i) => String(r[i] ?? "").trim()))
-            .filter(r => r.some(c => c));
-          processImportedData(headers, rows);
-        } catch {
-          setCsvErrors([
-            "Could not read this Excel file. If it has a .xls extension, please re-save it as .xlsx in Excel and try again."
-          ]);
-        }
-      };
-      reader.readAsArrayBuffer(file);
-    } else {
-      // CSV / TSV / TXT
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const text = e.target?.result as string;
-        const lines = text.split(/\r?\n/).filter(l => l.trim());
-        if (lines.length < 2) {
-          setCsvErrors(["File must contain at least a header row and one data row."]);
-          return;
-        }
-        let delimiter = ",";
-        const commaCount = (lines[0].match(/,/g) || []).length;
-        if (commaCount === 0) {
-          const tabCount = (lines[0].match(/\t/g) || []).length;
-          if (tabCount > 0) delimiter = "\t";
-        }
-        const parseLine = (line: string) => {
-          const cells: string[] = [];
-          let current = "";
-          let inQuotes = false;
-          for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-            if (inQuotes) {
-              if (ch === '"' && line[i + 1] === '"') { current += '"'; i++; }
-              else if (ch === '"') { inQuotes = false; }
-              else { current += ch; }
-            } else {
-              if (ch === '"') { inQuotes = true; }
-              else if (ch === delimiter) { cells.push(current.trim()); current = ""; }
-              else { current += ch; }
-            }
-          }
-          cells.push(current.trim());
-          return cells;
-        };
-        const headers = parseLine(lines[0]);
-        const rows = lines.slice(1).map(parseLine).filter(r => r.some(c => c.trim()));
-        processImportedData(headers, rows);
-      };
-      reader.readAsText(file);
-    }
-  };
-
-  const validateCsvMapping = () => {
-    const errors: string[] = [];
-    const warnings: string[] = [];
-    if (studyType === "method_comparison") {
-      if (!csvMapping.primary) errors.push("Please select the Primary instrument column.");
-      if (!csvMapping.comparison) errors.push("Please select the Comparison instrument column.");
-      if (csvMapping.primary && csvMapping.comparison && csvMapping.primary === csvMapping.comparison) {
-        errors.push("Primary and Comparison columns must be different.");
-      }
-    } else {
-      if (!csvMapping.assigned) errors.push("Please select the Assigned/Expected value column.");
-      if (!csvMapping.measured) errors.push("Please select the Measured/Instrument result column.");
-      if (csvMapping.assigned && csvMapping.measured && csvMapping.assigned === csvMapping.measured) {
-        errors.push("Assigned and Measured columns must be different.");
-      }
-    }
-    if (errors.length > 0) { setCsvErrors(errors); return false; }
-    // Validate data values
-    const primaryCol = studyType === "method_comparison" ? csvMapping.primary : csvMapping.assigned;
-    const secondCol = studyType === "method_comparison" ? csvMapping.comparison : csvMapping.measured;
-    const priIdx = csvHeaders.indexOf(primaryCol!);
-    const secIdx = csvHeaders.indexOf(secondCol!);
-    let validRows = 0;
-    csvRows.forEach((row, rowNum) => {
-      const priVal = row[priIdx]?.trim();
-      const secVal = row[secIdx]?.trim();
-      if (!priVal && !secVal) return; // skip blank rows
-      if (!priVal) errors.push(`Row ${rowNum + 2}: Missing ${studyType === "method_comparison" ? "Primary" : "Assigned"} value.`);
-      else if (isNaN(parseFloat(priVal))) errors.push(`Row ${rowNum + 2}: "${priVal}" is not a valid number.`);
-      else if (parseFloat(priVal) < 0) warnings.push(`Row ${rowNum + 2}: Negative value (${priVal}) in ${studyType === "method_comparison" ? "Primary" : "Assigned"} column.`);
-      if (!secVal) errors.push(`Row ${rowNum + 2}: Missing ${studyType === "method_comparison" ? "Comparison" : "Measured"} value.`);
-      else if (isNaN(parseFloat(secVal))) errors.push(`Row ${rowNum + 2}: "${secVal}" is not a valid number.`);
-      else if (parseFloat(secVal) < 0) warnings.push(`Row ${rowNum + 2}: Negative value (${secVal}) in ${studyType === "method_comparison" ? "Comparison" : "Measured"} column.`);
-      if (priVal && secVal && !isNaN(parseFloat(priVal)) && !isNaN(parseFloat(secVal))) validRows++;
-    });
-    setCsvErrors(errors.slice(0, 10)); // cap at 10 errors
-    setCsvWarnings(warnings.slice(0, 5));
-    return errors.length === 0 && validRows > 0;
-  };
-
-  const getCsvPreviewRows = () => {
-    const primaryCol = studyType === "method_comparison" ? csvMapping.primary : csvMapping.assigned;
-    const secondCol = studyType === "method_comparison" ? csvMapping.comparison : csvMapping.measured;
-    const idCol = studyType === "method_comparison" ? csvMapping.sampleId : csvMapping.levelLabel;
-    const priIdx = csvHeaders.indexOf(primaryCol!);
-    const secIdx = csvHeaders.indexOf(secondCol!);
-    const idIdx = idCol ? csvHeaders.indexOf(idCol) : -1;
-    return csvRows.slice(0, 5).map(row => ({
-      id: idIdx >= 0 ? row[idIdx] || "" : "",
-      primary: row[priIdx] || "",
-      secondary: row[secIdx] || "",
-    }));
-  };
-
-  const getValidCsvRowCount = () => {
-    const primaryCol = studyType === "method_comparison" ? csvMapping.primary : csvMapping.assigned;
-    const secondCol = studyType === "method_comparison" ? csvMapping.comparison : csvMapping.measured;
-    const priIdx = csvHeaders.indexOf(primaryCol!);
-    const secIdx = csvHeaders.indexOf(secondCol!);
-    return csvRows.filter(row => {
-      const p = row[priIdx]?.trim();
-      const s = row[secIdx]?.trim();
-      return p && s && !isNaN(parseFloat(p)) && !isNaN(parseFloat(s));
-    }).length;
-  };
-
-  const executeCsvImport = () => {
-    const primaryCol = studyType === "method_comparison" ? csvMapping.primary : csvMapping.assigned;
-    const secondCol = studyType === "method_comparison" ? csvMapping.comparison : csvMapping.measured;
-    const priIdx = csvHeaders.indexOf(primaryCol!);
-    const secIdx = csvHeaders.indexOf(secondCol!);
-    const validRows = csvRows.filter(row => {
-      const p = row[priIdx]?.trim();
-      const s = row[secIdx]?.trim();
-      return p && s && !isNaN(parseFloat(p)) && !isNaN(parseFloat(s));
-    });
-    if (studyType === "method_comparison") {
-      const inst1 = instrumentNames[0] || "Instrument 1";
-      const inst2 = instrumentNames[1] || "Instrument 2";
-      const newPoints: DataPoint[] = validRows.map((row, i) => ({
-        level: i + 1,
-        expectedValue: null,
-        instrumentValues: {
-          [inst1]: parseFloat(row[priIdx]),
-          [inst2]: parseFloat(row[secIdx]),
-          ...Object.fromEntries(instrumentNames.slice(2).map(n => [n, null])),
-        },
-      }));
-      // Pad to at least MIN_LEVELS
-      while (newPoints.length < MIN_LEVELS) {
-        newPoints.push({
-          level: newPoints.length + 1,
-          expectedValue: null,
-          instrumentValues: Object.fromEntries(instrumentNames.map(n => [n, null])),
-        });
-      }
-      setNumLevels(newPoints.length);
-      setDataPoints(newPoints);
-    } else {
-      // cal_ver
-      const inst1 = instrumentNames[0] || "Instrument 1";
-      const newPoints: DataPoint[] = validRows.map((row, i) => ({
-        level: i + 1,
-        expectedValue: parseFloat(row[priIdx]),
-        instrumentValues: {
-          [inst1]: parseFloat(row[secIdx]),
-          ...Object.fromEntries(instrumentNames.slice(1).map(n => [n, null])),
-        },
-      }));
-      while (newPoints.length < MIN_LEVELS) {
-        newPoints.push({
-          level: newPoints.length + 1,
-          expectedValue: null,
-          instrumentValues: Object.fromEntries(instrumentNames.map(n => [n, null])),
-        });
-      }
-      setNumLevels(newPoints.length);
-      setDataPoints(newPoints);
-    }
-    toast({ title: `${validRows.length} rows imported successfully`, description: "Review the data grid and edit any values as needed." });
-    setCsvStep("done");
-    setCsvModalOpen(false);
-    // Reset for next use
-    setCsvConfirmReplace(false);
-  };
-
-  const resetCsvState = () => {
-    setCsvStep("upload");
-    setCsvHeaders([]);
-    setCsvRows([]);
-    setCsvMapping({});
-    setCsvErrors([]);
-    setCsvWarnings([]);
-    setCsvConfirmReplace(false);
-    if (csvFileRef.current) csvFileRef.current.value = "";
-  };
+  // File import for every study type (B14c, 2026-12-01; components/StudyImportDialog.tsx, lib/studyImport.ts): the dialog
+  // fills the form, and the files imported since the form opened are recorded with the next save (server/studyFileImport.ts).
+  // Manual differential and heparin range keep their own entries, so their rows go to those forms.
+  const [importOpen, setImportOpen] = useState(false);
+  const [pendingImports, setPendingImports] = useState<Array<FileImportClaim & { studyType: string }>>([]);
+  const [manualDiffImport, setManualDiffImport] = useState<{ seq: number; rows: NonNullable<ImportedForms["manualDiff"]> } | null>(null);
+  const [heparinImport, setHeparinImport] = useState<{ seq: number; rows: NonNullable<ImportedForms["heparin"]> } | null>(null);
 
   // When switching to method_comparison, default to 20 samples (EP9 minimum)
   useEffect(() => {
@@ -1600,6 +1338,9 @@ export default function VeritaCheckPage() {
         const current = Object.fromEntries(instrumentNames.filter((n) => runByAnalyzer[n]).map((n) => [n, runByAnalyzer[n]]));
         study = { ...study, runDetails: serializeRunDetails({ specimenType: runSpecimenType, instruments: current }), resultUnits: runUnits.trim() || null, comment: runComment.trim() || null } as InsertStudy;
       }
+      // B14c: the files imported into this form since it opened are recorded with the save (server/studyFileImport.ts).
+      const fileImports = pendingImports.filter((c) => c.studyType === study.studyType).map(({ studyType: _type, ...c }) => c);
+      if (fileImports.length) study = { ...study, fileImports } as InsertStudy;
       const headers: Record<string, string> = { "Content-Type": "application/json", ...authHeaders() };
       // PUT when editing an existing study (draft or completed) so we update
       // the row instead of creating a duplicate. POST when new.
@@ -1650,6 +1391,7 @@ export default function VeritaCheckPage() {
     },
     onSuccess: async (res) => {
       const data = await res.json();
+      setPendingImports([]);
       // The study's own cached copy goes with the lists (it was only the lists), so Continue, Edit or the
       // results page read what was just saved (Sampson 2026-11-11).
       dropSavedStudy(queryClient, data?.id ?? editId);
@@ -1744,6 +1486,52 @@ export default function VeritaCheckPage() {
       case "method_comparison": return { method_comparison: gridForm() };
       default: return {};
     }
+  };
+
+  // B14c file import: the form as the import reads it, whether it already holds what an import would replace, and the import
+  // put in place. Only the entries the import fills are set; names, lots, units, criteria and the rest stay as typed.
+  const importContext: ImportContext = {
+    studyType, instrumentNames, assayType, categories: activeCategories, precisionMode, lotSampleType,
+    ptInstruments: [ptInstrumentName, ...ptAddlInstruments.map((b, i) => b.name.trim() || `Instrument ${i + 2}`)], ptInstrument2: ptInstrument2Name,
+    qc: { analytes: qcAnalytes, levels: qcLevels, analyzers: qcAnalyzers, numRuns: qcNumRuns },
+  };
+  const importHasData = (kind: StudyImportKind): boolean => {
+    if (kind === "pt_normals") return ptModule1Data.some(cellFilled) || ptAddlInstruments.some((b) => b.ptValues.some(cellFilled));
+    if (kind === "pt_two_instrument") return ptModule2Data.some((d) => d.x !== null || d.y !== null);
+    if (kind === "pt_lot_change") return ptModule3Data.some((d) => d.x !== null || d.y !== null);
+    if (kind === "manual_diff" || kind === "heparin_range") return true; // those forms keep their own entries
+    return filledLevels > 0;
+  };
+  const handleFileImport = (r: ImportedForms, claim: FileImportClaim, preview: ImportPreview) => {
+    const f = r.forms;
+    setCellDrafts({});
+    if (f.grid) { setDataPoints(f.grid.points as EntryDataPoint[]); setNumLevels(f.grid.points.length); }
+    if (f.precision) {
+      const p = f.precision;
+      setPrecisionMode(p.mode); setPrecisionLevels(p.levels); setPrecisionLevelNames(p.levelNames); setPrecisionValues(p.values); setPrecisionReps(p.reps);
+      setPrecisionDays(p.days); setPrecisionRunsPerDay(p.runsPerDay); setPrecisionReplicatesPerRun(p.replicatesPerRun); setPrecisionAdvancedData(p.advancedData);
+      setPrecisionImportSource(p.importSource);
+    }
+    if (f.lot_to_lot) { setLotNumSpecimens(f.lot_to_lot.numSpecimens); setLotData(f.lot_to_lot.data); setLotDataAbnormal(f.lot_to_lot.dataAbnormal); }
+    if (f.qc_range) { const q = f.qc_range; setQcNumRuns(q.numRuns); setQcRunData(q.runData); setQcPriorLotRuns(q.priorLotRuns); setQcShowPriorLot(q.showPriorLot); }
+    if (f.multi_analyte_coag) setMaSpecimens(f.multi_analyte_coag.specimens);
+    if (f.ref_interval) { setRefNumSpecimens(f.ref_interval.numSpecimens); setRefData(f.ref_interval.data); }
+    if (f.sensitivity) { setSensBlanksText(f.sensitivity.blanksText); setSensLowLevelText(f.sensitivity.lowLevelText); setSensLoqLevels(f.sensitivity.loqLevels); }
+    if (f.carryover) setCoData(f.carryover.data);
+    if (f.accuracy_bias) { const l = f.accuracy_bias; setAbLevels(l.levels); setAbRunData(l.runData); setAbReplicatesPerLevel(l.replicatesPerLevel); setAccuracyBiasImportSource(l.importSource); }
+    if (f.linearity) { const l = f.linearity; setLinLevels(l.levels); setLinRunData(l.runData); setLinReplicatesPerLevel(l.replicatesPerLevel); setLinearityImportSource(l.importSource); }
+    if (f.reportable_range) { const l = f.reportable_range; setRrLevels(l.levels); setRrRunData(l.runData); setRrReplicatesPerLevel(l.replicatesPerLevel); setReportableRangeImportSource(l.importSource); }
+    for (const b of r.pt?.module1 ?? []) { if (b.index === 0) setPtModule1Data(b.values); else patchPtInstrument(b.index - 1, { ptValues: b.values }); }
+    if (r.pt?.module2) setPtModule2Data(r.pt.module2);
+    if (r.pt?.module3) { setPtModule3Data(r.pt.module3); setPtSkipModule3(false); }
+    if (r.manualDiff) setManualDiffImport({ seq: Date.now(), rows: r.manualDiff });
+    if (r.heparin) setHeparinImport({ seq: Date.now(), rows: r.heparin });
+    setPendingImports((prev) => [...prev, { ...claim, studyType }]);
+    toast({
+      title: `${claim.rowsImported} rows imported successfully`,
+      description: isLegacyKind(claim.importKind) ? "Review the data grid and edit any values as needed."
+        : `${claim.rowsLeftOut > 0 ? `${claim.rowsLeftOut} left out (listed in the preview). ` : ""}Review the form and edit any values as needed; nothing is saved until you run or save the study.${preview.have < preview.need ? ` The form needs ${countOf(preview.need - preview.have, preview.unit)} more before Run Study.` : ""}`,
+    });
   };
 
   // Save as draft: bypass the strict client validation in handleSubmit and
@@ -3102,10 +2890,10 @@ return (
                   </button>
                 </div>
               )}
-              {/* CSV Import Button (the heparin range form has its own paste-from-spreadsheet) */}
-              {studyType !== "heparin_range" && <div className="mb-4">
-                {(studyType === "method_comparison" || studyType === "cal_ver" || studyType === "cal_ver_correlation") ? (
-                  <Button variant="outline" size="sm" onClick={() => { resetCsvState(); setCsvModalOpen(true); }}>
+              {/* File import, every study type (B14c; components/StudyImportDialog.tsx). Veritas support can't import a lab's results. */}
+              {importKindsFor(importContext).length > 0 && <div className="mb-4">
+                {!activeMembership?.viaVlsSupport ? (
+                  <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} data-testid="button-study-import">
                     <Upload size={14} className="mr-1.5" />Import from CSV / Excel
                   </Button>
                 ) : (
@@ -3118,7 +2906,7 @@ return (
                           </Button>
                         </span>
                       </TooltipTrigger>
-                      <TooltipContent><p>File import coming soon for this study type.</p></TooltipContent>
+                      <TooltipContent><p>Veritas support can't import a laboratory's results.</p></TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
                 )}
@@ -3126,13 +2914,13 @@ return (
               {studyType === "manual_diff" && (
                 <ManualDifferentialForm
                   key={isEditing ? `edit-${editStudy?.id ?? "loading"}` : "new"}
-                  initial={isEditing && editStudy ? (editStudy.dataPoints ?? editStudy.data_points) : undefined}
+                  initial={isEditing && editStudy ? (editStudy.dataPoints ?? editStudy.data_points) : undefined} imported={manualDiffImport}
                   testName={testName} analyst={analyst} date={date} saving={saveMutation.isPending} onSave={(s) => saveMutation.mutate(s)} />
               )}
               {studyType === "heparin_range" && (
                 <HeparinRangeForm
                   key={isEditing ? `edit-${editStudy?.id ?? "loading"}` : "new"}
-                  initial={isEditing && editStudy ? { instrument: editStudy.instrument, data: editStudy.dataPoints ?? editStudy.data_points } : undefined}
+                  initial={isEditing && editStudy ? { instrument: editStudy.instrument, data: editStudy.dataPoints ?? editStudy.data_points } : undefined} imported={heparinImport}
                   testName={testName} analyst={analyst} date={date} saving={saveMutation.isPending} onSave={(s) => saveMutation.mutate(s)} />
               )}
               {studyType === "lot_to_lot" ? (
@@ -4938,239 +4726,11 @@ return (
           }}
         />
       )}
-      {/* CSV Import Modal */}
-      <Dialog open={csvModalOpen} onOpenChange={(open) => { if (!open) { setCsvModalOpen(false); resetCsvState(); } }}>
-        <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FileSpreadsheet size={18} />
-              Import from CSV or Excel
-            </DialogTitle>
-            <DialogDescription>
-              {csvStep === "upload" && "Upload a CSV or Excel file exported from your LIS to populate the data entry grid."}
-              {csvStep === "mapping" && "Map your file columns to the study fields below."}
-              {csvStep === "preview" && "Review the mapped data before importing."}
-            </DialogDescription>
-          </DialogHeader>
-
-          {/* Step 1: Upload */}
-          {csvStep === "upload" && (
-            <div className="space-y-4">
-              <div
-                className="border-2 border-dashed border-border rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-colors"
-                onClick={() => csvFileRef.current?.click()}
-                onDragOver={e => { e.preventDefault(); e.stopPropagation(); }}
-                onDrop={e => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const file = e.dataTransfer.files[0];
-                  if (file && (file.name.endsWith(".csv") || file.name.endsWith(".tsv") || file.name.endsWith(".txt") || file.name.endsWith(".xlsx") || file.name.endsWith(".xls"))) {
-                    parseImportFile(file);
-                  } else {
-                    setCsvErrors(["Please upload a .csv or Excel (.xlsx, .xls) file."]);
-                  }
-                }}
-              >
-                <Upload size={32} className="mx-auto mb-3 text-muted-foreground" />
-                <p className="text-sm font-medium mb-1">Upload CSV or Excel file</p>
-                <p className="text-xs text-muted-foreground">Accepts .csv, .xlsx, and .xls files</p>
-              </div>
-              <input
-                ref={csvFileRef}
-                type="file"
-                accept=".csv,.tsv,.txt,.xlsx,.xls"
-                className="hidden"
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  if (file) parseImportFile(file);
-                }}
-              />
-              <div className="bg-muted/50 rounded p-3 text-xs text-muted-foreground space-y-1">
-                <p>Export your results from your LIS as a CSV or Excel file (.xlsx, .xls, .csv), then upload it here. Your data will be mapped to the study fields below.</p>
-                <p>First row should be column headers. Numeric values only in result columns.</p>
-              </div>
-              {csvErrors.length > 0 && (
-                <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded p-3">
-                  {csvErrors.map((err, i) => <p key={i} className="text-xs text-red-600 dark:text-red-400">{err}</p>)}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Step 2: Column Mapping */}
-          {csvStep === "mapping" && (
-            <div className="space-y-4">
-              <div className="bg-muted/50 rounded p-3 text-xs text-muted-foreground">
-                Detected {csvHeaders.length} columns and {csvRows.length} data rows.
-              </div>
-              <div className="space-y-3">
-                {studyType === "method_comparison" ? (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">Which column contains the Primary instrument result?</Label>
-                      <Select value={csvMapping.primary || ""} onValueChange={v => setCsvMapping(prev => ({ ...prev, primary: v }))}>
-                        <SelectTrigger><SelectValue placeholder="Select column..." /></SelectTrigger>
-                        <SelectContent>
-                          {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">Which column contains the Comparison instrument result?</Label>
-                      <Select value={csvMapping.comparison || ""} onValueChange={v => setCsvMapping(prev => ({ ...prev, comparison: v }))}>
-                        <SelectTrigger><SelectValue placeholder="Select column..." /></SelectTrigger>
-                        <SelectContent>
-                          {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">Which column contains the Sample ID? (optional)</Label>
-                      <Select value={csvMapping.sampleId || "_none_"} onValueChange={v => setCsvMapping(prev => ({ ...prev, sampleId: v === "_none_" ? "" : v }))}>
-                        <SelectTrigger><SelectValue placeholder="None" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="_none_">None</SelectItem>
-                          {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">Which column contains the Assigned/Expected value?</Label>
-                      <Select value={csvMapping.assigned || ""} onValueChange={v => setCsvMapping(prev => ({ ...prev, assigned: v }))}>
-                        <SelectTrigger><SelectValue placeholder="Select column..." /></SelectTrigger>
-                        <SelectContent>
-                          {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">Which column contains the Measured/Instrument result?</Label>
-                      <Select value={csvMapping.measured || ""} onValueChange={v => setCsvMapping(prev => ({ ...prev, measured: v }))}>
-                        <SelectTrigger><SelectValue placeholder="Select column..." /></SelectTrigger>
-                        <SelectContent>
-                          {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">Which column contains the Level label? (optional)</Label>
-                      <Select value={csvMapping.levelLabel || "_none_"} onValueChange={v => setCsvMapping(prev => ({ ...prev, levelLabel: v === "_none_" ? "" : v }))}>
-                        <SelectTrigger><SelectValue placeholder="None" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="_none_">None</SelectItem>
-                          {csvHeaders.map(h => <SelectItem key={h} value={h}>{h}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </>
-                )}
-              </div>
-              {csvErrors.length > 0 && (
-                <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded p-3">
-                  {csvErrors.map((err, i) => <p key={i} className="text-xs text-red-600 dark:text-red-400">{err}</p>)}
-                </div>
-              )}
-              <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => { setCsvStep("upload"); setCsvErrors([]); }}>Back</Button>
-                <Button size="sm" onClick={() => { if (validateCsvMapping()) setCsvStep("preview"); }}>
-                  Next: Preview
-                </Button>
-              </DialogFooter>
-            </div>
-          )}
-
-          {/* Step 3: Preview */}
-          {csvStep === "preview" && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 text-sm">
-                <Badge variant="outline">{getValidCsvRowCount()} valid rows</Badge>
-                {csvRows.length > getValidCsvRowCount() && (
-                  <span className="text-xs text-amber-600 dark:text-amber-400">{csvRows.length - getValidCsvRowCount()} rows skipped (missing or invalid values)</span>
-                )}
-              </div>
-              <div className="overflow-x-auto border rounded">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b bg-muted/30">
-                      {studyType === "method_comparison" ? (
-                        <>
-                          {csvMapping.sampleId && <th className="text-left py-2 px-3 text-xs font-medium text-muted-foreground">Sample ID</th>}
-                          <th className="text-left py-2 px-3 text-xs font-medium text-muted-foreground">Primary</th>
-                          <th className="text-left py-2 px-3 text-xs font-medium text-muted-foreground">Comparison</th>
-                        </>
-                      ) : (
-                        <>
-                          {csvMapping.levelLabel && <th className="text-left py-2 px-3 text-xs font-medium text-muted-foreground">Level</th>}
-                          <th className="text-left py-2 px-3 text-xs font-medium text-muted-foreground">Assigned</th>
-                          <th className="text-left py-2 px-3 text-xs font-medium text-muted-foreground">Measured</th>
-                        </>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {getCsvPreviewRows().map((row, i) => (
-                      <tr key={i} className="border-b border-border/50">
-                        {(studyType === "method_comparison" ? csvMapping.sampleId : csvMapping.levelLabel) && (
-                          <td className="py-1.5 px-3 text-xs text-muted-foreground">{row.id || "-"}</td>
-                        )}
-                        <td className="py-1.5 px-3 text-sm font-mono">{row.primary}</td>
-                        <td className="py-1.5 px-3 text-sm font-mono">{row.secondary}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {csvRows.length > 5 && (
-                <p className="text-xs text-muted-foreground text-center">Showing first 5 of {csvRows.length} rows</p>
-              )}
-              {csvWarnings.length > 0 && (
-                <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded p-3">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <AlertTriangle size={13} className="text-amber-600" />
-                    <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Warnings</span>
-                  </div>
-                  {csvWarnings.map((w, i) => <p key={i} className="text-xs text-amber-600 dark:text-amber-400">{w}</p>)}
-                </div>
-              )}
-              {csvErrors.length > 0 && (
-                <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded p-3">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <XCircle size={13} className="text-red-600" />
-                    <span className="text-xs font-medium text-red-700 dark:text-red-400">Errors - fix before importing</span>
-                  </div>
-                  {csvErrors.map((err, i) => <p key={i} className="text-xs text-red-600 dark:text-red-400">{err}</p>)}
-                </div>
-              )}
-              {/* Replace data warning */}
-              {filledLevels > 0 && !csvConfirmReplace && (
-                <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded p-3 flex items-start gap-2">
-                  <AlertTriangle size={14} className="text-amber-600 mt-0.5 shrink-0" />
-                  <div>
-                    <p className="text-xs font-medium text-amber-700 dark:text-amber-400">This will replace your current data entry.</p>
-                    <Button variant="outline" size="sm" className="mt-2 h-7 text-xs" onClick={() => setCsvConfirmReplace(true)}>
-                      I understand, continue
-                    </Button>
-                  </div>
-                </div>
-              )}
-              <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => { setCsvStep("mapping"); setCsvErrors([]); setCsvWarnings([]); }}>Back</Button>
-                <Button
-                  size="sm"
-                  disabled={csvErrors.length > 0 || getValidCsvRowCount() === 0 || (filledLevels > 0 && !csvConfirmReplace)}
-                  onClick={executeCsvImport}
-                >
-                  <CheckCircle2 size={14} className="mr-1.5" />
-                  Import {getValidCsvRowCount()} rows
-                </Button>
-              </DialogFooter>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {/* File import, every study type (B14c) */}
+      <StudyImportDialog
+        open={importOpen} onClose={() => setImportOpen(false)} labId={activeLabId} ctx={importContext}
+        current={() => ({ ...currentStudyForms(), grid: gridForm() })} hasDataFor={importHasData} onImport={handleFileImport}
+      />
 
     </div>
   );
