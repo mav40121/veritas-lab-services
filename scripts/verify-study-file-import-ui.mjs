@@ -11,6 +11,8 @@
 //      with the director's review block still on page 1
 //   4. a second file in dark mode: the laboratory's columns come back on their own; dark screenshot; a phone has no sideways scroll
 //   5. heparin range (a form that keeps its own entries) imports through the same dialog
+//   7. calibration verification + correlation with three analyzers: the template has a column for each, a comma decimal is
+//      left out with its reason, Import fills every analyzer and keeps the level label; light and dark screenshots
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -164,6 +166,53 @@ await section("5", async () => {
   await page.waitForTimeout(500);
   const kept = scratch((d) => d.prepare("SELECT mapping_json FROM veritacheck_import_mappings WHERE lab_id = ? AND import_kind = 'heparin_range'").get(labId));
   check("5b. the lab's heparin columns are remembered", !!kept && JSON.parse(kept.mapping_json).patientCode === "Patient Code (de-identified)", JSON.stringify(kept));
+});
+
+// ── 7. Calibration verification + correlation, three analyzers (owner's call, 2026-12-01) ─────────────────────────
+const CVC = ["Made-up Analyzer A", "Made-up Analyzer B"];
+const cvcPreview = async (page) => {
+  await page.goto(`${BASE}/labs/${labId}/study/new?studyType=cal_ver_correlation&instrument1=${encodeURIComponent(CVC[0])}&instrument2=${encodeURIComponent(CVC[1])}`, { waitUntil: "networkidle" });
+  await page.getByTestId("input-test-name").fill("Made-up Glucose cal ver");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("tab", { name: "Data Entry" }).click();
+  await page.getByTestId("button-study-import").click();
+  await page.getByTestId("study-import-dialog").waitFor();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("import-template-csv").click()]);
+  const tplPath = path.join(OUT, "template-cal-ver-correlation.csv");
+  await dl.saveAs(tplPath);
+  const head = fs.readFileSync(tplPath, "utf8").replace(/^﻿/, "").split(/\r?\n/)[0];
+  const file = path.join(OUT, "made-up-calver-correlation.csv");
+  fs.writeFileSync(file, csvOf([head.split(","),
+    ["Cal 1", 5, 5.2, "<5", 4.9], ["Cal 2", 50, 51.1, 49.6, 50.4], ["Cal 3", 150, 148.9, "151,2", 150.8], ["Cal 4", 300, 303.5, 297.7, 301.2], ["Cal 5", 450, 446.2, 455.1, 452.3], ["Cal 6", 500, 498.8, 503.1, 499.6]]));
+  await page.getByTestId("study-import-file").setInputFiles(file);
+  await page.getByTestId("import-next-preview").click();
+  await page.getByTestId("import-preview").waitFor();
+  return { head, text: await page.getByTestId("import-preview").innerText() };
+};
+await section("7", async () => {
+  const page = await open();
+  const { head, text } = await cvcPreview(page);
+  check("7a. the cal ver + correlation template has a column for each of the three analyzers", head === "Level,Assigned Value,Made-up Analyzer A,Made-up Analyzer B,Instrument 3", head);
+  check("7b. preview: 6 read, 5 to import, the comma decimal left out with its reason", /6 rows read/.test(text) && /5 to import/.test(text) && /Row 4: Made-up Analyzer B result "151,2" uses a comma as the decimal mark/.test(text), text.slice(0, 400));
+  const fits = await page.evaluate(() => {
+    const d = document.querySelector('[data-testid="study-import-dialog"]').getBoundingClientRect();
+    return ["import-preview", "import-left-out", "import-confirm"].every((id) => { const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return r.right <= d.right + 1 && r.left >= d.left - 1; });
+  });
+  check("7b2. a five-column preview stays inside the dialog (its table scrolls sideways; the reasons and Import button show)", fits);
+  await shot(page, "study-import-cvc-preview-light");
+  await page.getByTestId("import-confirm").click();
+  await page.getByTestId("study-import-dialog").waitFor({ state: "detached" });
+  const cells = [await page.getByTestId("input-dp-expected-0").inputValue()];
+  for (const c of [1, 2, 3]) cells.push(await page.getByTestId(`input-dp-value-0-${c}`).inputValue());
+  const label = await page.getByTestId("input-level-label-0").inputValue();
+  check("7c. Import fills every analyzer and keeps the level label (Cal 1: 5, 5.2, <5, 4.9)", label === "Cal 1" && cells.join("|") === "5|5.2|<5|4.9", `${label} ${cells.join("|")}`);
+  await shot(page, "study-import-cvc-filled-light");
+});
+await section("7-dark", async () => {
+  const page = await open({ colorScheme: "dark" });
+  const { text } = await cvcPreview(page);
+  check("7d. the same preview in dark mode", /5 to import/.test(text));
+  await shot(page, "study-import-cvc-preview-dark");
 });
 
 await browser.close();

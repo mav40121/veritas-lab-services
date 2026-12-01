@@ -156,7 +156,7 @@ export function StudyImportDialog({ open, onClose, labId, ctx, current, hasDataF
         {!spec && <p className="text-sm text-muted-foreground">File import isn't offered for this study type.</p>}
 
         {spec && step === "upload" && (
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             {kinds.length > 1 && (
               <div className="space-y-1.5">
                 <Label className="text-sm">Which part of the study does the file hold?</Label>
@@ -194,7 +194,7 @@ export function StudyImportDialog({ open, onClose, labId, ctx, current, hasDataF
         )}
 
         {spec && step === "mapping" && sheet && (
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             <div className="bg-muted/50 rounded p-3 text-xs text-muted-foreground space-y-1">
               <p>Detected {sheet.headers.length} columns and {sheet.rows.length} data rows in {fileName}.</p>
               {fromRemembered > 0 && <p data-testid="import-remembered">Columns your laboratory chose last time for this import are filled in. Change any that don't fit this file.</p>}
@@ -222,7 +222,7 @@ export function StudyImportDialog({ open, onClose, labId, ctx, current, hasDataF
         )}
 
         {spec && step === "preview" && preview && (
-          <div className="space-y-4" data-testid="import-preview">
+          <div className="space-y-4 min-w-0" data-testid="import-preview">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant="outline" data-testid="import-rows-read">{preview.rowsRead} rows read</Badge>
               <Badge variant="outline" data-testid="import-rows-used">{preview.used.length} to import</Badge>
