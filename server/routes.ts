@@ -12718,6 +12718,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (auth?.startsWith("Bearer ")) {
       try {
         const payload = verifySessionJwt((db as any).$client, auth.slice(7)) as { userId: number };
+        // B17: VeritaCheck hidden for this person in the lab this request works in (server/moduleVisibility.ts). This route
+        // checks sign-in itself, without authMiddleware, so it asks here.
+        const hiddenHere = hiddenModuleForOtherRoute((db as any).$client, req, payload.userId);
+        if (hiddenHere) return res.status(403).json({ error: moduleHiddenMessage(hiddenHere), code: MODULE_HIDDEN, module: hiddenHere });
         // Resolve the active lab from the CALLER (X-Active-Lab-Id header /
         // body.lab_id), validated against the caller's OWN membership.
         // resolveActiveLabForRequest maps a seat caller to its owner
@@ -13136,6 +13140,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     } catch {
       return res.status(403).json({ error: "Invalid or expired session" });
     }
+    // B17: VeritaCheck hidden for this person (server/moduleVisibility.ts), asked before the study is looked up.
+    const hiddenHere = hiddenModuleForOtherRoute((db as any).$client, req, sessionUserId);
+    if (hiddenHere) return res.status(403).json({ error: moduleHiddenMessage(hiddenHere), code: MODULE_HIDDEN, module: hiddenHere });
     const study = storage.getStudy(parseInt(req.params.id));
     // A study with no owner stays in place and unopened, for everyone, until Michael decides whether it stays.
     if (!study || !study.userId) return res.status(404).json({ error: "Study not found" });
@@ -13210,6 +13217,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     } catch {
       return res.status(401).json({ error: "Sign in to save a study." });
     }
+    // B17: VeritaCheck hidden for this person (server/moduleVisibility.ts): nothing is saved.
+    const hiddenHere = hiddenModuleForOtherRoute((db as any).$client, req, payload.userId);
+    if (hiddenHere) return res.status(403).json({ error: moduleHiddenMessage(hiddenHere), code: MODULE_HIDDEN, module: hiddenHere });
     // Drafts skip strict insertStudySchema validation since the user may not
     // have filled all required fields yet (data_points, instruments, etc.).
     // Minimum bar: a test_name + study_type so the row is identifiable in the

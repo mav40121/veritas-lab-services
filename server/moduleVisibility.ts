@@ -40,14 +40,15 @@ function hidesAnything(sqlite: any, userId: number): boolean {
  * laboratory in their path (/api/veritamap/..., UNSCOPED_SEGMENT_MODULE) and the few lab routes without labScopeMiddleware are
  * judged over every lab the request could land in (labsRequestCanReach: the URL's lab; else the labs the active-lab header, the
  * query and the body name, and with no valid header the default labs), the resolution the Staff rule uses in authMiddleware.
- * Hidden in any of them refuses, as that rule does.
+ * Hidden in any of them refuses, as that rule does. The three /api/studies routes check sign-in themselves, without
+ * authMiddleware, and call this from their handlers with the user they verified.
  */
-export function hiddenModuleForOtherRoute(sqlite: any, req: any): SeatModuleKey | null {
+export function hiddenModuleForOtherRoute(sqlite: any, req: any, verifiedUserId?: number): SeatModuleKey | null {
   const stack = req.route?.stack;
   if (Array.isArray(stack) && stack.some((s: any) => s.handle?.name === "labScopeMiddleware")) return null;
   const routePath = typeof req.route?.path === "string" ? req.route.path : String(req.originalUrl || req.url || "");
   const module = routeModule(routePath, req.method);
-  const userId = Number(req.userId);
+  const userId = Number(verifiedUserId ?? req.userId);
   if (!module || !hidesAnything(sqlite, userId)) return null;
   return labsRequestCanReach(sqlite, userId, req).some((labId) => hiddenModulesInLab(sqlite, userId, labId).includes(module)) ? module : null;
 }

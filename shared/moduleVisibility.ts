@@ -183,10 +183,22 @@ export const UNSCOPED_SEGMENT_MODULE: Record<string, SeatModuleKey> = {
   veritaops: "veritaops",
 };
 
+/**
+ * The older twins of KEPT_READS' analyzer lists, kept open the same way: GET only, the same fields as the lab route beside them
+ * (GET /api/labs/:labId/veritamap/maps and .../maps/:id/instruments). VeritaCheck verification and VeritaComp's program builder
+ * read the lab routes when a lab is active and fall back to these when none is.
+ */
+export const KEPT_OLDER_READS: ReadonlyArray<{ path: string; module: SeatModuleKey; why: string }> = [
+  { path: "/api/veritamap/maps", module: "veritamap", why: "the lab's analyzers, which VeritaCheck verification and VeritaComp pick from (as /api/labs/:labId/veritamap/maps)" },
+  { path: "/api/veritamap/maps/:id/instruments", module: "veritamap", why: "the lab's analyzers, which VeritaCheck verification picks from (as /api/labs/:labId/veritamap/maps/:id/instruments)" },
+];
+
 /** The module any API route belongs to: a lab route as labRouteModule reads it, an older route by its first segment. */
 export function routeModule(routePath: string, method: string): SeatModuleKey | null {
   const path = String(routePath || "").split("?")[0];
   if (LAB_PREFIX.test(path)) return labRouteModule(path, method);
+  const m = String(method || "").toUpperCase();
+  if ((m === "GET" || m === "HEAD") && KEPT_OLDER_READS.some((k) => k.path === path)) return null;
   return UNSCOPED_SEGMENT_MODULE[path.match(/^\/api\/([^/]+)/)?.[1] ?? ""] ?? null;
 }
 

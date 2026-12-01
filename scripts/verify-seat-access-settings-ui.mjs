@@ -8,7 +8,8 @@
 //   R1. the owner gives the writer the role name "Quality Manager"; the row shows it, the page says a role name is a label only,
 //       and the access rights are unchanged (the writer's seat permissions are byte for byte the same)
 //   W1. signed in as the writer: the menu and the All Modules page leave VeritaMap out, VeritaMap's page shows the hidden notice,
-//       a VeritaDC upload into Hematology is refused with the chosen manual named, and the older /api/veritamap route is refused too
+//       a VeritaDC upload into Hematology is refused with the chosen manual named, an older /api/veritamap read is refused too, and
+//       the analyzer lists VeritaCheck verification and VeritaComp pick from still answer
 //   V1. VeritaDC's My Documents as the writer, light and dark: a Chemistry document keeps its controls, a Hematology one shows
 //       none, whole-lab settings are not offered, and the upload dialog offers only Chemistry; the owner still sees them all
 //   D1. the Members page and the Module access dialog in dark mode
@@ -129,8 +130,11 @@ const memberId = Number(sql("SELECT id FROM lab_members WHERE lab_id = ? AND use
     return { s: r.status, j: await r.json().catch(() => ({})) };
   }, [BASE, WRITER.token, LAB, hem]);
   check("W1c. a VeritaDC upload into Hematology is refused, naming Chemistry", up.s === 403 && up.j.code === "MANUAL_NOT_ALLOWED" && /Made-up Chemistry/.test(up.j.error || ""), JSON.stringify(up));
-  const older = await call("GET", "/api/veritamap/maps", undefined, WRITER.token);
-  check("W1e. the older /api/veritamap/maps route is refused for the writer too (403 MODULE_HIDDEN)", older.status === 403 && older.body.code === "MODULE_HIDDEN", JSON.stringify(older));
+  const older = await call("GET", "/api/veritamap/labwide", undefined, WRITER.token);
+  check("W1e. the older /api/veritamap/labwide route is refused for the writer too (403 MODULE_HIDDEN)", older.status === 403 && older.body.code === "MODULE_HIDDEN", JSON.stringify(older));
+  const pickerMaps = await call("GET", "/api/veritamap/maps", undefined, WRITER.token);
+  const pickerLab = await call("GET", `/api/labs/${LAB}/veritamap/maps`, undefined, WRITER.token);
+  check("W1f. the analyzer lists VeritaCheck verification and VeritaComp pick from still answer (the lab route and its older twin)", pickerMaps.status === 200 && pickerLab.status === 200, `${pickerMaps.status} ${pickerLab.status}`);
   await vm.context().close();
 }
 

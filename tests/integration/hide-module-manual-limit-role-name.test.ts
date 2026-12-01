@@ -17,7 +17,10 @@
 //   7. the sweep: every lab route is classified, every module's lab-scoped reads are refused when hidden (all 15 at once), the
 //      kept reads exist; the older routes with no lab in their path, and the lab routes without labScopeMiddleware, are judged
 //      in authMiddleware: every one of their module reads is refused, a write too, by the lab the request works in, while the
-//      bell, My sign-offs and export-all are not; only five known routes stay outside (BYPASS_OUT=<file> lists them)
+//      bell, My sign-offs and export-all are not; only five known routes skip authMiddleware (BYPASS_OUT=<file> lists them);
+//      with VeritaMap hidden, VeritaCheck verification's and VeritaComp's analyzer pickers still fill (KEPT_READS and their
+//      older twins, KEPT_OLDER_READS, same fields) while VeritaMap's own reads stay refused; /api/studies (its own sign-in
+//      check) asks the same check in its handlers
 //   8. the shared rules read every stored shape; an existing seat with nothing hidden reads exactly as before
 //   Part 2, VeritaDC edit limited to chosen manuals (shared/dcManualLimit.ts, server/dcManualLimit.ts), checked in requireModuleEdit:
 //   9. the old gap (an editor changes any manual's document), then the owner limits an editor to Chemistry (audit row written)
@@ -275,10 +278,10 @@ async function main() {
       notRefusedOther.length === 0 && otherReads.length > 100 && otherReads.some((r) => r.path.endsWith("/veritatrack/worklist")) && otherReads.some((r) => r.path.endsWith("/cms116-draft")), notRefusedOther.slice(0, 12).join(" | "));
     check("7l. ... covering every module that has older routes", Object.keys(byModuleOther).length >= 12, JSON.stringify(byModuleOther));
     const oldWrite = await call("POST", "/api/veritamap/maps", { name: "Made-up older write" }, ALLHID.token, HA);
-    const oldNoHeader = await call("GET", "/api/veritamap/maps", undefined, ALLHID.token);
+    const oldNoHeader = await call("GET", `/api/veritamap/maps/${mapId}`, undefined, ALLHID.token);
     check("7m. an older write is refused as hidden, and so is a read with no lab header (the default lab)", oldWrite.j?.code === "MODULE_HIDDEN" && oldNoHeader.j?.code === "MODULE_HIDDEN", `${oldWrite.s} ${oldNoHeader.s}`);
-    const oldLab1 = await call("GET", "/api/veritamap/maps", undefined, HIDER.token, H1);
-    const oldLab2 = await call("GET", "/api/veritamap/maps", undefined, HIDER.token, { "X-Active-Lab-Id": String(lab2) });
+    const oldLab1 = await call("GET", `/api/veritamap/maps/${mapId}`, undefined, HIDER.token, H1);
+    const oldLab2 = await call("GET", `/api/veritamap/maps/${map2Id}`, undefined, HIDER.token, { "X-Active-Lab-Id": String(lab2) });
     check("7n. an older route is judged by the lab it works in: refused where VeritaMap is hidden, answered in the other lab",
       oldLab1.j?.code === "MODULE_HIDDEN" && oldLab2.s === 200, `${oldLab1.s} ${oldLab1.j?.code} / ${oldLab2.s} ${oldLab2.j?.code}`);
     const peerOld = await call("GET", "/api/veritamap/maps", undefined, PEER.token, H1);
@@ -289,6 +292,58 @@ async function main() {
     check("7p. the bell and My sign-offs are no module's routes: a Staff login with VeritaComp and VeritaDC hidden still reads them", bell.s === 200 && ownAgain.s === 200, `${bell.s} ${ownAgain.s}`);
     const exportAll = await call("GET", `${L}/export-all`, undefined, ALLHID.token);
     check("7q. export-all (the owner's own full download) and jurisdiction are no module's: refused to a non-owner as before, never as hidden", exportAll.s === 403 && exportAll.j?.code !== "MODULE_HIDDEN", `${exportAll.s} ${JSON.stringify(exportAll.j)}`);
+    // VeritaMap hidden: VeritaCheck verification's and VeritaComp's analyzer pickers still fill; VeritaMap's own reads stay refused.
+    const PICK = await register("PickerUser");
+    const pickMember = member(labId, PICK.id); seat(OWNER.id, labId, PICK, "active", { mode: "edit_all" });
+    const pickHide = await call("PATCH", `${L}/members/${pickMember}/permissions`, { permissions: { mode: "edit_all", overrides: { veritamap: "hidden" } } }, OWNER.token);
+    sqlite.prepare("INSERT INTO veritamap_instruments (map_id, instrument_name, role, category, created_at) VALUES (?, 'Made-up Chemistry Analyzer', 'Primary', 'Chemistry', ?)").run(mapId, now);
+    const instrNames = (r: { j: any }) => (Array.isArray(r.j) ? r.j : []).map((i: any) => i.instrument_name);
+    const vcMaps = await call("GET", `${L}/veritamap/maps`, undefined, PICK.token);
+    const vcInstr = await call("GET", `${L}/veritamap/maps/${mapId}/instruments`, undefined, PICK.token);
+    const vcOldMaps = await call("GET", "/api/veritamap/maps", undefined, PICK.token, HA);
+    const vcOldInstr = await call("GET", `/api/veritamap/maps/${mapId}/instruments`, undefined, PICK.token, HA);
+    check("7r. VeritaMap hidden: VeritaCheck verification's analyzer picker still fills, from the lab routes and from the older ones it falls back to",
+      pickHide.s === 200 && vcMaps.s === 200 && (vcMaps.j as any[]).some((m) => m.id === mapId) && instrNames(vcInstr).includes("Made-up Chemistry Analyzer")
+      && vcOldMaps.s === 200 && (vcOldMaps.j as any[]).some((m) => m.id === mapId) && instrNames(vcOldInstr).includes("Made-up Chemistry Analyzer"),
+      `${pickHide.s} ${vcMaps.s} ${vcInstr.s} ${vcOldMaps.s} ${vcOldInstr.s} ${JSON.stringify(vcOldMaps.j).slice(0, 120)}`);
+    const keysOf = (o: any) => JSON.stringify(Object.keys(o || {}).sort());
+    check("7s. the older reads give exactly the fields the lab routes beside them give",
+      keysOf((vcOldMaps.j as any[]).find((m) => m.id === mapId)) === keysOf((vcMaps.j as any[]).find((m) => m.id === mapId)) && keysOf((vcOldInstr.j as any[])[0]) === keysOf((vcInstr.j as any[])[0]),
+      `${keysOf((vcOldMaps.j as any[])[0])} / ${keysOf((vcMaps.j as any[])[0])}`);
+    const compInstr = await call("GET", `/api/competency/map-instruments/${mapId}`, undefined, PICK.token, HA);
+    check("7t. ... and VeritaComp's program builder picker fills (the lab's maps, then its own map-instruments read)",
+      compInstr.s === 200 && JSON.stringify(compInstr.j).includes("Made-up Chemistry Analyzer"), `${compInstr.s} ${JSON.stringify(compInstr.j).slice(0, 160)}`);
+    const vmRefused = [
+      await call("GET", `${L}/veritamap/maps/${mapId}`, undefined, PICK.token),
+      await call("GET", `${L}/veritamap/labwide`, undefined, PICK.token),
+      await call("GET", `/api/veritamap/maps/${mapId}`, undefined, PICK.token, HA),
+      await call("GET", "/api/veritamap/labwide", undefined, PICK.token, HA),
+      await call("POST", "/api/veritamap/maps", { name: "Made-up picker write" }, PICK.token, HA),
+      await call("POST", `/api/veritamap/maps/${mapId}/instruments`, { instrument_name: "Made-up" }, PICK.token, HA),
+    ];
+    const pickMe = ((await call("GET", "/api/labs/me", undefined, PICK.token)).j as any[]).find((m) => m.labId === labId);
+    check("7u. ... while VeritaMap's own reads (a map, the lab-wide menu, on lab routes and older ones) and writes to the kept paths stay refused, and its screens stay hidden",
+      vmRefused.every((r) => r.s === 403 && r.j?.code === "MODULE_HIDDEN") && JSON.stringify(pickMe?.hiddenModules) === '["veritamap"]', vmRefused.map((r) => `${r.s} ${r.j?.code}`).join(", "));
+    // /api/studies checks sign-in itself (no authMiddleware); its handlers ask the same check.
+    const VCH = await register("VcHidden");
+    const vchMember = member(labId, VCH.id); seat(OWNER.id, labId, VCH, "active", { mode: "edit_all" });
+    const studyId = Number((sqlite.prepare("INSERT INTO studies (user_id, lab_id, test_name, instrument, analyst, date, study_type, clia_allowable_error, data_points, instruments, status, created_at) VALUES (?, ?, 'Made-up Sodium', 'Made-up Analyzer', 'Made-up Analyst', '2026-11-30', 'precision', 0.05, '[]', '[]', 'pass', ?)").run(OWNER.id, labId, now)).lastInsertRowid);
+    const listBefore = await call("GET", "/api/studies", undefined, VCH.token, HA);
+    const oneBefore = await call("GET", `/api/studies/${studyId}`, undefined, VCH.token, HA);
+    await call("PATCH", `${L}/members/${vchMember}/permissions`, { permissions: { mode: "edit_all", overrides: { veritacheck: "hidden" } } }, OWNER.token);
+    const listAfter = await call("GET", "/api/studies", undefined, VCH.token, HA);
+    const oneAfter = await call("GET", `/api/studies/${studyId}`, undefined, VCH.token, HA);
+    const saveAfter = await call("POST", "/api/studies", { testName: "Made-up hidden save", studyType: "precision", status: "draft" }, VCH.token, HA);
+    const savedHidden = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM studies WHERE test_name = 'Made-up hidden save'").get() as any).n);
+    check("7v. /api/studies: before, the list and a study answer; with VeritaCheck hidden the list, the study and a save are refused (403 MODULE_HIDDEN), nothing saved",
+      listBefore.s === 200 && oneBefore.s === 200 && [listAfter, oneAfter, saveAfter].every((r) => r.s === 403 && r.j?.code === "MODULE_HIDDEN") && savedHidden === 0,
+      `${listBefore.s} ${oneBefore.s} / ${listAfter.s} ${oneAfter.s} ${saveAfter.s} ${savedHidden}`);
+    const peerList = await call("GET", "/api/studies", undefined, PEER.token, HA);
+    const peerOne = await call("GET", `/api/studies/${studyId}`, undefined, PEER.token, HA);
+    const outOne = await call("GET", `/api/studies/${studyId}`, undefined, null);
+    const outSave = await call("POST", "/api/studies", { testName: "Made-up signed out", studyType: "precision", status: "draft" }, null);
+    check("7w. ... others are answered as before, and signed out is answered as before (403 open, 401 save)",
+      peerList.s === 200 && peerOne.s === 200 && outOne.s === 403 && outOne.j?.code !== "MODULE_HIDDEN" && outSave.s === 401, `${peerList.s} ${peerOne.s} ${outOne.s} ${outSave.s}`);
     if (process.env.BYPASS_OUT) {
       fs.writeFileSync(process.env.BYPASS_OUT, ["# lab routes without labScopeMiddleware", ...unscoped, "", "# older module routes without authMiddleware", ...noAuth].join("\n"));
       console.log(`(wrote ${unscoped.length} + ${noAuth.length} routes outside the hidden check to ${process.env.BYPASS_OUT})`);
