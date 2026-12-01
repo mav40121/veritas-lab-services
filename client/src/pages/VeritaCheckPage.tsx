@@ -61,6 +61,7 @@ import { useLabRoute } from "@/hooks/useLabRoute";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 // B14a: the laboratory's acceptance criteria and their lock, on the form.
 import { LabCriterionPanel, type LabCriterionApply } from "@/components/LabCriterionPanel";
+import { RunSchedulePanel } from "@/components/RunSchedulePanel";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
 // Retained for potential future use; VeritaCheck picker no longer renders this catalog.
@@ -2777,6 +2778,9 @@ return (
                   </CardContent>
                 </Card>
               )}
+
+              {/* B14f: the day-by-day run schedule from the product's own counts, for the study types that run over days or runs. */}
+              <RunSchedulePanel studyType={studyType} precisionMode={precisionMode} precisionLevels={precisionLevels} assayType={assayType} sensMode={sensMode} testName={testName} labId={activeLabId} />
 
               <LabCriterionPanel
                 labId={editingLabId} isEditing={isEditing} studyType={studyType} assayType={assayType} testName={testName}

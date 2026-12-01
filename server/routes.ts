@@ -45742,6 +45742,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // Protocol deviations recorded on a VeritaCheck study (/api/labs/:labId/studies/:id/deviations; B14a part 3)
   const { registerStudyDeviationRoutes } = await import('./studyProtocolDeviations');
   registerStudyDeviationRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit);
+  // A printed VeritaCheck run schedule built from the product's own counts (/api/labs/:labId/veritacheck/run-schedule/pdf; B14f part 1)
+  const { registerRunScheduleRoutes } = await import('./runSchedulePdf');
+  registerRunScheduleRoutes(app, authMiddleware);
   const { registerStainLogRoutes } = await import('./stainLog');
   registerStainLogRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess);
   const { registerBlankFormRoutes } = await import('./veritadcBlankForms');
