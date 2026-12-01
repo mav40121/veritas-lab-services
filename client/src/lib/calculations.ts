@@ -3,6 +3,9 @@ import { lotCohortsFor, pairInCohort } from "../../../shared/lotToLotCohort";
 import {
   LOD_FACTOR_FORMULA, ep17FormulaFactor, lodFactorMethodOf, lowLevelSamples, pooledSd, supersededTableFactor, type LodFactorMethod,
 } from "../../../shared/lodFactor";
+import {
+  REGRESSION_CI_METHOD, REGRESSION_ROW_TYPE, type RegressionModel, type RegressionRowType,
+} from "../../../shared/regressionModel";
 
 // ─── Shared types ────────────────────────────────────────────────────────────
 
@@ -132,6 +135,65 @@ function invStudentT(p: number, df: number): number {
   return z + term1 + term2 + term3;
 }
 
+// Student's t quantile to full double precision (B14e), for the weighted Deming interval: the t distribution function
+// through the regularized incomplete beta function (continued fraction, Numerical Recipes 6.4), inverted by bisection.
+// The older 3-decimal table (tCritical) stays with the OLS intervals saved studies print.
+function logGamma(z: number): number {
+  const g = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+    12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  z -= 1;
+  let a = g[0];
+  const t = z + 7.5;
+  for (let i = 1; i < 9; i++) a += g[i] / (z + i);
+  return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(a);
+}
+function betaContinuedFraction(a: number, b: number, x: number): number {
+  const tiny = 1e-300;
+  let c = 1, d = 1 - ((a + b) * x) / (a + 1);
+  if (Math.abs(d) < tiny) d = tiny;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= 500; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((a + m2 - 1) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < tiny) d = tiny;
+    c = 1 + aa / c; if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d; h *= d * c;
+    aa = (-(a + m) * (a + b + m) * x) / ((a + m2) * (a + m2 + 1));
+    d = 1 + aa * d; if (Math.abs(d) < tiny) d = tiny;
+    c = 1 + aa / c; if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < 1e-16) break;
+  }
+  return h;
+}
+function regularizedIncompleteBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const front = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2)
+    ? (front * betaContinuedFraction(a, b, x)) / a
+    : 1 - (front * betaContinuedFraction(b, a, 1 - x)) / b;
+}
+function studentTCdf(t: number, df: number): number {
+  const tail = 0.5 * regularizedIncompleteBeta(df / (df + t * t), df / 2, 0.5);
+  return t >= 0 ? 1 - tail : tail;
+}
+/** The p quantile (p above 0.5) of Student's t with df degrees of freedom. */
+export function studentTQuantile(p: number, df: number): number {
+  if (!(df > 0) || !(p > 0.5 && p < 1)) return NaN;
+  let lo = 0, hi = 1;
+  while (studentTCdf(hi, df) < p) hi *= 2;
+  for (let i = 0; i < 200 && hi - lo > 1e-13 * hi; i++) {
+    const mid = (lo + hi) / 2;
+    if (studentTCdf(mid, df) < p) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
 // Two-tailed 95% CI for a sample SD given n observations. Returns [lower, upper].
 // Derivation: (n-1)*s^2/sigma^2 follows chi-square(n-1), so the CI for sigma
 // uses chi2(1-alpha/2) for the LOWER bound on sigma and chi2(alpha/2) for the
@@ -227,6 +289,242 @@ function olsCI(x: number[], y: number[]): { slopeLo: number; slopeHi: number; in
   };
 }
 
+// ─── Weighted Deming and Passing-Bablok (B14e, 2026-12-01) ───────────────────
+// Two more lines a Correlation / Method Comparison study can report (shared/regressionModel.ts). Both are checked
+// against the examples NIST Dataplot prints in its reference manual (scripts/verify-regression-models.mts names each
+// page and value). They change the line and its intervals, never the acceptance rule.
+
+// The Deming slope from (weighted) sums of squares. delta is the ratio of the X error variance to the Y error variance,
+// NIST Dataplot's DELTA; VeritaCheck always uses 1. Null when the slope is undefined (no covariance).
+function demingSlopeFromSums(sxx: number, syy: number, sxy: number, delta: number): number | null {
+  if (!(Math.abs(sxy) > 0)) return null;
+  const d = delta * syy - sxx;
+  const slope = (d + Math.sqrt(d * d + 4 * delta * sxy * sxy)) / (2 * delta * sxy);
+  return Number.isFinite(slope) ? slope : null;
+}
+
+function weightedDemingStep(x: number[], y: number[], w: number[], delta: number): { slope: number; intercept: number } | null {
+  const sw = w.reduce((s, v) => s + v, 0);
+  if (!(sw > 0)) return null;
+  const xw = x.reduce((s, xi, i) => s + w[i] * xi, 0) / sw;
+  const yw = y.reduce((s, yi, i) => s + w[i] * yi, 0) / sw;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (let i = 0; i < x.length; i++) {
+    sxx += w[i] * (x[i] - xw) ** 2;
+    syy += w[i] * (y[i] - yw) ** 2;
+    sxy += w[i] * (x[i] - xw) * (y[i] - yw);
+  }
+  const slope = demingSlopeFromSums(sxx, syy, sxy, delta);
+  return slope === null ? null : { slope, intercept: yw - slope * xw };
+}
+
+// Linnet's weights, as NIST Dataplot gives them: w = 1 / ((u + delta * v) / (1 + delta))^2, from the results (u, v)
+// themselves or, reweighting, from the true values the last line estimates. Null when a weight can't be formed
+// (a concentration at or below zero).
+function linnetWeights(u: number[], v: number[], delta: number): number[] | null {
+  const w = u.map((ui, i) => {
+    const c = (ui + delta * v[i]) / (1 + delta);
+    return c > 0 ? 1 / (c * c) : NaN;
+  });
+  return w.every((wi) => Number.isFinite(wi) && wi > 0) ? w : null;
+}
+
+/**
+ * Weighted Deming line. iterative (the VeritaCheck default): start from the unweighted Deming line, weight each sample
+ * by the true values that line estimates (x + delta*b*e/(delta*b^2 + 1), y - e/(delta*b^2 + 1), e = y - a - b*x), refit,
+ * and repeat until slope and intercept stop changing. Not iterative: weights from the results themselves, one fit.
+ */
+export function weightedDemingLine(
+  x: number[], y: number[], opts: { delta?: number; iterative?: boolean } = {},
+): { slope: number; intercept: number; iterations: number; weights: number[] } | null {
+  const delta = opts.delta ?? 1;
+  const iterative = opts.iterative ?? true;
+  if (x.length < 2 || x.length !== y.length) return null;
+  const observed = linnetWeights(x, y, delta);
+  if (!observed) return null;
+  if (!iterative) {
+    const fit = weightedDemingStep(x, y, observed, delta);
+    return fit ? { ...fit, iterations: 1, weights: observed } : null;
+  }
+  let fit = weightedDemingStep(x, y, x.map(() => 1), delta);
+  if (!fit) return null;
+  for (let iter = 1; iter <= 200; iter++) {
+    const { slope: b, intercept: a } = fit;
+    const den = delta * b * b + 1;
+    const e = y.map((yi, i) => yi - (a + b * x[i]));
+    const xh = x.map((xi, i) => xi + (delta * b * e[i]) / den);
+    const yh = y.map((yi, i) => yi - e[i] / den);
+    const w = linnetWeights(xh, yh, delta);
+    const next = w && weightedDemingStep(x, y, w, delta);
+    if (!w || !next) return null;
+    const settled = Math.abs(next.slope - b) <= 1e-12 * Math.max(1, Math.abs(b)) && Math.abs(next.intercept - a) <= 1e-12 * Math.max(1, Math.abs(a));
+    fit = next;
+    if (settled || iter === 200) return { ...fit, iterations: iter, weights: w };
+  }
+  return null;
+}
+
+/** Jackknife standard errors (NIST Dataplot DEMING FIT): pseudo-values n*t - (n-1)*t(-i), SE = sqrt(var(pseudo) / n). */
+function jackknifeSe(n: number, full: { slope: number; intercept: number }, leaveOut: (i: number) => { slope: number; intercept: number } | null): { seSlope: number; seIntercept: number } | null {
+  const ps: number[] = [], pi: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const f = leaveOut(i);
+    if (!f) return null;
+    ps.push(n * full.slope - (n - 1) * f.slope);
+    pi.push(n * full.intercept - (n - 1) * f.intercept);
+  }
+  const se = (p: number[]) => {
+    const m = mean(p);
+    return Math.sqrt(p.reduce((s, v) => s + (v - m) ** 2, 0) / (n - 1) / n);
+  };
+  return { seSlope: se(ps), seIntercept: se(pi) };
+}
+
+export interface LineFit {
+  slope: number;
+  intercept: number;
+  slopeLo: number;
+  slopeHi: number;
+  interceptLo: number;
+  interceptHi: number;
+  n: number;
+}
+
+export interface WeightedDemingFit extends LineFit {
+  seSlope: number;
+  seIntercept: number;
+  tValue: number;
+  iterations: number;
+}
+
+export interface PassingBablokFit extends LineFit {
+  slopesUsed: number;           // N: slopes left after the omitted pairs
+  shiftK: number;               // K: slopes below -1, the median's shift
+  identicalPairsOmitted: number; // pairs with the same x and the same y (0/0)
+  minusOnePairsOmitted: number; // pairs whose slope is exactly -1
+  ciRanks: [number, number];    // the 1-based ranks of the slope interval, M1 + K and M2 + K
+  cusumH: number;               // the cusum linearity statistic
+  cusumCritical5: number;       // its 5% critical value
+  linearityRejected5: boolean;  // H above the 5% critical value
+}
+
+export type FitOrRefusal<T> = { fit: T; refused?: undefined } | { fit?: undefined; refused: string };
+
+const allIdentical = (x: number[], y: number[]) => x.every((xi, i) => xi === x[0] && y[i] === y[0]);
+const IDENTICAL_REFUSAL = "Every sample has the same result on both analyzers, so no line can be fitted.";
+
+/** Weighted Deming with jackknife 95% confidence intervals (t at n - 2 degrees of freedom). */
+export function weightedDemingRegression(x: number[], y: number[], opts: { delta?: number; iterative?: boolean } = {}): FitOrRefusal<WeightedDemingFit> {
+  const n = x.length;
+  if (n < 3) return { refused: `Weighted Deming needs at least 3 samples; this comparison has ${n}.` };
+  if (allIdentical(x, y)) return { refused: IDENTICAL_REFUSAL };
+  if (x.some((v, i) => !(v > 0) || !(y[i] > 0))) return { refused: "Weighted Deming weights each sample by its concentration, so every result must be above zero. Pick another model for results at or below zero." };
+  const full = weightedDemingLine(x, y, opts);
+  if (!full) return { refused: "No weighted Deming line can be fitted: the results don't vary together (no covariance between the two analyzers)." };
+  // Each sample left out in turn, the others keeping the weights the full fit settled on. This is the rule that
+  // reproduces NIST Dataplot's printed jackknife standard errors for its iterative weighted fit.
+  const drop = (v: number[], i: number) => v.filter((_, j) => j !== i);
+  const se = jackknifeSe(n, full, (i) => weightedDemingStep(drop(x, i), drop(y, i), drop(full.weights, i), opts.delta ?? 1));
+  if (!se) return { refused: "The jackknife could not fit the line with one sample left out, so no confidence interval can be given." };
+  const t = studentTQuantile(0.975, n - 2);
+  return { fit: {
+    slope: full.slope, intercept: full.intercept, n,
+    seSlope: se.seSlope, seIntercept: se.seIntercept, tValue: t, iterations: full.iterations,
+    slopeLo: full.slope - t * se.seSlope, slopeHi: full.slope + t * se.seSlope,
+    interceptLo: full.intercept - t * se.seIntercept, interceptHi: full.intercept + t * se.seIntercept,
+  } };
+}
+
+function medianOf(v: number[]): number {
+  const s = [...v].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// Standard normal quantiles for the rank interval at each confidence VeritaCheck can ask for (95% on screen and in the
+// PDF; 90% and 99% only so the receipt can check every limit NIST Dataplot prints).
+const Z_FOR_CONFIDENCE = { 0.9: 1.6448536269514722, 0.95: 1.959963984540054, 0.99: 2.5758293035489004 } as const;
+export const PB_CUSUM_CRITICAL_5 = 1.36; // Kolmogorov-Smirnov 5% critical value the cusum test uses
+
+/**
+ * Passing-Bablok regression (Passing and Bablok 1983) with its rank-method intervals and the cusum linearity test:
+ *   S(ij) = (y_i - y_j) / (x_i - x_j) for i < j; a pair with the same x and the same y (0/0) is left out; the same x
+ *   with a different y is +infinity when y_i > y_j and -infinity when y_i < y_j; a slope of exactly -1 is left out;
+ *   K counts the slopes below -1 and the median of the sorted slopes is shifted K places up (NCSS chapter 313, NIST
+ *   Dataplot PASSING BABLOK FIT). Intercept: the median of y - b*x.
+ *   Slope interval (owner's call, 2026-12-01: match the limits NIST Dataplot prints): with
+ *   C = z * sqrt(n(n - 1)(2n + 5) / 18) and M1 = round((N - C) / 2), the slopes at ranks M1 + 1 + K and N - M1 + K.
+ *   That reproduces every 90, 95 and 99% limit NIST prints for its Programs 1 and 2; the rule text on the same page
+ *   (ranks M1 + K and N - M1 + 1 + K) gives an interval one rank wider on each side. Intercept interval:
+ *   median(y - bU*x) to median(y - bL*x).
+ *   Cusum: residuals above the line score sqrt(L/l), below -sqrt(l/L) (l above, L below), sorted by
+ *   D = (y + x/b - a) / sqrt(1 + 1/b^2); H = max |cumulative sum| / sqrt(L + 1).
+ */
+export function passingBablokRegression(x: number[], y: number[], opts: { confidence?: 0.9 | 0.95 | 0.99 } = {}): FitOrRefusal<PassingBablokFit> {
+  const n = x.length;
+  if (n < 5) return { refused: `Passing-Bablok needs at least 5 samples to give a 95% confidence interval; this comparison has ${n}.` };
+  if (allIdentical(x, y)) return { refused: IDENTICAL_REFUSAL };
+  const slopes: number[] = [];
+  let k = 0, identical = 0, minusOne = 0;
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const dx = x[i] - x[j], dy = y[i] - y[j];
+      if (dx === 0 && dy === 0) { identical++; continue; }
+      const s = dx === 0 ? (dy > 0 ? Infinity : -Infinity) : dy / dx;
+      // Exactly -1, allowing for the last bit of binary rounding in the two differences.
+      if (dx !== 0 && Math.abs(dy + dx) <= 1e-12 * Math.max(Math.abs(dx), Math.abs(dy))) { minusOne++; continue; }
+      if (s < -1) k++;
+      slopes.push(s);
+    }
+  }
+  const N = slopes.length;
+  if (N === 0) return { refused: IDENTICAL_REFUSAL };
+  slopes.sort((a, b) => a - b);
+  const at = (rank: number) => slopes[rank - 1]; // 1-based
+  const slope = N % 2 ? at((N + 1) / 2 + k) : 0.5 * (at(N / 2 + k) + at(N / 2 + 1 + k));
+  if (!(Number.isFinite(slope) && slope > 0)) {
+    return { refused: "Passing-Bablok needs results that rise together on both analyzers. These fall as the primary rises (a negative or flat relationship), so no Passing-Bablok line is given." };
+  }
+  const intercept = medianOf(y.map((yi, i) => yi - slope * x[i]));
+  const c = Z_FOR_CONFIDENCE[opts.confidence ?? 0.95] * Math.sqrt((n * (n - 1) * (2 * n + 5)) / 18);
+  const m1 = Math.round((N - c) / 2);
+  const lo = m1 + 1 + k, hi = N - m1 + k;
+  if (lo < 1 || hi > N || lo > hi || !Number.isFinite(at(lo)) || !Number.isFinite(at(hi))) {
+    return { refused: `Passing-Bablok needs more samples to give a 95% confidence interval; this comparison has ${n}.` };
+  }
+  const slopeLo = at(lo), slopeHi = at(hi);
+  const interceptLo = medianOf(y.map((yi, i) => yi - slopeHi * x[i]));
+  const interceptHi = medianOf(y.map((yi, i) => yi - slopeLo * x[i]));
+  // Cusum linearity test. A residual is (y - b*x) - a, the same arithmetic as the intercept's median, so the median
+  // sample sits exactly on the line.
+  const resid = y.map((yi, i) => (yi - slope * x[i]) - intercept);
+  const above = resid.filter((r) => r > 0).length;
+  const below = resid.filter((r) => r < 0).length;
+  const score = resid.map((r) => (r > 0 ? (above ? Math.sqrt(below / above) : 0) : r < 0 ? (below ? -Math.sqrt(above / below) : 0) : 0));
+  const dist = x.map((xi, i) => (y[i] + xi / slope - intercept) / Math.sqrt(1 + 1 / (slope * slope)));
+  const order = x.map((_, i) => i).sort((a, b) => dist[a] - dist[b] || a - b);
+  let cum = 0, maxCum = 0;
+  for (const i of order) { cum += score[i]; maxCum = Math.max(maxCum, Math.abs(cum)); }
+  const cusumH = maxCum / Math.sqrt(below + 1);
+  return { fit: {
+    slope, intercept, slopeLo, slopeHi, interceptLo, interceptHi, n,
+    slopesUsed: N, shiftK: k, identicalPairsOmitted: identical, minusOnePairsOmitted: minusOne, ciRanks: [lo, hi],
+    cusumH, cusumCritical5: PB_CUSUM_CRITICAL_5, linearityRejected5: cusumH > PB_CUSUM_CRITICAL_5,
+  } };
+}
+
+/** Each point's difference from a fitted line, y - (intercept + slope * x), for the residual plots. */
+export function lineResiduals(xs: number[], ys: number[], slope: number, intercept: number): { x: number; residual: number }[] {
+  return xs.map((x, i) => ({ x, residual: ys[i] - (intercept + slope * x) }));
+}
+
+// Spread of y about a fitted line (the standard error of estimate, n - 2 degrees of freedom).
+function seeAbout(x: number[], y: number[], slope: number, intercept: number): number {
+  const n = x.length;
+  if (n < 3) return 0;
+  return Math.sqrt(y.reduce((s, yi, i) => s + (yi - (intercept + slope * x[i])) ** 2, 0) / (n - 2));
+}
+
 export interface RegressionResult {
   slope: number;
   intercept: number;
@@ -239,7 +537,12 @@ export interface RegressionResult {
   slopeHi?: number;
   interceptLo?: number;
   interceptHi?: number;
-  regressionType?: "Deming" | "OLS";
+  regressionType?: RegressionRowType;
+  // B14e: set only on the rows a chosen model adds (weighted Deming, Passing-Bablok); saved studies never carry them.
+  ciMethod?: string;
+  cusumH?: number;
+  cusumCritical5?: number;
+  linearityRejected5?: boolean;
 }
 
 // ─── CALIBRATION VERIFICATION ─────────────────────────────────────────────────
@@ -431,6 +734,66 @@ export interface MethodCompResults {
   xRange: { min: number; max: number };
   yRange: { [name: string]: { min: number; max: number } };
   summary: string;
+  // B14e: the model saved on the study. Absent on a study saved before the choice existed, whose results are exactly
+  // what they always were (Deming and OLS).
+  regressionModel?: RegressionModel;
+  // A comparison the chosen model can't fit, with the plain reason (too few samples, all results identical, ...).
+  regressionRefusals?: { [name: string]: string };
+}
+
+/**
+ * The line a comparison reports: the row of the model saved with the study, or the Deming row for a study saved before
+ * the choice existed. The results page, the narratives and the PDF all read the chosen line through this.
+ */
+export function chosenRegression(results: { regression?: { [key: string]: RegressionResult }; regressionModel?: RegressionModel; regressionRefusals?: { [name: string]: string } } | null | undefined, compName: string): {
+  model: RegressionModel; rowType: RegressionRowType; key: string; row: RegressionResult | undefined; refused: string | null;
+} {
+  const model: RegressionModel = results?.regressionModel ?? "deming";
+  const rowType = REGRESSION_ROW_TYPE[model];
+  const key = `${compName} vs. Primary (${rowType})`;
+  return { model, rowType, key, row: (results?.regression || {})[key], refused: results?.regressionRefusals?.[compName] ?? null };
+}
+
+const NARRATIVE_MODEL_NAME: Record<RegressionModel, string> = { ols: "ordinary least squares", deming: "Deming", weighted_deming: "weighted Deming", passing_bablok: "Passing-Bablok" };
+
+/** The line a narrative names for a study saved with a model: the chosen line, or OLS when the chosen model gave none. */
+export function narrativeRegression(results: Parameters<typeof chosenRegression>[0], compName: string): { name: string; row: RegressionResult | undefined } {
+  const c = chosenRegression(results, compName);
+  if (c.row) return { name: NARRATIVE_MODEL_NAME[c.model], row: c.row };
+  return { name: NARRATIVE_MODEL_NAME.ols, row: (results?.regression || {})[`${compName} vs. Primary (OLS)`] };
+}
+
+/**
+ * The narrative's slope and intercept sentences for a line with 95% intervals (OLS, weighted Deming, Passing-Bablok),
+ * read from the intervals (owner's call, 2026-12-01): an interval that includes 1 (slope) or 0 (intercept) shows no
+ * proportional (constant) difference at the 95% level; only one that excludes it describes a difference. Null for a line
+ * with no interval (Deming), whose narrative keeps its old wording. The results page and the PDF both print these.
+ */
+export function intervalSentences(row: RegressionResult | undefined, name: string): { slope: string; intercept: string } | null {
+  if (!row || [row.slopeLo, row.slopeHi, row.interceptLo, row.interceptHi].some((v) => typeof v !== "number" || !Number.isFinite(v))) return null;
+  const f = (v: number) => v.toFixed(3);
+  const slopeCi = `${f(row.slopeLo!)} to ${f(row.slopeHi!)}`, interceptCi = `${f(row.interceptLo!)} to ${f(row.interceptHi!)}`;
+  const slope = row.slopeLo! <= 1 && 1 <= row.slopeHi!
+    ? `The ${name} regression slope of ${f(row.slope)} has a 95% confidence interval of ${slopeCi}, which includes 1.000, so no proportional difference between the methods is shown at the 95% level.`
+    : `The ${name} regression slope of ${f(row.slope)} has a 95% confidence interval of ${slopeCi}, which excludes 1.000: the comparison method reads about ${(Math.abs(row.slope - 1) * 100).toFixed(1)}% ${row.slope > 1 ? "higher" : "lower"} than the primary, in proportion to concentration.`;
+  const intercept = row.interceptLo! <= 0 && 0 <= row.interceptHi!
+    ? `The intercept of ${f(row.intercept)} has a 95% confidence interval of ${interceptCi}, which includes 0, so no constant difference between the methods is shown at the 95% level.`
+    : `The intercept of ${f(row.intercept)} has a 95% confidence interval of ${interceptCi}, which excludes 0: a constant difference of about ${row.intercept > 0 ? "+" : ""}${f(row.intercept)} in the results' units.`;
+  return { slope, intercept };
+}
+
+/** The narrative's words for the correlation, for a study saved with a model (owner's wording, 2026-12-01). */
+export function correlationAgreementSentence(r: number, rText: string, subject: string): string {
+  const level = r >= 0.99 ? "excellent" : r >= 0.975 ? "acceptable" : "borderline";
+  return `The Pearson correlation coefficient of ${rText} indicates ${level} agreement between ${subject}${level === "borderline" ? "; review it carefully" : ""}.`;
+}
+
+/** Each comparison sample's difference from the chosen line, against the primary's result, for the residual plot. */
+export function methodCompResidualPoints(results: MethodCompResults, compName: string): { x: number; residual: number }[] | null {
+  const { row } = chosenRegression(results, compName);
+  if (!row) return null;
+  const rows = (results.levelResults || []).filter((r) => r.instruments?.[compName]);
+  return lineResiduals(rows.map((r) => r.referenceValue), rows.map((r) => r.instruments[compName].value), row.slope, row.intercept);
 }
 
 export function calculateMethodComparison(
@@ -439,7 +802,8 @@ export function calculateMethodComparison(
   cliaError: number,
   teaIsPercentage: boolean = true,
   cliaAbsoluteFloor: number | null = null,
-  unit: string | null = null       // as calculateCalVer: the limit's unit, or its floor's unit
+  unit: string | null = null,      // as calculateCalVer: the limit's unit, or its floor's unit
+  model: RegressionModel | null = null, // B14e: the study's saved model; null (saved before the choice) computes as Deming
 ): MethodCompResults {
   // Phase 2 parity: honor director-excluded points (see calculateCalVer).
   dataPoints = dataPoints.filter((dp: any) => !(dp && dp.excluded));
@@ -482,9 +846,38 @@ export function calculateMethodComparison(
 
   // Regression: Deming + OLS for each comparison method vs. primary
   const regression: { [k: string]: RegressionResult } = {};
+  const regressionRefusals: { [name: string]: string } = {};
   instrumentNames.forEach((n) => {
     const xs: number[] = [], ys: number[] = [];
     levelResults.forEach((r) => { if (r.instruments[n]) { xs.push(r.referenceValue); ys.push(r.instruments[n].value); } });
+    if (model && model !== "deming") {
+      // B14e: the chosen line first, then the OLS row every study has shown beside it.
+      if (model === "weighted_deming" || model === "passing_bablok") {
+        const r = model === "weighted_deming" ? weightedDemingRegression(xs, ys) : passingBablokRegression(xs, ys);
+        if (r.fit) {
+          const f = r.fit as LineFit & Partial<PassingBablokFit>;
+          regression[`${n} vs. Primary (${REGRESSION_ROW_TYPE[model]})`] = {
+            slope: f.slope, intercept: f.intercept, proportionalBias: f.slope - 1,
+            r2: rsq(xs, ys), n: xs.length, see: seeAbout(xs, ys, f.slope, f.intercept),
+            slopeLo: f.slopeLo, slopeHi: f.slopeHi, interceptLo: f.interceptLo, interceptHi: f.interceptHi,
+            regressionType: REGRESSION_ROW_TYPE[model], ciMethod: REGRESSION_CI_METHOD[model],
+            ...(model === "passing_bablok" ? { cusumH: f.cusumH, cusumCritical5: f.cusumCritical5, linearityRejected5: f.linearityRejected5 } : {}),
+          };
+        } else {
+          regressionRefusals[n] = r.refused;
+        }
+      } else if (xs.length < 2) {
+        regressionRefusals[n] = `Ordinary least squares needs at least 2 samples; this comparison has ${xs.length}.`;
+      }
+      if (xs.length >= 2) {
+        const s = slopeFn(xs, ys), b = interceptFn(xs, ys);
+        regression[`${n} vs. Primary (OLS)`] = {
+          slope: s, intercept: b, proportionalBias: s - 1,
+          r2: rsq(xs, ys), n: xs.length, see: seeFn(xs, ys), ...olsCI(xs, ys), regressionType: "OLS"
+        };
+      }
+      return;
+    }
     if (xs.length >= 2) {
       // Deming regression
       const dem = demingRegression(xs, ys);
@@ -545,7 +938,11 @@ export function calculateMethodComparison(
     `${passCount} of ${totalCount} paired results were within TEa. ` +
     `The method comparison ${overallPass ? "PASSED" : "FAILED"} the adopted acceptance criterion.`;
 
-  return { type: "method_comparison", levelResults, regression, blandAltman, overallPass, passCount, totalCount, xRange, yRange, summary };
+  const result: MethodCompResults = { type: "method_comparison", levelResults, regression, blandAltman, overallPass, passCount, totalCount, xRange, yRange, summary };
+  // B14e: only a study saved with a model carries these, so a study saved before keeps exactly the results it had.
+  if (model) result.regressionModel = model;
+  if (Object.keys(regressionRefusals).length) result.regressionRefusals = regressionRefusals;
+  return result;
 }
 
 // ─── QUALITATIVE METHOD COMPARISON ───────────────────────────────────────────
@@ -1014,6 +1411,37 @@ export function calculatePrecision(
     teaIsPercentage: !unitsLimit,
     unit: unitText || null,
   };
+}
+
+// ─── Precision profile (B14e) ────────────────────────────────────────────────
+// CV and SD against concentration for a precision study with more than one level, lowest concentration first, with the
+// laboratory's limit when the study has one: the CV limit of a percent criterion, and the SD a level may reach and
+// still pass by 2 SD (half a criterion in units, or half a percent criterion's floor). Read by the results page and
+// the PDF so both draw the same profile.
+export interface PrecisionProfile {
+  rows: { levelName: string; n: number; mean: number; sd: number; cv: number; passFail: "Pass" | "Fail" }[];
+  cvLimit: number | null; // percent
+  sdLimit: number | null; // in the result's units
+  unit: string | null;
+}
+
+export function precisionProfile(results: PrecisionResults | null | undefined): PrecisionProfile | null {
+  const rows = (results?.levelResults || [])
+    .filter((r) => r.n >= 2 && Number.isFinite(r.mean) && Number.isFinite(r.sd) && Number.isFinite(r.cv))
+    .map((r) => ({ levelName: r.levelName, n: r.n, mean: r.mean, sd: r.sd, cv: r.cv, passFail: r.passFail }))
+    .sort((a, b) => a.mean - b.mean);
+  if (rows.length < 2) return null;
+  const first = results!.levelResults[0];
+  const cvLimit = Number.isFinite(first?.allowableCV) && first.allowableCV > 0 ? first.allowableCV : null;
+  const sdLimit = first?.allowableTwoSD != null && first.allowableTwoSD > 0 ? first.allowableTwoSD / 2 : null;
+  return { rows, cvLimit, sdLimit, unit: results?.unit ?? null };
+}
+
+/** Linearity (EP06): each level's mean against its assigned value, as its difference from the fitted line. */
+export function linearityResidualPoints(results: { slope?: number; intercept?: number; levels?: { assigned_value: number | null; mean: number | null }[] } | null | undefined): { x: number; residual: number }[] | null {
+  const pts = (results?.levels || []).filter((l) => l.assigned_value != null && l.assigned_value !== 0 && l.mean != null);
+  if (pts.length < 3 || typeof results?.slope !== "number" || typeof results?.intercept !== "number") return null;
+  return lineResiduals(pts.map((l) => l.assigned_value as number), pts.map((l) => l.mean as number), results.slope, results.intercept);
 }
 
 // ─── LOT-TO-LOT VERIFICATION ─────────────────────────────────────────────────
@@ -1696,7 +2124,8 @@ export function calculateCalVerCorrelation(
   cliaError: number,
   teaIsPercentage: boolean = true,
   cliaAbsoluteFloor: number | null = null,
-  unit: string | null = null
+  unit: string | null = null,
+  model: RegressionModel | null = null, // B14e: the correlation half's line; null computes as Deming
 ): CalVerCorrelationResults {
   const calVer = calculateCalVer(dataPoints, instrumentNames, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit);
   const [primary, ...comps] = instrumentNames;
@@ -1707,7 +2136,7 @@ export function calculateCalVerCorrelation(
     expectedValue: dp.instrumentValues?.[primary] ?? null,
     instrumentValues: Object.fromEntries(comps.map((n) => [n, dp.instrumentValues?.[n] ?? null])),
   }));
-  const correlation = comps.length ? calculateMethodComparison(mapped, comps, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit) : null;
+  const correlation = comps.length ? calculateMethodComparison(mapped, comps, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit, model) : null;
   return {
     type: "cal_ver_correlation",
     primary: primary ?? "",

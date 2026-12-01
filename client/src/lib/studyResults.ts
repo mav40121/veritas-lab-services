@@ -16,6 +16,7 @@ import { isCensored, censorValueForMath, type CensoringPolicy } from "../../../s
 import { evaluateHeparinRange } from "../../../shared/heparinRange";
 import { evaluateManualDiff } from "../../../shared/rumke";
 import type { Study } from "../../../shared/schema";
+import { savedRegressionModel } from "../../../shared/regressionModel";
 
 // 2026-06-11: a saved study's data_points may contain censored ("<17") values
 // (Censoring Level 2). The on-screen results are RE-COMPUTED from data_points
@@ -421,11 +422,11 @@ export function computeStudyResults(study: Study): StudyResults {
           instrumentValues: Object.fromEntries(comparisonNames.map(n => [n, d.instrumentValues[n] ?? null])),
         }));
         const f = criterionForm(study);
-        results = calculateMethodComparison(mappedPoints, comparisonNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit);
+        results = calculateMethodComparison(mappedPoints, comparisonNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit, savedRegressionModel(study));
       } else {
         const comparisonNames = instrumentNames.filter(n => n in (dp[0]?.instrumentValues || {}));
         const f = criterionForm(study);
-        results = calculateMethodComparison(dp, comparisonNames.length > 0 ? comparisonNames : instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit);
+        results = calculateMethodComparison(dp, comparisonNames.length > 0 ? comparisonNames : instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit, savedRegressionModel(study));
         // BUG-085 (2026-10-27, Michael Q18 = 1): when NONE of the listed analyzers has values in the data (the list was
         // changed after the data was entered), the math above runs on empty columns and reads as FAIL. That is not a
         // verdict, so say what is wrong instead; the page, the PDF route and the records export all honor it.
@@ -439,7 +440,7 @@ export function computeStudyResults(study: Study): StudyResults {
   } else if (study.studyType === "cal_ver_correlation") {
     // Calibration Verification + Correlation: both halves from the one data entry (first analyzer = primary).
     const f = criterionForm(study);
-    results = calculateCalVerCorrelation(rawDataPoints as DataPoint[], instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit);
+    results = calculateCalVerCorrelation(rawDataPoints as DataPoint[], instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit, savedRegressionModel(study));
   } else {
     const f = criterionForm(study);
     results = calculateStudy(rawDataPoints as DataPoint[], instrumentNames, study.cliaAllowableError, study.studyType as "cal_ver" | "method_comparison", f.teaIsPercentage, f.absoluteFloor, f.unit);

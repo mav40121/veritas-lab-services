@@ -36,6 +36,7 @@ import { storePdfToken, claimPdfToken } from "./pdfTokens";
 import { labLocalDate, labToday, addLabDays, labClockMiddleware, setRequestLabTz, withLabClock, labTimeZoneOf, labTimeZoneById } from "./dateLocal";
 import { labTimeZoneInfo, isValidLabTimeZone, TIME_ZONE_CHOICES } from "@shared/labTimeZone";
 import { parseRunDetails, serializeRunDetails } from "@shared/studyRunDetails";
+import { regressionModelToStore } from "@shared/regressionModel";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { refRangeEntered } from "@shared/refRangeEntered";
 import { classifyCriterion, criterionOf } from "@shared/studyCriterion";
@@ -13165,6 +13166,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // Calibration Verification + Correlation: the known-value material the report names.
         material: req.body.material,
         runDetails: req.body.runDetails,
+        regressionModel: req.body.regressionModel,
       } };
     } else {
       parsed = insertStudySchema.safeParse(req.body);
@@ -13442,6 +13444,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     );
     // The edit statement above names its columns; carry the Calibration Verification + Correlation material when sent.
     if (typeof req.body?.material === "string") (db as any).$client.prepare("UPDATE studies SET material = ? WHERE id = ?").run(req.body.material.trim() || null, studyId);
+    // B14e: the regression model, when the body carries it (a known model on a type that has one; anything else is NULL).
+    if (req.body && "regressionModel" in req.body) (db as any).$client.prepare("UPDATE studies SET regression_model = ? WHERE id = ?").run(regressionModelToStore(payload.studyType, req.body.regressionModel), studyId);
     // The same for the run details, units and comment (correlation run details, 2026-10-26; precision sends units and comment too).
     for (const [key, col] of [["runDetails", "run_details"], ["resultUnits", "result_units"], ["comment", "comment"]] as const) {
       if (typeof req.body?.[key] !== "string" && req.body?.[key] !== null) continue;
@@ -13635,6 +13639,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // Calibration Verification + Correlation: the known-value material the report names.
         material: req.body.material,
         runDetails: req.body.runDetails,
+        regressionModel: req.body.regressionModel,
         // 2026-06-01: createdAt is required NOT NULL in the studies table.
         // The non-draft path picks it up via insertStudySchema, but the
         // manual draft picker omitted it, causing every Save Draft POST to
@@ -13791,6 +13796,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     );
     // The edit statement above names its columns; carry the Calibration Verification + Correlation material when sent.
     if (typeof req.body?.material === "string") (db as any).$client.prepare("UPDATE studies SET material = ? WHERE id = ?").run(req.body.material.trim() || null, studyId);
+    // B14e: the regression model, when the body carries it (a known model on a type that has one; anything else is NULL).
+    if (req.body && "regressionModel" in req.body) (db as any).$client.prepare("UPDATE studies SET regression_model = ? WHERE id = ?").run(regressionModelToStore(payload.studyType, req.body.regressionModel), studyId);
     // The same for the run details, units and comment (correlation run details, 2026-10-26; precision sends units and comment too).
     for (const [key, col] of [["runDetails", "run_details"], ["resultUnits", "result_units"], ["comment", "comment"]] as const) {
       if (typeof req.body?.[key] !== "string" && req.body?.[key] !== null) continue;
@@ -14151,7 +14158,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         data_points, instruments, status, instrument_meta,
         created_by_user_id, vendor_sd, vendor_sd_concentration, target_mean, target_cv,
         control_lot, reagent_lot, comment, result_units,
-        amr_low, amr_high, amr_units, material, run_details, file_imports,
+        amr_low, amr_high, amr_units, material, run_details, file_imports, regression_model,
         lifecycle_state, amends_study_id, created_at
       )
       SELECT
@@ -14161,7 +14168,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         data_points, instruments, 'draft', instrument_meta,
         ?, vendor_sd, vendor_sd_concentration, target_mean, target_cv,
         control_lot, reagent_lot, comment, result_units,
-        amr_low, amr_high, amr_units, material, run_details, file_imports,
+        amr_low, amr_high, amr_units, material, run_details, file_imports, regression_model,
         'draft', id, ?
       FROM studies WHERE id = ?
     `).run(req.userId, now, studyRow.id);

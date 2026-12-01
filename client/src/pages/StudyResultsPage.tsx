@@ -73,6 +73,8 @@ import { teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { LOD_FACTOR_FORMULA, lodFactorWorking } from "@shared/lodFactor";
+import { RegressionModelNote, ResidualPlotCard, PrecisionProfileCard, chosenLineSegment } from "@/components/RegressionCharts";
+import { chosenRegression, methodCompResidualPoints, linearityResidualPoints } from "@/lib/calculations";
 // The preset name shown beside a study's criterion, by the PDF's rule (Q275 = 1; shared/studyCriterion.ts printedPresetLabel).
 const presetSuffix = (study: Study): string => { const l = printedPresetLabel(study, CLIA_PRESETS); return l ? ` (${l})` : ""; };
 
@@ -1055,6 +1057,11 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
                         label={{ value: "1:1", fontSize: 9, fill: "#888" }}
                       />
                     )}
+                    {(() => {
+                      // B14e: a study saved with a model draws its chosen line.
+                      const seg = chosenLineSegment(results, compName);
+                      return seg ? <ReferenceLine segment={seg as any} stroke={CHART_COLORS[compIdx % CHART_COLORS.length]} strokeWidth={1.5} label={{ value: chosenRegression(results, compName).rowType, fontSize: 9, fill: "#888", position: "insideTopLeft" }} /> : null;
+                    })()}
                     <Scatter
                       name={compName}
                       data={scatterData.find(s => s.name === compName)?.data || []}
@@ -1086,6 +1093,13 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
                 </ResponsiveContainer>
               </CardContent>
             </Card>
+            <ResidualPlotCard
+              title={`Residuals from the ${chosenRegression(results, compName).rowType} line - ${compName}`}
+              points={methodCompResidualPoints(results, compName)}
+              xLabel={`${primaryName} (Primary)`}
+              color={CHART_COLORS[compIdx % CHART_COLORS.length]}
+              testId="residual-plot"
+            />
           </div>
         </div>
       ))}
@@ -1186,18 +1200,15 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
                         : reg.intercept.toFixed(4)}
                     </td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.see.toFixed(4)}</td>
-                    <td className="text-right py-2 pr-3 font-mono">
-                      <span className={Math.abs(reg.proportionalBias) < study.cliaAllowableError ? "text-green-400" : "text-red-400"}>
-                        {(reg.proportionalBias * 100).toFixed(2)}%
-                      </span>
-                    </td>
+                    <td className="text-right py-2 pr-3 font-mono">{(reg.proportionalBias * 100).toFixed(2)}%</td>
                     <td className="text-right py-2 pr-3 font-mono">{Math.sqrt(reg.r2).toFixed(4)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.r2.toFixed(4)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="text-xs text-muted-foreground mt-2">95% Confidence Intervals shown in parentheses (OLS only). VeritaCheck® uses OLS regression for calibration verification (where calibrator assigned values are treated as exact) and Deming regression for method comparison (where both methods carry measurement error). Other evaluation tools and software may use different regression methods by default. Minor slope differences between tools are expected and do not affect pass/fail evaluation against the adopted acceptance criterion (TEa).</p>
+            <RegressionModelNote results={results} compNames={effectiveCompNames} />
+            {!results.regressionModel && <p className="text-xs text-muted-foreground mt-2">95% Confidence Intervals shown in parentheses (OLS only). VeritaCheck® uses OLS regression for calibration verification (where calibrator assigned values are treated as exact) and Deming regression for method comparison (where both methods carry measurement error). Other evaluation tools and software may use different regression methods by default. Minor slope differences between tools are expected and do not affect pass/fail evaluation against the adopted acceptance criterion (TEa).</p>}
           </div>
         </CardContent>
       </Card>
@@ -1300,6 +1311,9 @@ function PrecisionReport({ study, results }: { study: Study; results: PrecisionR
           </div>
         </CardContent>
       </Card>
+
+      {/* B14e: CV and SD against concentration when the study has more than one level */}
+      <PrecisionProfileCard results={results} />
 
       {/* Advanced mode ANOVA breakdown */}
       {results.mode === "advanced" && results.levelResults.some(r => r.withinRunCV !== undefined) && (
@@ -1897,6 +1911,11 @@ function LinearityReport({ study, results }: { study: Study; results: any }) {
           )}} />
         </CardContent>
       </Card>
+
+      {/* B14e: each level mean's difference from the fitted line */}
+      <div className="mb-6">
+        <ResidualPlotCard title="Residuals from the fitted line (level mean minus fitted)" points={linearityResidualPoints(results)} xLabel={`Assigned${units ? ` (${units})` : ""}`} color={CHART_COLORS[0]} testId="linearity-residual-plot" />
+      </div>
 
       <Card className="mb-6">
         <CardHeader className="pb-2"><CardTitle className="text-sm">Per-Level Results</CardTitle></CardHeader>

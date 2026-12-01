@@ -56,6 +56,7 @@ export function studyRowToClient(row: any): any {
     resultUnits: row.result_units,
     material: row.material,
     runDetails: row.run_details,
+    regressionModel: row.regression_model, // B14e: NULL = saved before the choice existed (Deming)
     // 2026-06-09 (Michael L feedback): optional per-study AMR.
     // Blank values disable the coverage analysis; renderer
     // short-circuits via shouldRenderAmrCoverage.
