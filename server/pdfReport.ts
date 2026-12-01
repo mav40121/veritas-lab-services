@@ -41,8 +41,8 @@ import { lodFactorWorking } from "@shared/lodFactor";
 // label names a preset whose criterion isn't the stored one; otherwise the saved label. shared/studyCriterion.ts.
 const presetSuffix = (study: Study): string => { const l = printedPresetLabel(study, CLIA_PRESETS); return l ? ` (${l})` : ""; };
 import { CLIA_TEA_TABLE_ECFR_DATE } from "../client/src/lib/cliaTeaData";
-// B14e: the chosen regression line comes from the module the results page uses.
-import { chosenRegression, narrativeRegression } from "../client/src/lib/calculations";
+// B14e: the chosen regression line, residuals and precision profile come from the module the results page uses.
+import { chosenRegression, narrativeRegression, methodCompResidualPoints, linearityResidualPoints, precisionProfile, type PrecisionProfile } from "../client/src/lib/calculations";
 import { REGRESSION_MODEL_LABEL, REGRESSION_CI_METHOD, type RegressionModel } from "@shared/regressionModel";
 import { evaluateManualDiff } from "./rumke";
 import { evaluateHeparinRange, normalizeHeparinInput, heparinRangeNarrative, heparinRangeChartSVG } from "@shared/heparinRange";
@@ -675,6 +675,100 @@ export function recoverySeriesSVG(series: CompSeries[], tea: number, absolute: b
   <text x="${ml + pw / 2}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#646e78">Assigned Value</text>
   <text x="10" y="${mt + ph / 2}" text-anchor="middle" font-size="9" fill="#646e78" transform="rotate(-90,10,${mt + ph / 2})">${yLabel}</text>
 </svg>`;
+}
+
+// ─── Residual plot (B14e) ─────────────────────────────────────────────────────
+// Each point's difference from the fitted line against concentration, with the zero line. The y axis is symmetric
+// about zero so a lean to one side shows.
+export function residualSVG(points: { x: number; residual: number }[], title: string, xLabel: string, w = 320, h = 200): string {
+  if (!points.length) return `<svg width="${w}" height="${h}"></svg>`;
+  const ml = 48, mr = 16, mt = 28, mb = 36;
+  const pw = w - ml - mr, ph = h - mt - mb;
+  const xs = points.map((p) => p.x);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const padX = (maxX - minX) * 0.1 || 1;
+  const span = Math.max(...points.map((p) => Math.abs(p.residual))) * 1.25 || 1;
+  const cx = (v: number) => ml + ((v - (minX - padX)) / (maxX - minX + 2 * padX)) * pw;
+  const cy = (v: number) => mt + ph - ((v + span) / (2 * span)) * ph;
+  let grid = "";
+  for (let i = 0; i <= 4; i++) grid += `<line x1="${ml}" y1="${mt + (i / 4) * ph}" x2="${ml + pw}" y2="${mt + (i / 4) * ph}" stroke="#dde1e6" stroke-width="0.6"/>`;
+  const ticks = [span / 1.25, 0, -span / 1.25].map((v) => `<text x="${ml - 4}" y="${cy(v) + 3}" text-anchor="end" font-size="7" fill="${MUTED}">${sf(v, 3)}</text>`).join("")
+    + xAxisTicks(minX, maxX, cx, mt + ph);
+  const zero = `<line x1="${ml}" y1="${cy(0)}" x2="${ml + pw}" y2="${cy(0)}" stroke="#646e78" stroke-width="1.2"/>`;
+  const dots = points.map((p) => `<circle cx="${cx(p.x)}" cy="${cy(p.residual)}" r="3.5" fill="#0e8a82" opacity="0.85"/>`).join("");
+  return `<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" style="background:#f8fafc;border:1px solid #cdd1d6;border-radius:4px">
+  <text x="${w / 2}" y="16" text-anchor="middle" font-size="10" font-weight="600" fill="#14141e">${escapeHtml(title)}</text>
+  <rect x="${ml}" y="${mt}" width="${pw}" height="${ph}" fill="white" stroke="#cdd1d6" stroke-width="0.5"/>
+  ${grid}${zero}${ticks}${dots}
+  <text x="${ml + pw / 2}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#646e78">${escapeHtml(xLabel)}</text>
+  <text x="10" y="${mt + ph / 2}" text-anchor="middle" font-size="9" fill="#646e78" transform="rotate(-90,10,${mt + ph / 2})">Residual</text>
+</svg>`;
+}
+
+// Three labelled ticks under a chart's x axis: the lowest, middle and highest values plotted.
+function xAxisTicks(minX: number, maxX: number, cx: (v: number) => number, y: number): string {
+  const vals = minX === maxX ? [minX] : [minX, (minX + maxX) / 2, maxX];
+  const digits = Math.abs(maxX) >= 100 ? 0 : Math.abs(maxX) >= 10 ? 1 : 2;
+  return vals.map((v) => `<text x="${cx(v)}" y="${y + 10}" text-anchor="middle" font-size="7" fill="${MUTED}">${sf(v, digits)}</text>`).join("");
+}
+
+// ─── Precision profile (B14e) ─────────────────────────────────────────────────
+// CV (or SD) of each level against its mean, joined in order of concentration, with the laboratory's limit as a dashed
+// red line when the study has one.
+export function precisionProfileSVG(profile: PrecisionProfile, metric: "cv" | "sd", w = 320, h = 200): string {
+  const rows = profile.rows;
+  if (rows.length < 2) return `<svg width="${w}" height="${h}"></svg>`;
+  const unitTxt = profile.unit ? ` (${profile.unit})` : "";
+  const limit = metric === "cv" ? profile.cvLimit : profile.sdLimit;
+  const vals = rows.map((r) => (metric === "cv" ? r.cv : r.sd));
+  const ml = 48, mr = 16, mt = 28, mb = 36;
+  const pw = w - ml - mr, ph = h - mt - mb;
+  const minX = Math.min(...rows.map((r) => r.mean)), maxX = Math.max(...rows.map((r) => r.mean));
+  const padX = (maxX - minX) * 0.1 || 1;
+  const maxY = Math.max(...vals, limit ?? 0) * 1.2 || 1;
+  const cx = (v: number) => ml + ((v - (minX - padX)) / (maxX - minX + 2 * padX)) * pw;
+  const cy = (v: number) => mt + ph - (v / maxY) * ph;
+  let grid = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = (maxY * i) / 4;
+    grid += `<line x1="${ml}" y1="${cy(v)}" x2="${ml + pw}" y2="${cy(v)}" stroke="#dde1e6" stroke-width="0.6"/><text x="${ml - 4}" y="${cy(v) + 3}" text-anchor="end" font-size="7" fill="${MUTED}">${sf(v, metric === "cv" ? 1 : 3)}</text>`;
+  }
+  let path = "";
+  for (let i = 1; i < rows.length; i++) path += `<line x1="${cx(rows[i - 1].mean)}" y1="${cy(vals[i - 1])}" x2="${cx(rows[i].mean)}" y2="${cy(vals[i])}" stroke="#1e3a8a" stroke-width="1.2"/>`;
+  const dots = rows.map((r, i) => `<circle cx="${cx(r.mean)}" cy="${cy(vals[i])}" r="3.5" fill="#1e3a8a" opacity="0.9"/>`).join("");
+  const limitLine = limit != null
+    ? `<line x1="${ml}" y1="${cy(limit)}" x2="${ml + pw}" y2="${cy(limit)}" stroke="#dc5050" stroke-width="1.2" stroke-dasharray="4,2"/><text x="${ml + pw - 2}" y="${cy(limit) - 3}" text-anchor="end" font-size="7" fill="#dc5050">Limit ${metric === "cv" ? `${sf(limit, 1)}%` : sf(limit, 3)}</text>`
+    : "";
+  const title = metric === "cv" ? "Precision Profile: CV by Concentration" : "Precision Profile: SD by Concentration";
+  const yLabel = metric === "cv" ? "CV (%)" : `SD${unitTxt}`;
+  return `<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" style="background:#f8fafc;border:1px solid #cdd1d6;border-radius:4px">
+  <text x="${w / 2}" y="16" text-anchor="middle" font-size="10" font-weight="600" fill="#14141e">${title}</text>
+  <rect x="${ml}" y="${mt}" width="${pw}" height="${ph}" fill="white" stroke="#cdd1d6" stroke-width="0.5"/>
+  ${grid}${limitLine}${path}${dots}${xAxisTicks(minX, maxX, cx, mt + ph)}
+  <text x="${ml + pw / 2}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#646e78">Mean${escapeHtml(unitTxt)}</text>
+  <text x="10" y="${mt + ph / 2}" text-anchor="middle" font-size="9" fill="#646e78" transform="rotate(-90,10,${mt + ph / 2})">${escapeHtml(yLabel)}</text>
+</svg>`;
+}
+
+// The precision profile block for the PDF's continuation pages: both charts and the table beneath them.
+function precisionProfileHTML(results: any): string {
+  const profile = precisionProfile(results);
+  if (!profile) return "";
+  const unit = profile.unit ? ` ${escapeHtml(profile.unit)}` : "";
+  const limitNote = [
+    profile.cvLimit != null ? `CV limit ${sf(profile.cvLimit, 1)}%` : "",
+    profile.sdLimit != null ? `SD limit ${sf(profile.sdLimit, 3)}${unit} (2 SD within ${sf(profile.sdLimit * 2, 3)}${unit})` : "",
+  ].filter(Boolean).join("; ");
+  const rows = profile.rows.map((r, i) => `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${escapeHtml(r.levelName)}</td><td class="text-right">${r.n}</td><td class="text-right">${sf(r.mean, 3)}</td><td class="text-right">${sf(r.sd, 3)}</td><td class="text-right">${sf(r.cv, 2)}%</td><td class="text-right ${r.passFail === "Pass" ? "pass" : "fail"}">${r.passFail}</td></tr>`).join("");
+  return `
+    <hr class="divider" style="margin-top:8px">
+    <div class="section-label">Precision Profile</div>
+    <div class="charts">${precisionProfileSVG(profile, "cv")}${precisionProfileSVG(profile, "sd")}</div>
+    <table style="font-size:8pt">
+      <thead><tr><th>Level</th><th class="text-right">N</th><th class="text-right">Mean</th><th class="text-right">SD</th><th class="text-right">CV</th><th class="text-right">Pass?</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div style="font-size:6.5pt;color:${MUTED};margin-top:3px">Levels in order of concentration. ${limitNote ? `Laboratory limit: ${limitNote}.${profile.cvLimit != null && profile.sdLimit != null ? " A level meets the criterion when its CV is within the CV limit or its SD is within the SD limit." : ""}` : "No laboratory limit is drawn: the study has none in these terms."}</div>`;
 }
 
 // ─── Color helpers ────────────────────────────────────────────────────────────
@@ -2073,6 +2167,10 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
       <tbody>${demRows}</tbody>
     </table>
     ${mc?.regressionModel ? comps.map((n) => regressionModelNoteHTML(mc as any, n, false)).join("") : `<div style="font-size:6.5pt;color:${MUTED};margin-top:3px">Regression model: Deming.</div>`}
+    ${(() => {
+      const plots = mc ? comps.map((n) => { const pts = methodCompResidualPoints(mc as any, n); return pts && pts.length ? residualSVG(pts, `Residuals from the ${mcRowType} line: ${seriesNickname(n)}`, `${pNick} (primary)`, comps.length === 1 ? 660 : 320, 170) : ""; }).join("") : "";
+      return plots ? `<div class="charts" style="margin-top:6px">${plots}</div>` : "";
+    })()}
 
     <div class="section-label" style="margin-top:8px">Correlation: Sample-by-Sample Results (value, ${difHead})</div>
     <table>
@@ -2331,6 +2429,11 @@ function regressionModelNoteHTML(results: MethodCompData, compName: string, show
   return parts.map((p) => `<div style="${style}">${p}</div>`).join("");
 }
 
+// B14e: a residual plot on the continuation pages, or nothing when there is no line to measure from.
+function residualBlockHTML(points: { x: number; residual: number }[] | null, title: string, xLabel: string): string {
+  return points && points.length ? `<div class="charts" style="margin-top:6px">${residualSVG(points, title, xLabel, 660, 170)}</div>` : "";
+}
+
 export function buildMethodCompHTML(study: Study, results: MethodCompData): string {
   const allInstrumentNames: string[] = safeJsonParse(study.instruments) || [];
   const primaryName = allInstrumentNames[0] || "Primary";
@@ -2440,6 +2543,7 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
       <tbody>${regRowsForComp}</tbody>
     </table>
     ${regressionModelNoteHTML(results, compName)}
+    ${residualBlockHTML(methodCompResidualPoints(results as any, compName), `Residuals from the ${chosen.rowType} line: ${compName}`, `${primaryName} (Primary)`)}
 
     <hr class="divider" style="margin-top:8px">
     <div class="section-label">Bland-Altman Bias Summary</div>
@@ -2876,6 +2980,8 @@ export function buildPrecisionHTML(study: Study, results: any): string {
     ${ciSection}
 
     ${plotsSection}
+
+    ${precisionProfileHTML(results)}
 
     <hr class="divider" style="margin-top:8px">
     <div class="section-label">Individual Measurements</div>
@@ -3635,6 +3741,7 @@ export function buildLinearityHTML(study: Study, results: any): string {
     </tr></thead>
     <tbody>${dataRows}</tbody>
   </table>
+  ${residualBlockHTML(linearityResidualPoints(results), "Residuals from the fitted line (level mean minus fitted)", `Assigned${units ? ` (${units})` : ""}`)}
   </body></html>`;
 }
 

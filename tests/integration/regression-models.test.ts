@@ -13,8 +13,8 @@
 //   4. the choice locks when the study is signed (an edit is refused 409, the model stays) and an amendment keeps it;
 //      Veritas support can't sign the study
 //   5. another lab's owner, a view-only seat and a support login on the wrong lab are refused, and nothing changes
-//   6. the report prints the model and how its intervals were worked out after the director's review block, so page 1
-//      keeps its signature; a study saved before still prints Deming
+//   6. the report prints the model, how its intervals were worked out, the residual plots and the precision profile, all
+//      after the director's review block, so page 1 keeps its signature; a study saved before still prints Deming
 // Run: npm run test:regression-models
 import { inspectionWorld } from "./inspectionFixture";
 import { LEGACY_STUDIES } from "./regressionModelRows";
@@ -25,7 +25,7 @@ async function main() {
   const { sqlite, call, check, finish, A, X, OWNER, OTHER, VIEWER, SUPPORT } = w;
   const { computeStudyResults } = await import("../../client/src/lib/studyResults");
   const { weightedDemingRegression, chosenRegression } = await import("../../client/src/lib/calculations");
-  const { buildMethodCompHTML, buildCalVerCorrelationHTML } = await import("../../server/pdfReport");
+  const { buildMethodCompHTML, buildCalVerCorrelationHTML, buildPrecisionHTML, buildLinearityHTML } = await import("../../server/pdfReport");
 
   const stored = (id: number) => (sqlite.prepare("SELECT regression_model FROM studies WHERE id = ?").get(id) as any)?.regression_model ?? null;
   const save = async (who: any, lab: number, body: any) => call(who, "POST", `/api/labs/${lab}/studies`, { status: "completed", createdAt: new Date().toISOString(), ...body }, lab);
@@ -129,9 +129,9 @@ async function main() {
     const { s, r } = pdfOf(await readBack(A, legacyIds.twoAnalyzers));
     const html = buildMethodCompHTML(s, r);
     const sig = html.indexOf("Laboratory Director or Designee Review");
-    check("6a. a study saved before prints Deming as it did and names the model",
+    check("6a. a study saved before prints Deming as it did, names the model, and adds its residual plot after the review block",
       html.includes("Deming Regression: Analyzer B vs. Analyzer A") && html.includes("Deming Slope") && html.includes("95% Confidence Intervals shown in parentheses (OLS only)")
-        && html.includes("Regression model: Deming.") && !html.includes("Passing-Bablok") && sig > 0);
+        && html.includes("Regression model: Deming.") && !html.includes("Passing-Bablok") && sig > 0 && html.indexOf("Residuals from the Deming line") > sig);
   }
   {
     const { s, r } = pdfOf(await readBack(A, rsId));
@@ -140,12 +140,27 @@ async function main() {
     check("6b. Passing-Bablok prints its name on page 1's key statistics and narrative, and its line, limits, rank method and cusum test after the review block",
       html.includes("Passing-Bablok Slope") && html.includes("Passing-Bablok regression slope of 1.127") && html.includes("Passing-Bablok Regression: New vs. Existing")
         && html.includes("1.1274 (0.920-1.456)") && html.includes("Regression model: Passing-Bablok, chosen for this study") && html.includes("rank method")
-        && html.includes("Cusum test for linearity") && sig > 0 && html.indexOf("Regression model: Passing-Bablok") > sig);
+        && html.includes("Cusum test for linearity") && sig > 0 && html.indexOf("Residuals from the Passing-Bablok line") > sig && html.indexOf("Regression model: Passing-Bablok") > sig);
   }
   {
     const s = { ...(await readBack(A, Number(cvc.j?.id))) };
     const html = buildCalVerCorrelationHTML(s, computeStudyResults(s) as any);
-    check("6c. Calibration Verification + Correlation prints the chosen line and the jackknife note", html.includes("Weighted Deming Slope vs.") && html.includes("(Weighted Deming)") && html.includes("jackknife"));
+    check("6c. Calibration Verification + Correlation prints the chosen line, the jackknife note and the residual plots", html.includes("Weighted Deming Slope vs.") && html.includes("(Weighted Deming)") && html.includes("jackknife") && html.includes("Residuals from the Weighted Deming line"));
+  }
+  {
+    const p3 = { testName: "Made-up precision", instrument: "Analyzer A", analyst: "IT", date: "2026-11-30", studyType: "precision", cliaAllowableError: 0.05, teaIsPercentage: 1, instruments: JSON.stringify(["Analyzer A"]),
+      dataPoints: JSON.stringify([{ level: 1, levelName: "Low", values: [48, 50, 49, 51, 47] }, { level: 2, levelName: "High", values: [245, 251, 248, 252, 246] }]) } as any;
+    const html = buildPrecisionHTML(p3, computeStudyResults(p3));
+    const one = { ...p3, dataPoints: JSON.stringify([{ level: 1, levelName: "Low", values: [48, 50, 49, 51, 47] }]) };
+    check("6d. a precision study with two levels prints the profile (CV and SD charts, the table, the CV limit 5.0%); one level prints none",
+      html.includes("Precision Profile: CV by Concentration") && html.includes("Precision Profile: SD by Concentration") && html.includes("Laboratory limit: CV limit 5.0%")
+        && html.indexOf("Laboratory Director or Designee Review") > 0 && html.indexOf("Precision Profile") > html.indexOf("Laboratory Director or Designee Review") && !buildPrecisionHTML(one, computeStudyResults(one)).includes("Precision Profile"));
+  }
+  {
+    const lin = { testName: "Made-up linearity", instrument: "Analyzer A", analyst: "IT", date: "2026-11-30", studyType: "linearity", cliaAllowableError: 0.1, teaIsPercentage: 1, instruments: JSON.stringify(["Analyzer A"]),
+      dataPoints: JSON.stringify({ analyte: "Made-up", units: "mg/dL", levels: [10, 50, 100, 200, 300].map((a, i) => ({ name: `L${i + 1}`, assigned_value: a, replicates: [a * 1.01, a * 0.99 + 0.5] })) }) } as any;
+    const html = buildLinearityHTML(lin, computeStudyResults(lin));
+    check("6e. linearity prints its residual plot on the per-level page", html.includes("Residuals from the fitted line") && html.indexOf("Residuals from the fitted line") > html.indexOf("Per-Level Linearity Results"));
   }
   {
     const s = await readBack(A, rsId);
