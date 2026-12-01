@@ -18,6 +18,7 @@ import { RosterStaffCard } from "@/components/RosterStaffCard";
 import { ModuleAccessDialog } from "@/components/ModuleAccessDialog";
 import { STAFF_SEAT_TYPE_LABEL } from "@shared/seatEditRule";
 import { seatHiddenModules } from "@shared/moduleVisibility";
+import { seatManualLimit } from "@shared/dcManualLimit";
 
 interface LabMember {
   membership_id: number;
@@ -569,7 +570,12 @@ export default function LabMembersPage() {
                           {(() => {
                             const n = m.manages_lab ? 0 : seatHiddenModules(m.seat_permissions).length;
                             return n > 0 ? <div className="mt-1 text-xs text-muted-foreground" data-testid={`hidden-count-${m.membership_id}`}>{n} module{n === 1 ? "" : "s"} hidden</div> : null;
-                          })()}                        </td>
+                          })()}
+                          {(() => {
+                            const manuals = m.manages_lab ? null : seatManualLimit(m.seat_permissions);
+                            return manuals ? <div className="mt-1 text-xs text-muted-foreground" data-testid={`dc-limit-${m.membership_id}`}>VeritaDC™ edit: {manuals.length} manual{manuals.length === 1 ? "" : "s"}</div> : null;
+                          })()}
+                        </td>
                         <td className="py-2 pr-3 text-muted-foreground">{fmtDate(m.last_active_at || m.accepted_at)}</td>
                         <td className="py-2 pr-3 text-right space-x-1">
                           {canManage && m.has_seat && !m.manages_lab && (

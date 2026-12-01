@@ -243,6 +243,8 @@ export type SeatPermissionsLegacy = Record<string, SeatPermLevel>;
 export interface SeatPermissionsModeShape {
   mode: SeatPermMode;
   overrides?: Record<string, SeatModuleSetting>;
+  /** B17: VeritaDC edit limited to these manuals and their sub-manuals; absent means every manual (shared/dcManualLimit.ts). */
+  dcManuals?: number[];
 }
 export type SeatPermissions = SeatPermissionsLegacy | SeatPermissionsModeShape | null;
 

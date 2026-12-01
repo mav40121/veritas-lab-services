@@ -87,6 +87,8 @@ import { adminSeatLabId, editSeatInLab, labForNewAccountSeat, legacySeatForUser,
 import { auditInvite, endInviteDesignation, inviteEmailForAccount, inviteLabId, inviteRoleLabel, memberInviteRefusal, recordInviteDesignation, registerLabInviteRoutes, rosterEntryTaken, staffInviteRefusal } from "./labInvites";
 import { effectiveSeatPermission, staffSeatEditRefusal } from "@shared/seatEditRule";
 import { hiddenModuleForRequest, hiddenModulesInLab } from "./moduleVisibility";
+import { dcManualLimitFor, dcManualRefusal, inLimit as inManualLimit, outsideLimit as outsideManualLimit } from "./dcManualLimit";
+import { BAD_MANUALS, LAB_WIDE_CHANGE_MESSAGE, MANUAL_NOT_ALLOWED, seatManualLimit } from "@shared/dcManualLimit";
 import { badModuleSetting, MANAGER_SEES_ALL, MANAGER_SEES_ALL_MESSAGE, MODULE_HIDDEN, moduleHiddenMessage, seatHiddenModules } from "@shared/moduleVisibility";
 import { staffSeatEditCounts } from "./staffSeatEditCounts";
 import { seatFactsForUser } from "./seatFacts";
@@ -1405,6 +1407,13 @@ function requireModuleEdit(module: string) {
           error: `You have view-only access to ${seatModuleLabel(module)}. Ask the account owner to grant edit access.`
         });
       }
+      // B17: VeritaDC edit limited to chosen manuals (server/dcManualLimit.ts): a change outside them is refused here; a new
+      // document's manual comes in its upload, so that route checks req.dcManualLimit after reading it.
+      if (module === "veritapolicy") {
+        const refused = dcManualRefusal((db as any).$client, req, activeLabId, labSeatPermissions);
+        if (refused === "deferred") req.dcManualLimit = dcManualLimitFor((db as any).$client, req.userId, activeLabId);
+        else if (refused) return res.status(refused.status).json(refused.body);
+      }
       return next();
     }
 
@@ -1420,6 +1429,10 @@ function requireModuleEdit(module: string) {
         return res.status(403).json({
           error: `You have view-only access to ${seatModuleLabel(module)}. Ask the account owner to grant edit access.`
         });
+      }
+      // B17: with no laboratory to judge the manuals in, an editor limited to chosen manuals changes nothing in VeritaDC here.
+      if (module === "veritapolicy" && seatManualLimit(req.seatPermissions) && req.method !== "GET" && req.method !== "HEAD") {
+        return res.status(403).json({ error: LAB_WIDE_CHANGE_MESSAGE, code: MANUAL_NOT_ALLOWED });
       }
     }
     next();
@@ -12502,6 +12515,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // A Staff seat never edits (Michael 2026-11-11): edit on one is refused and nothing is stored.
     const staffRefusal = staffSeatEditRefusal(seat.seat_type, permissions);
     if (staffRefusal) return res.status(400).json(staffRefusal);
+    // B17: VeritaDC edit limited to chosen manuals (shared/dcManualLimit.ts): one or more of this lab's manuals, for someone with
+    // Edit on VeritaDC who doesn't manage the lab.
+    if ((permissions as any).dcManuals !== undefined) {
+      const ids = (permissions as any).dcManuals;
+      const known = new Set((sqlite.prepare("SELECT id FROM policy_manuals WHERE lab_id = ? AND archived_at IS NULL").all(req.scope.labId) as any[]).map((r) => Number(r.id)));
+      if (typeof (permissions as any).mode !== "string" || !Array.isArray(ids) || !ids.length || !ids.every((n: unknown) => known.has(n as number))) {
+        return res.status(400).json({ error: "Choose one or more of this lab's manuals.", code: BAD_MANUALS });
+      }
+      if (effectiveSeatPermission(seat.seat_type, permissions as SeatPermissions, "veritapolicy") !== "edit") {
+        return res.status(400).json({ error: "Manuals are chosen only for someone with Edit on VeritaDC™.", code: BAD_MANUALS });
+      }
+      if (managesLab(sqlite, Number(member.user_id), req.scope.labId)) {
+        return res.status(400).json({ error: "The lab's owner and its admins edit every manual.", code: MANAGER_SEES_ALL });
+      }
+    }
     const before = seat.permissions;
     const after = JSON.stringify(permissions);
     sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(after, seat.id);
@@ -41678,6 +41706,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           return res.status(400).json({ error: "Manual does not belong to this lab" });
         }
       }
+      // B17: an editor limited to chosen manuals adds a document only inside them (set by requireModuleEdit, server/dcManualLimit.ts).
+      if (req.dcManualLimit && !inManualLimit(req.dcManualLimit, manualId)) {
+        const refused = outsideManualLimit(req.dcManualLimit);
+        return res.status(refused.status).json(refused.body);
+      }
 
       // Optional document type (shared/policyDocTypes.ts). When the uploader didn't pick a review interval, the type's
       // default interval (if the lab set one) is used instead of the lab's usual one.
@@ -42874,6 +42907,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       .get(id) as any;
     if (!doc) return { status: 404, body: { error: "Not found" } };
     if (doc.lab_id !== labId) return { status: 403, body: { error: "Wrong lab" } };
+    // B17: someone whose VeritaDC edit is limited to chosen manuals approves or rejects only inside them, on every path here
+    // (the editor screen, bulk approval, My sign-offs). server/dcManualLimit.ts.
+    const manualLimit = dcManualLimitFor(sqlite, userId, labId);
+    if (manualLimit && !inManualLimit(manualLimit, doc.manual_id)) return outsideManualLimit(manualLimit);
     if (doc.archived_at) return { status: 409, body: { error: "This document is archived.", code: "MOVED" } };
     if (doc.status !== "in_review") {
       return { status: 409, body: { error: `Cannot ${action === "approved" ? "approve" : "reject"} from status ${doc.status}`, ...(o.expect ? { code: "MOVED" } : {}) } };

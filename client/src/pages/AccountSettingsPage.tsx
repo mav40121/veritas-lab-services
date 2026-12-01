@@ -23,6 +23,7 @@ import { validateClia, CLIA_FORMAT_HINT } from "@shared/validateClia";
 import { STAFF_SEAT_READ_ONLY_MESSAGE, STAFF_SEAT_TYPE_LABEL } from "@shared/seatEditRule";
 import { SEAT_MODULE_LABELS } from "@shared/schema";
 import { seatHiddenModules } from "@shared/moduleVisibility";
+import { seatManualLimit } from "@shared/dcManualLimit";
 import { isStockHost } from "@/lib/host";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
@@ -282,12 +283,15 @@ export default function AccountSettingsPage() {
     setSavingPermissions(true);
     try {
       const stored = seats.find((s: any) => s.id === seatId)?.permissions;
+      const permissions: Record<string, unknown> = buildPermPayload(editingMode, editingPermissions, seatHiddenModules(stored));
+      // B17: VeritaDC editing limited to chosen manuals (set on the Members page) stays while VeritaDC stays Edit.
+      const manuals = seatManualLimit(stored);
+      const dcEdit = editingMode === 'edit_all' ? !seatHiddenModules(stored).includes('veritapolicy') : editingMode === 'custom' && editingPermissions.veritapolicy === 'edit';
+      if (manuals && dcEdit) permissions.dcManuals = manuals;
       const res = await fetch(`${API_BASE}/api/account/seats/${seatId}/permissions`, {
         method: "PATCH",
         headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({
-          permissions: buildPermPayload(editingMode, editingPermissions, seatHiddenModules(stored)),
-        }),
+        body: JSON.stringify({ permissions }),
       });
       if (res.ok) {
         setEditingSeatId(null);

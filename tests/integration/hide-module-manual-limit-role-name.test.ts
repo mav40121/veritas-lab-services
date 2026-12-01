@@ -18,6 +18,15 @@
 //      kept reads exist, and the lab routes that skip labScopeMiddleware are the known ones (BYPASS_OUT=<file> lists the older
 //      unscoped module routes too)
 //   8. the shared rules read every stored shape; an existing seat with nothing hidden reads exactly as before
+//   Part 2, VeritaDC edit limited to chosen manuals (shared/dcManualLimit.ts, server/dcManualLimit.ts), checked in requireModuleEdit:
+//   9. the old gap (an editor changes any manual's document), then the owner limits an editor to Chemistry (audit row written)
+//  10. outside Chemistry and its sub-manual: a new document, a rename, a move, a version, submit, approve, retire, a manual, a
+//      read-and-sign assignment, a bulk approval and a lab-wide change are refused; inside, they go through
+//  11. reads are as before; an editor with no limit and the owner are not limited
+//  12. approving through My sign-offs is held to the same manuals
+//  13. only this lab's manuals, only with Edit on VeritaDC, never on an admin; an editor and Veritas support can't set it
+//  14. the sweep: every VeritaDC and IQCP write carrying requireModuleEdit, aimed outside the chosen manuals, is refused
+//  15. the shared rules
 // Run: rm -f <db> && DB_PATH=<db> JWT_SECRET=test-jwt-secret ADMIN_SECRET=test-admin-secret STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_dummy npx tsx tests/integration/hide-module-manual-limit-role-name.test.ts
 import http from "node:http";
 import fs from "node:fs";
@@ -257,6 +266,152 @@ async function main() {
       vis.screenPathModule("/labs/4/veritamap-app/12/build") === "veritamap" && vis.screenPathModule("/veritadc") === "veritapolicy" && vis.screenPathModule("/labs/4/equipment-app/stain-log") === "veritamaintain"
       && vis.screenPathModule("/calculator") === "veritabench" && vis.screenPathModule("/labs/4/members") === null && vis.screenPathModule("/labs/4/dashboard") === null && vis.screenPathModule("/digest") === null);
     void staffSeat;
+
+    // ══ Part 2: VeritaDC edit limited to chosen manuals ══
+    const dcl = await import("../../shared/dcManualLimit");
+    const P = `${L}/veritapolicy`;
+    const DC_ED = await register("DcEditor"), DC_ALL = await register("DcEditorAll");
+    const dcMember = member(labId, DC_ED.id); const dcSeat = seat(OWNER.id, labId, DC_ED, "active", { mode: "edit_all" });
+    member(labId, DC_ALL.id); seat(OWNER.id, labId, DC_ALL, "active", { mode: "edit_all" });
+    const mkManual = async (name: string, parentId?: number) => Number((await call("POST", `${P}/manuals`, { name, ...(parentId ? { parentId } : {}) }, OWNER.token)).j.id);
+    const chem = await mkManual("Made-up Chemistry"), chemSub = await mkManual("Made-up Chemistry Analyzers", chem), hem = await mkManual("Made-up Hematology");
+    const upload = async (token: string, fields: Record<string, string>, p = `${P}/documents`) => {
+      const fd = new FormData();
+      fd.append("file", new Blob([Buffer.from(`Made-up procedure text ${Math.random()}\n`)], { type: "text/plain" }), "made-up.txt");
+      for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+      const r = await fetch(base + p, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd });
+      return { s: r.status, j: (await r.json().catch(() => ({}))) as any };
+    };
+    const chemDoc = Number((await upload(OWNER.token, { title: "Made-up Glucose procedure", manual_id: String(chem) })).j.id);
+    const hemDoc = Number((await upload(OWNER.token, { title: "Made-up CBC procedure", manual_id: String(hem) })).j.id);
+    const hemDoc2 = Number((await upload(OWNER.token, { title: "Made-up Smear procedure", manual_id: String(hem) })).j.id);
+    check("setup: three manuals (one a sub-manual of Chemistry) and documents in Chemistry and Hematology", chem > 0 && chemSub > 0 && hem > 0 && chemDoc > 0 && hemDoc > 0 && hemDoc2 > 0, JSON.stringify({ chem, chemSub, hem, chemDoc, hemDoc }));
+
+    // 9. Before: an editor changes a Hematology document (the gap); then the owner limits them to Chemistry.
+    const gap = await call("PATCH", `${P}/documents/${hemDoc2}`, { title: "Made-up Smear procedure, renamed" }, DC_ED.token);
+    check("9a. before: an editor with VeritaDC edit renames a Hematology document (editing covered the whole lab)", gap.s === 200, `${gap.s} ${JSON.stringify(gap.j)}`);
+    const limitBody = { permissions: { mode: "edit_all", dcManuals: [chem] } };
+    const lim = await call("PATCH", `${L}/members/${dcMember}/permissions`, limitBody, OWNER.token);
+    check("9b. the owner limits the editor's VeritaDC editing to the Chemistry manual (200)", lim.s === 200, `${lim.s} ${JSON.stringify(lim.j)}`);
+    const dcAudit = auditRows(DC_ED.id);
+    check("9c. the change wrote the permissions audit row with before and after", dcAudit.length === 1 && JSON.parse(dcAudit[0].after_json).dcManuals?.[0] === chem && dcAudit[0].user_id === OWNER.id, JSON.stringify(dcAudit));
+
+    // 10. Outside the manuals: refused on the routes a person actually uses.
+    const notAllowed = (r: { s: number; j: any }) => r.s === 403 && r.j?.code === "MANUAL_NOT_ALLOWED";
+    const upHem = await upload(DC_ED.token, { title: "Made-up new Hematology procedure", manual_id: String(hem) });
+    const upNone = await upload(DC_ED.token, { title: "Made-up procedure with no manual" });
+    const upChem = await upload(DC_ED.token, { title: "Made-up new Chemistry procedure", manual_id: String(chem) });
+    const upSub = await upload(DC_ED.token, { title: "Made-up new analyzer procedure", manual_id: String(chemSub) });
+    check("10a. a new document in Hematology is refused (403 MANUAL_NOT_ALLOWED, the chosen manual named)", notAllowed(upHem) && /Made-up Chemistry/.test(upHem.j?.error || ""), `${upHem.s} ${JSON.stringify(upHem.j)}`);
+    check("10b. ... and one with no manual", notAllowed(upNone), `${upNone.s} ${JSON.stringify(upNone.j)}`);
+    check("10c. a new document in Chemistry, and in its sub-manual, is made", upChem.s === 201 && upSub.s === 201, `${upChem.s} ${upSub.s} ${JSON.stringify(upSub.j)}`);
+    const made2 = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM policy_documents WHERE title IN ('Made-up new Hematology procedure', 'Made-up procedure with no manual')").get() as any).n);
+    check("10d. the refused uploads stored nothing", made2 === 0, String(made2));
+    const ren = await call("PATCH", `${P}/documents/${hemDoc}`, { title: "Made-up renamed" }, DC_ED.token);
+    const renIn = await call("PATCH", `${P}/documents/${chemDoc}`, { title: "Made-up Glucose procedure, revised title" }, DC_ED.token);
+    const moveOut = await call("PATCH", `${P}/documents/${chemDoc}`, { manualId: hem }, DC_ED.token);
+    check("10e. renaming a Hematology document is refused; a Chemistry one is renamed; moving it to Hematology is refused",
+      notAllowed(ren) && renIn.s === 200 && notAllowed(moveOut), `${ren.s} ${renIn.s} ${moveOut.s}`);
+    const ver = await upload(DC_ED.token, {}, `${P}/documents/${hemDoc}/versions`);
+    const verIn = await upload(DC_ED.token, {}, `${P}/documents/${chemDoc}/versions`);
+    check("10f. a new version of a Hematology document is refused; of a Chemistry one, made", notAllowed(ver) && verIn.s >= 200 && verIn.s < 300, `${ver.s} ${verIn.s} ${JSON.stringify(verIn.j).slice(0, 120)}`);
+    const sub = await call("POST", `${P}/documents/${hemDoc}/submit`, {}, DC_ED.token);
+    const arc = await call("POST", `${P}/documents/${hemDoc}/archive`, { reason: "Made-up" }, DC_ED.token);
+    const appr = await call("POST", `${P}/documents/${hemDoc}/approve`, { typedSignature: "Made-up DcEditor", password: "Testpass123" }, DC_ED.token);
+    check("10g. submitting, approving and retiring a Hematology document are refused", notAllowed(sub) && notAllowed(arc) && notAllowed(appr), `${sub.s} ${arc.s} ${appr.s}`);
+    const newTop = await call("POST", `${P}/manuals`, { name: "Made-up new top manual" }, DC_ED.token);
+    const newUnder = await call("POST", `${P}/manuals`, { name: "Made-up new Chemistry sub-manual", parentId: chem }, DC_ED.token);
+    const renHem = await call("PUT", `${P}/manuals/${hem}`, { name: "Made-up Heme" }, DC_ED.token);
+    const moveSub = await call("PUT", `${P}/manuals/${chemSub}`, { parentId: hem }, DC_ED.token);
+    check("10h. a new top-level manual, renaming Hematology and moving a sub-manual under it are refused; a new Chemistry sub-manual is made",
+      notAllowed(newTop) && notAllowed(renHem) && notAllowed(moveSub) && newUnder.s === 201, `${newTop.s} ${renHem.s} ${moveSub.s} ${newUnder.s}`);
+    const rsLab = await call("POST", `${P}/read-sign`, { scope: "lab", everyone: true }, DC_ED.token);
+    const rsHem = await call("POST", `${P}/read-sign`, { scope: "manual", id: hem, everyone: true }, DC_ED.token);
+    const rsHemDoc = await call("POST", `${P}/read-sign`, { scope: "document", id: hemDoc, everyone: true }, DC_ED.token);
+    const rsChem = await call("POST", `${P}/read-sign`, { scope: "manual", id: chem, everyone: true }, DC_ED.token);
+    check("10i. read-and-sign for the whole lab, the Hematology manual or a Hematology document is refused; for Chemistry it is assigned",
+      notAllowed(rsLab) && notAllowed(rsHem) && notAllowed(rsHemDoc) && rsChem.s === 201, `${rsLab.s} ${rsHem.s} ${rsHemDoc.s} ${rsChem.s}`);
+    const ownerAssign = Number((await call("POST", `${P}/read-sign`, { scope: "manual", id: hem, everyone: true }, OWNER.token)).j.added ? (sqlite.prepare("SELECT id FROM policy_read_sign_assignments WHERE manual_id = ? AND removed_at IS NULL ORDER BY id DESC LIMIT 1").get(hem) as any)?.id : 0);
+    const unassign = await call("DELETE", `${P}/read-sign/${ownerAssign}`, undefined, DC_ED.token);
+    check("10j. taking off a Hematology read-and-sign assignment is refused", ownerAssign > 0 && notAllowed(unassign), `${ownerAssign} ${unassign.s}`);
+    const wf = await call("POST", `${P}/workflows`, { name: "Made-up route" }, DC_ED.token);
+    const settings = await call("PUT", `${P}/settings/email-notices`, { approvalEmails: false }, DC_ED.token);
+    const iqcp = await call("POST", `${L}/iqcp/plans`, { name: "Made-up IQCP" }, DC_ED.token);
+    check("10k. a change that covers the whole laboratory (an approval route, email notices, an IQCP plan) is refused", notAllowed(wf) && notAllowed(settings) && notAllowed(iqcp), `${wf.s} ${settings.s} ${iqcp.s}`);
+    const bulk = await call("POST", `${P}/approvals/bulk`, { typedSignature: "Made-up DcEditor", password: "Testpass123", items: [{ documentId: hemDoc, versionId: 1, stepId: 1 }] }, DC_ED.token);
+    check("10l. a bulk approval naming a Hematology document is refused", notAllowed(bulk), `${bulk.s} ${JSON.stringify(bulk.j)}`);
+
+    // 11. Reads are as before, and the limit is only theirs.
+    const readHem = await call("GET", `${P}/documents/${hemDoc}`, undefined, DC_ED.token);
+    const list = await call("GET", `${P}/documents`, undefined, DC_ED.token);
+    check("11a. the limited editor still reads Hematology documents and the whole list", readHem.s === 200 && list.s === 200 && (list.j.documents || []).some((d: any) => d.id === hemDoc), `${readHem.s} ${list.s}`);
+    const otherEd = await call("PATCH", `${P}/documents/${hemDoc}`, { title: "Made-up CBC procedure, renamed by another editor" }, DC_ALL.token);
+    const ownerEd = await call("PATCH", `${P}/documents/${hemDoc}`, { title: "Made-up CBC procedure" }, OWNER.token);
+    check("11b. an editor with no limit, and the owner, still change a Hematology document", otherEd.s === 200 && ownerEd.s === 200, `${otherEd.s} ${ownerEd.s}`);
+
+    // 12. Approving through My sign-offs is held to the same manuals.
+    const route = Number((await call("POST", `${P}/workflows`, { name: "Made-up one-step route" }, OWNER.token)).j.id);
+    const step = await call("POST", `${P}/workflows/${route}/steps`, { stepName: "Made-up review", requiredRole: "specific_user", specificUserId: DC_ED.id }, OWNER.token);
+    const dcRoster = Number((await call("POST", `${L}/staff/employees`, { lastName: "DcEditor", firstName: "Made-up", highestComplexity: "M", performsTesting: true, hireDate: "2020-01-01" }, OWNER.token)).j.id);
+    sqlite.prepare("UPDATE staff_employees SET login_user_id = ? WHERE id = ?").run(DC_ED.id, dcRoster);
+    const submitted = await call("POST", `${P}/documents/${hemDoc}/submit`, { workflowId: route }, OWNER.token);
+    check("12. setup: a one-step approval route naming the limited editor", route > 0 && step.s >= 200 && step.s < 300, `${route} ${step.s} ${JSON.stringify(step.j)}`);
+    const queue = await call("GET", "/api/staff-portal-session/approvals", undefined, DC_ED.token, H1);
+    const queued = (queue.j.approvals || []).find((a: any) => a.document_id === hemDoc);
+    check("12a. setup: the submitted Hematology document waits for the limited editor in their My sign-offs",
+      submitted.s === 200 && !!queued, `${submitted.s} ${JSON.stringify(submitted.j).slice(0, 160)} / ${queue.s} ${JSON.stringify(queue.j).slice(0, 200)}`);
+    if (queued) {
+      const viaPortal = await call("POST", `/api/staff-portal-session/approvals/${hemDoc}/approve`, { typed_signature: "Made-up DcEditor", password: "Testpass123", version_id: queued.version_id }, DC_ED.token, H1);
+      const status = (sqlite.prepare("SELECT status FROM policy_documents WHERE id = ?").get(hemDoc) as any)?.status;
+      check("12b. ... and approving it there is refused (403 MANUAL_NOT_ALLOWED); the document stays in review", notAllowed(viaPortal) && status === "in_review", `${viaPortal.s} ${JSON.stringify(viaPortal.j)} ${status}`);
+    }
+
+    // 13. Who may set it, and what it takes.
+    const before13 = JSON.stringify(permsOf(dcSeat));
+    const empty = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all", dcManuals: [] } }, OWNER.token);
+    const foreign = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all", dcManuals: [999999] } }, OWNER.token);
+    const noEdit = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "custom", overrides: { veritapolicy: "view" }, dcManuals: [chem] } }, OWNER.token);
+    const onAdmin = await call("PATCH", `${L}/members/${adminMember}/permissions`, { permissions: { mode: "edit_all", dcManuals: [chem] } }, OWNER.token);
+    const bySup = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all" } }, SUPPORT.token);
+    const byEd = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all" } }, EDITOR.token);
+    check("13a. no manual, another lab's manual, manuals without Edit on VeritaDC, and manuals on an admin are refused (400)",
+      empty.s === 400 && empty.j?.code === "BAD_MANUALS" && foreign.s === 400 && foreign.j?.code === "BAD_MANUALS" && noEdit.s === 400 && noEdit.j?.code === "BAD_MANUALS" && onAdmin.s === 400,
+      `${empty.s} ${foreign.s} ${noEdit.s} ${onAdmin.s} ${JSON.stringify(noEdit.j)}`);
+    check("13b. Veritas support and an editor can't change it", bySup.s === 403 && byEd.s === 403, `${bySup.s} ${byEd.s}`);
+    check("13c. nothing refused was stored", JSON.stringify(permsOf(dcSeat)) === before13, JSON.stringify(permsOf(dcSeat)));
+    const meDc = await call("GET", `${L}/members`, undefined, OWNER.token);
+    check("13d. the Members page reads the limit back", JSON.stringify((meDc.j.members as any[]).find((m) => m.user_id === DC_ED.id)?.seat_permissions?.dcManuals) === JSON.stringify([chem]));
+
+    // 14. The sweep: every VeritaDC write that needs edit, aimed outside the chosen manuals, is refused.
+    const fill = (p: string) => p.replace(":labId", String(labId))
+      .replace(/\/documents\/:id/, `/documents/${hemDoc2}`).replace(/\/masters\/:id/, `/masters/${hemDoc2}`)
+      .replace(/\/manuals\/:(id|manualId)/, `/manuals/${hem}`).replace(":assignmentId", String(ownerAssign)).replace(/:[A-Za-z_]+/g, "999999");
+    const editWrites: string[] = [];
+    for (const layer of stack) {
+      if (!layer.route || typeof layer.route.path !== "string") continue;
+      const p: string = layer.route.path;
+      if (!/^\/api\/labs\/:labId\/(veritapolicy|iqcp)\//.test(p)) continue;
+      if (!layer.route.stack.some((s: any) => String(s.handle).includes("moduleEditChecked"))) continue;
+      for (const m of Object.keys(layer.route.methods)) if (!["get", "head"].includes(m)) editWrites.push(`${m.toUpperCase()} ${p}`);
+    }
+    const outsideBody = { name: "Made-up", title: "Made-up", parentId: hem, manualId: hem, scope: "manual", id: hem, everyone: true, items: [{ documentId: hemDoc2, versionId: 1, stepId: 1 }] };
+    const leaked: string[] = [];
+    for (const key of editWrites) {
+      const [method, path] = key.split(" ");
+      const r = path.endsWith("/veritapolicy/documents") && method === "POST"
+        ? await upload(DC_ED.token, { manual_id: String(hem) }, fill(path).replace(`/api/labs/${labId}`, L))
+        : await call(method, fill(path), outsideBody, DC_ED.token);
+      if (!notAllowed(r)) leaked.push(`${key} -> ${r.s} ${r.j?.code || ""}`);
+    }
+    check(`14a. every VeritaDC write that needs edit (${editWrites.length} routes: documents, versions, manuals, approvals, read-and-sign, settings) is refused outside the chosen manuals`,
+      leaked.length === 0 && editWrites.length > 60, leaked.slice(0, 10).join(" | "));
+
+    // 15. The shared rules.
+    check("15a. seatManualLimit reads only a list on the mode shape; nothing stored means every manual",
+      JSON.stringify(dcl.seatManualLimit({ mode: "edit_all", dcManuals: [3, 3, "4", -1] })) === "[3,4]" && dcl.seatManualLimit({ mode: "edit_all" }) === null
+      && dcl.seatManualLimit({ veritapolicy: "edit", dcManuals: [3] }) === null && dcl.seatManualLimit(null) === null && dcl.seatManualLimit("{bad") === null);
+    const under = dcl.manualsUnder([{ id: 1, parent_id: null }, { id: 2, parent_id: 1 }, { id: 3, parent_id: 2 }, { id: 4, parent_id: null }], [1]);
+    check("15b. a chosen manual brings every sub-manual under it, and nothing beside it", [...under].sort().join(",") === "1,2,3", [...under].join(","));
   } finally {
     server.close();
   }
