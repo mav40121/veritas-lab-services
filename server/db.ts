@@ -6632,8 +6632,14 @@ try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_inv_receipts_lab ON inventory_
     if (!iiColNames.includes("max_level")) {
       try { sqlite.exec("ALTER TABLE inventory_items ADD COLUMN max_level INTEGER"); } catch {}
     }
+    // B18: the manufacturer's GTIN (14 digits, check digit verified; shared/gs1.ts), so a scan of the box's GS1 barcode
+    // finds the item. Nullable; one item per GTIN within a location (checked where it is set).
+    if (!iiColNames.includes("gtin")) {
+      try { sqlite.exec("ALTER TABLE inventory_items ADD COLUMN gtin TEXT"); } catch {}
+    }
   }
 }
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_inventory_items_lab_gtin ON inventory_items(lab_id, gtin)`); } catch {}
 
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_inventory_items_account ON inventory_items(account_id)`); } catch {}
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_inventory_items_expiration ON inventory_items(account_id, expiration_date)`); } catch {}

@@ -26,6 +26,7 @@ import { generateLeverageReportPDF, type LeverageReportData } from "./leverageRe
 import { exportAllPlanBypass } from "./exportAllContext";
 import { staffInventoryBlocked, inventoryNotAllowedBody } from "./inventoryPermission";
 import { stockLevels, parseStockLevels } from "@shared/stockLevels";
+import { parseGs1, normalizeGtin, type Gs1Data } from "@shared/gs1";
 import { isVlsSupportUser } from "./vlsSupport";
 
 // PR 4 helper: builds a lower-cased-name keyed map of VendorRecordForPdf
@@ -1424,12 +1425,21 @@ export function registerVeritaBenchRoutes(
             `SELECT * FROM inventory_items WHERE lab_id IN (${placeholders}) AND barcode_value IS NOT NULL AND barcode_value = ?`
           ).get(...labIds, barcode) as any;
         }
+        // B18: a manufacturer's GS1 barcode finds the item by its GTIN. One product's GTIN is on its item at every location
+        // that stocks it, so only the location the person is working in is searched (resolveLegacyLabId, as the list reads).
+        let gs1: Gs1Data | null = null, gs1Error: string | null = null;
+        if (!row) {
+          const workingLab = resolveLegacyLabId(sqlite, req);
+          const g = gs1ScanLookup(barcode, (gtin) =>
+            workingLab ? sqlite.prepare("SELECT * FROM inventory_items WHERE lab_id = ? AND gtin = ?").get(workingLab, gtin) : undefined);
+          row = g.row; gs1 = g.gs1; gs1Error = g.gs1Error;
+        }
         if (!row) {
           const ins = sqlite.prepare(`
             INSERT INTO scan_events (account_id, inventory_item_id, user_id, action, quantity_delta, quantity_before, quantity_after, barcode_value, notes, ip_address, user_agent)
             VALUES (?, NULL, ?, 'unknown_barcode', NULL, NULL, NULL, ?, ?, ?, ?)
           `).run(accountId, userId, barcode, notes, ip, ua);
-          return { hit: false as const, scanEventId: Number(ins.lastInsertRowid) };
+          return { hit: false as const, scanEventId: Number(ins.lastInsertRowid), gs1, gs1Error };
         }
         // BUG-078: a Staff Portal login with "Can adjust inventory" off may look up, not change.
         if (requestedAction !== "lookup_only" && staffInventoryBlocked(sqlite, userId, row.lab_id)) {
@@ -1458,11 +1468,11 @@ export function registerVeritaBenchRoutes(
           INSERT INTO scan_events (account_id, inventory_item_id, user_id, action, quantity_delta, quantity_before, quantity_after, barcode_value, notes, ip_address, user_agent)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(accountId, row.id, userId, requestedAction, actualDelta, qtyBefore, qtyAfter, barcode, notes, ip, ua);
-        return { hit: true as const, scanEventId: Number(ins.lastInsertRowid), itemId: row.id, qtyBefore, qtyAfter };
+        return { hit: true as const, scanEventId: Number(ins.lastInsertRowid), itemId: row.id, qtyBefore, qtyAfter, gs1 };
       });
       const result = txn();
       if (!result.hit) {
-        return res.status(404).json({ ok: false, action: "unknown_barcode", scan_event_id: result.scanEventId, barcode_value: barcode });
+        return res.status(404).json({ ok: false, action: "unknown_barcode", scan_event_id: result.scanEventId, barcode_value: barcode, gs1: result.gs1, gs1_error: result.gs1Error });
       }
       if ("blocked" in result) {
         return res.status(403).json(inventoryNotAllowedBody());
@@ -1479,6 +1489,7 @@ export function registerVeritaBenchRoutes(
         needs_reorder: !!decorated.needs_reorder,
         reorder_point: decorated.reorder_point ?? null,
         order_to_qty: decorated.order_to_qty ?? null,
+        gs1: result.gs1 ?? null,
       });
     } catch (err: any) {
       console.error("Scan endpoint error:", err.message);
@@ -1543,15 +1554,21 @@ export function registerVeritaBenchRoutes(
       const accountId = labRow?.owner_user_id ?? userId;
       try {
         const txn = sqlite.transaction(() => {
-          const row = sqlite.prepare(
+          let row = sqlite.prepare(
             "SELECT * FROM inventory_items WHERE lab_id = ? AND barcode_value IS NOT NULL AND barcode_value = ?"
           ).get(labId, barcode) as any;
+          // B18: no barcode value match: a manufacturer's GS1 barcode finds this location's item by its GTIN.
+          let gs1: Gs1Data | null = null, gs1Error: string | null = null;
+          if (!row) {
+            const g = gs1ScanLookup(barcode, (gtin) => sqlite.prepare("SELECT * FROM inventory_items WHERE lab_id = ? AND gtin = ?").get(labId, gtin));
+            row = g.row; gs1 = g.gs1; gs1Error = g.gs1Error;
+          }
           if (!row) {
             const ins = sqlite.prepare(`
               INSERT INTO scan_events (account_id, inventory_item_id, user_id, action, quantity_delta, quantity_before, quantity_after, barcode_value, notes, ip_address, user_agent)
               VALUES (?, NULL, ?, 'unknown_barcode', NULL, NULL, NULL, ?, ?, ?, ?)
             `).run(accountId, userId, barcode, notes, ip, ua);
-            return { hit: false as const, scanEventId: Number(ins.lastInsertRowid) };
+            return { hit: false as const, scanEventId: Number(ins.lastInsertRowid), gs1, gs1Error };
           }
           const qtyBefore = Number(row.quantity_on_hand ?? 0);
           let delta = 0;
@@ -1572,11 +1589,11 @@ export function registerVeritaBenchRoutes(
             INSERT INTO scan_events (account_id, inventory_item_id, user_id, action, quantity_delta, quantity_before, quantity_after, barcode_value, notes, ip_address, user_agent)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).run(accountId, row.id, userId, requestedAction, actualDelta, qtyBefore, qtyAfter, barcode, notes, ip, ua);
-          return { hit: true as const, scanEventId: Number(ins.lastInsertRowid), itemId: row.id, qtyBefore, qtyAfter };
+          return { hit: true as const, scanEventId: Number(ins.lastInsertRowid), itemId: row.id, qtyBefore, qtyAfter, gs1 };
         });
         const result = txn();
         if (!result.hit) {
-          return res.status(404).json({ ok: false, action: "unknown_barcode", scan_event_id: result.scanEventId, barcode_value: barcode });
+          return res.status(404).json({ ok: false, action: "unknown_barcode", scan_event_id: result.scanEventId, barcode_value: barcode, gs1: result.gs1, gs1_error: result.gs1Error });
         }
         // Count-history ledger: a set_qty scan is "Scan to count", a physical
         // count. decrement/increment/correction are deltas, not counts, so they
@@ -1602,6 +1619,7 @@ export function registerVeritaBenchRoutes(
           needs_reorder: !!decorated.needs_reorder,
           reorder_point: decorated.reorder_point ?? null,
           order_to_qty: decorated.order_to_qty ?? null,
+          gs1: result.gs1 ?? null,
         });
       } catch (err: any) {
         console.error("Lab-scoped scan endpoint error:", err.message);
@@ -1690,6 +1708,49 @@ export function registerVeritaBenchRoutes(
     } catch { /* audit is best-effort */ }
   }
 
+  // B18: the item's manufacturer GTIN. Left out = kept; "" or null removes it; anything else must be a GTIN (shared/gs1.ts
+  // normalizeGtin: 8, 12, 13 or 14 digits with the right check digit, stored as 14, or a whole scanned GS1 barcode) and no
+  // other item at the same location may hold it. Setting it is item setup: refused to a Veritas support login, audited.
+  type GtinResult = { ok: true; gtin: string | null; changed: boolean; before: string | null } | { ok: false; status: number; body: any };
+  function gtinFromValue(req: any, raw: unknown, labId: number | null, itemId: number | null, before: string | null): GtinResult {
+    let gtin: string | null = null;
+    if (!(raw === null || (typeof raw === "string" && raw.trim() === ""))) {
+      const n = normalizeGtin(raw);
+      if (!n.ok) return { ok: false, status: 400, body: { error: n.reason, code: "BAD_GTIN" } };
+      gtin = n.gtin;
+    }
+    if (gtin === before) return { ok: true, gtin, changed: false, before };
+    if (isSupportLogin(req)) return { ok: false, status: 403, body: { error: "Veritas support can't attach a GTIN to an item. A person at the location does.", code: "VLS_SUPPORT_CANNOT_SIGN" } };
+    if (gtin && labId != null) {
+      const other = sqlite.prepare("SELECT id, item_name FROM inventory_items WHERE lab_id = ? AND gtin = ? AND id <> ? LIMIT 1").get(labId, gtin, itemId ?? -1) as any;
+      if (other) return { ok: false, status: 409, body: { error: `GTIN ${gtin} is already on ${other.item_name} at this location.`, code: "GTIN_TAKEN" } };
+    }
+    return { ok: true, gtin, changed: true, before };
+  }
+  function gtinFromRequest(req: any, existing: any | null, labId: number | null): GtinResult {
+    const before = existing?.gtin ?? null;
+    if (req.body?.gtin === undefined) return { ok: true, gtin: before, changed: false, before };
+    return gtinFromValue(req, req.body.gtin, labId, existing?.id ?? null, before);
+  }
+  function auditGtin(req: any, item: any, before: string | null, after: string | null) {
+    try {
+      logAudit({
+        userId: req.userId, ownerUserId: resolveInventoryOwnerUserId(item, req), module: "veritastock", action: "update",
+        entityType: "inventory_item", entityId: item.id,
+        entityLabel: after ? `${item.item_name}: GTIN ${after}${before ? ` (was ${before})` : ""}` : `${item.item_name}: GTIN ${before} removed`,
+        before: { gtin: before }, after: { gtin: after }, ipAddress: req.ip,
+      });
+    } catch { /* audit is best-effort */ }
+  }
+  // B18: a scan that matches no item's barcode value may be a manufacturer's GS1 barcode; its GTIN finds the item. No GTIN
+  // match stays an unknown scan (the person chooses the item; nothing is guessed). gs1Error: it claims GS1 but breaks a rule.
+  function gs1ScanLookup(barcode: string, findByGtin: (gtin: string) => any): { row: any; gs1: Gs1Data | null; gs1Error: string | null } {
+    const p = parseGs1(barcode);
+    if (!p) return { row: null, gs1: null, gs1Error: null };
+    if (!p.ok) return { row: null, gs1: null, gs1Error: p.reason };
+    return { row: (p.data.gtin && findByGtin(p.data.gtin)) || null, gs1: p.data, gs1Error: null };
+  }
+
   // POST /api/inventory - create new inventory item
   app.post("/api/inventory", authMiddleware, requireWriteAccess, requireModuleEdit('veritastock'), (req: any, res) => {
     if (!hasOpsAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaBench™ requires a suite subscription" });
@@ -1698,6 +1759,8 @@ export function registerVeritaBenchRoutes(
     if (!item_name) return res.status(400).json({ error: "item_name is required" });
     const levels = levelsFromRequest(req, null);
     if (!levels.ok) return res.status(levels.status).json(levels.body);
+    const gtinSet = gtinFromRequest(req, null, resolveLegacyLabId(sqlite, req) ?? null);
+    if (!gtinSet.ok) return res.status(gtinSet.status).json(gtinSet.body);
     // 2026-06-09: count_unit defaults to order_unit (most labs count in
     // the same unit they order in); pack_size defaults to 1 (count by
     // each). Both validated to keep storage usage-unit math intact.
@@ -1708,9 +1771,9 @@ export function registerVeritaBenchRoutes(
     const now = new Date().toISOString();
     try {
       const result = sqlite.prepare(`
-        INSERT INTO inventory_items (account_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, min_level, max_level, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(accountId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, levels.min, levels.max, now, now);
+        INSERT INTO inventory_items (account_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, min_level, max_level, gtin, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(accountId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, levels.min, levels.max, gtinSet.gtin, now, now);
       // write-path Shape A (resolver unification PR B): tag via the SAME shared
       // resolveLegacyLabId the /api/inventory list read uses, so a new item
       // always appears in the lab the user is working in.
@@ -1726,6 +1789,7 @@ export function registerVeritaBenchRoutes(
       } catch {}
       const row = sqlite.prepare("SELECT * FROM inventory_items WHERE id = ?").get(Number(result.lastInsertRowid));
       if (levels.changed) auditLevels(req, row, levels.before, { min: levels.min, max: levels.max });
+      if (gtinSet.changed) auditGtin(req, row, null, gtinSet.gtin);
       res.json(row);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1792,6 +1856,8 @@ export function registerVeritaBenchRoutes(
     // B18: typed minimum and maximum; preserved when the body leaves them out.
     const levels = levelsFromRequest(req, existing);
     if (!levels.ok) return res.status(levels.status).json(levels.body);
+    const gtinSet = gtinFromRequest(req, existing, (existing as any).lab_id ?? null);
+    if (!gtinSet.ok) return res.status(gtinSet.status).json(gtinSet.body);
     // storage_temp / threshold: preserve on omit (partial edit shouldn't wipe
     // the storage requirement); blank string clears. Mirrors unit_cost / intacct.
     // Bug 1 (2026-10-09): Internal Item Number. Preserve on omit (a caller that
@@ -1863,11 +1929,12 @@ export function registerVeritaBenchRoutes(
       // resolveInventoryItemForMutation above, so the legacy `AND account_id = ?`
       // clause is no longer required and would mis-target seeded items.
       sqlite.prepare(`
-        UPDATE inventory_items SET item_name = ?, catalog_number = ?, internal_item_number = ?, lot_number = ?, department = ?, category = ?, quantity_on_hand = ?, unit = ?, expiration_date = ?, vendor = ?, storage_location = ?, storage_temp = ?, storage_temp_threshold = ?, notes = ?, status = ?, burn_rate = ?, order_unit = ?, usage_unit = ?, units_per_order_unit = ?, count_unit = ?, units_per_count_unit = ?, lead_time_days = ?, safety_stock_days = ?, desired_days_of_stock = ?, standing_order = ?, standing_order_review_date = ?, barcode_value = ?, unit_cost = ?, on_order_qty = ?, on_order_expected_date = ?, on_order_placed_date = ?, intacct_item_id = ?, min_level = ?, max_level = ?, updated_at = ?
+        UPDATE inventory_items SET item_name = ?, catalog_number = ?, internal_item_number = ?, lot_number = ?, department = ?, category = ?, quantity_on_hand = ?, unit = ?, expiration_date = ?, vendor = ?, storage_location = ?, storage_temp = ?, storage_temp_threshold = ?, notes = ?, status = ?, burn_rate = ?, order_unit = ?, usage_unit = ?, units_per_order_unit = ?, count_unit = ?, units_per_count_unit = ?, lead_time_days = ?, safety_stock_days = ?, desired_days_of_stock = ?, standing_order = ?, standing_order_review_date = ?, barcode_value = ?, unit_cost = ?, on_order_qty = ?, on_order_expected_date = ?, on_order_placed_date = ?, intacct_item_id = ?, min_level = ?, max_level = ?, gtin = ?, updated_at = ?
         WHERE id = ?
-      `).run(item_name ?? (existing as any).item_name, catalog_number ?? null, resolvedInternalItemNumber, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, resolvedStorageTemp, resolvedStorageTempThreshold, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, normalizedBarcode, resolvedUnitCost, resolvedOnOrderQty, resolvedOnOrderExpected, resolvedOnOrderPlaced, resolvedIntacctItemId, levels.min, levels.max, now, id);
+      `).run(item_name ?? (existing as any).item_name, catalog_number ?? null, resolvedInternalItemNumber, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, resolvedStorageTemp, resolvedStorageTempThreshold, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, normalizedBarcode, resolvedUnitCost, resolvedOnOrderQty, resolvedOnOrderExpected, resolvedOnOrderPlaced, resolvedIntacctItemId, levels.min, levels.max, gtinSet.gtin, now, id);
       const row = sqlite.prepare("SELECT * FROM inventory_items WHERE id = ?").get(id);
       if (levels.changed) auditLevels(req, row, levels.before, { min: levels.min, max: levels.max });
+      if (gtinSet.changed) auditGtin(req, row, gtinSet.before, gtinSet.gtin);
       res.json(row);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1885,9 +1952,11 @@ export function registerVeritaBenchRoutes(
     if (!barcode) return res.status(400).json({ error: "barcode required" });
     const labId = resolveLegacyLabId(sqlite, req);
     if (!labId) return res.status(404).json({ error: "unknown_barcode", barcode });
-    const row = sqlite.prepare(
+    const row = (sqlite.prepare(
       "SELECT * FROM inventory_items WHERE lab_id = ? AND barcode_value = ? LIMIT 1"
-    ).get(labId, barcode) as any;
+    ).get(labId, barcode) as any)
+      // B18: or a manufacturer's GS1 barcode, by its GTIN at this location
+      ?? gs1ScanLookup(barcode, (gtin) => sqlite.prepare("SELECT * FROM inventory_items WHERE lab_id = ? AND gtin = ? LIMIT 1").get(labId, gtin)).row;
     if (!row) return res.status(404).json({ error: "unknown_barcode", barcode });
     res.json({ item: decorateInventoryItem(row) });
   });
@@ -2953,6 +3022,8 @@ export function registerVeritaBenchRoutes(
       if (!item_name) return res.status(400).json({ error: "item_name is required" });
       const levels = levelsFromRequest(req, null);
       if (!levels.ok) return res.status(levels.status).json(levels.body);
+      const gtinSet = gtinFromRequest(req, null, req.scope.labId);
+      if (!gtinSet.ok) return res.status(gtinSet.status).json(gtinSet.body);
       // 2026-10-08: this lab-scoped create (the one every lab page uses) never
       // read count_unit, units_per_count_unit or barcode_value, so Pack Size,
       // Count Unit and a barcode typed on Add were silently dropped (only a later
@@ -2971,9 +3042,9 @@ export function registerVeritaBenchRoutes(
       const now = new Date().toISOString();
       try {
         const result = sqlite.prepare(`
-          INSERT INTO inventory_items (account_id, lab_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, barcode_value, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, min_level, max_level, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(accountId, req.scope.labId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, typedBarcode, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, levels.min, levels.max, now, now);
+          INSERT INTO inventory_items (account_id, lab_id, item_name, catalog_number, internal_item_number, lot_number, department, category, quantity_on_hand, unit, expiration_date, vendor, storage_location, storage_temp, storage_temp_threshold, notes, status, burn_rate, order_unit, usage_unit, units_per_order_unit, count_unit, units_per_count_unit, barcode_value, lead_time_days, safety_stock_days, desired_days_of_stock, standing_order, standing_order_review_date, unit_cost, on_order_qty, on_order_expected_date, on_order_placed_date, min_level, max_level, gtin, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(accountId, req.scope.labId, item_name, catalog_number ?? null, internal_item_number ? String(internal_item_number).trim() || null : null, lot_number ?? null, department ?? 'Core Lab', category ?? 'Reagent', quantity_on_hand ?? 0, unit ?? 'each', expiration_date ?? null, vendor ?? null, storage_location ?? null, storage_temp || null, storage_temp_threshold || null, notes ?? null, status ?? 'active', burn_rate ?? 0, order_unit ?? 'each', usage_unit ?? 'each', units_per_order_unit ?? 1, resolvedCountUnit, resolvedPackSize, typedBarcode, lead_time_days ?? 5, safety_stock_days ?? 3, desired_days_of_stock ?? 30, standing_order ?? 0, standing_order_review_date ?? null, Number(unit_cost ?? 0), Number(on_order_qty ?? 0), on_order_expected_date ?? null, on_order_placed_date ?? null, levels.min, levels.max, gtinSet.gtin, now, now);
         // Persist canonical barcode_value (VLS-<padded id>) at creation so
         // the label code never changes across runtime/algorithm shifts.
         try {
@@ -2981,10 +3052,28 @@ export function registerVeritaBenchRoutes(
         } catch {}
         const row = sqlite.prepare("SELECT * FROM inventory_items WHERE id = ?").get(Number(result.lastInsertRowid));
         if (levels.changed) auditLevels(req, row, levels.before, { min: levels.min, max: levels.max });
+        if (gtinSet.changed) auditGtin(req, row, null, gtinSet.gtin);
         res.json(row);
       } catch (err: any) {
         res.status(500).json({ error: err.message });
       }
+    });
+
+    // POST /api/labs/:labId/inventory/:id/gtin {gtin} (B18): attach the GTIN a scan found to the item the person chose, the
+    // first time that product is scanned; null or "" removes it. Item setup: inventory edit in this location, never Veritas
+    // support (gtinFromValue), one veritastock audit row. An item of another location answers 404.
+    app.post("/api/labs/:labId/inventory/:id/gtin", authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit('veritastock'), (req: any, res) => {
+      if (!hasOpsAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaBench™ requires a suite subscription" });
+      const item = sqlite.prepare("SELECT * FROM inventory_items WHERE id = ? AND lab_id = ?").get(Number(req.params.id), req.scope.labId) as any;
+      if (!item) return res.status(404).json({ error: "Item not found" });
+      if (req.body?.gtin === undefined) return res.status(400).json({ error: "gtin is required (null removes it).", code: "BAD_GTIN" });
+      const g = gtinFromValue(req, req.body.gtin, item.lab_id, item.id, item.gtin ?? null);
+      if (!g.ok) return res.status(g.status).json(g.body);
+      if (g.changed) {
+        sqlite.prepare("UPDATE inventory_items SET gtin = ?, updated_at = ? WHERE id = ?").run(g.gtin, new Date().toISOString(), item.id);
+        auditGtin(req, item, g.before, g.gtin);
+      }
+      res.json({ item: decorateInventoryItem(sqlite.prepare("SELECT * FROM inventory_items WHERE id = ?").get(item.id)) });
     });
   }
 }

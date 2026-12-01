@@ -38,6 +38,8 @@ import { useToast } from "@/hooks/use-toast";
 import { toCsv, downloadCsv, type CsvColumn } from "@/lib/csvExport";
 import { unitLabel } from "@shared/units";
 import { parseStockLevels, stockLevels } from "@shared/stockLevels";
+import { normalizeGtin } from "@shared/gs1";
+import { insertGsOnCtrlBracket, readScan, describeGs1 } from "@/lib/gs1Input";
 
 interface InventoryItem {
   id: number;
@@ -75,6 +77,7 @@ interface InventoryItem {
   standing_order: number;
   standing_order_review_date: string | null;
   barcode_value?: string | null;    // parking-lot #29 Phase 0
+  gtin?: string | null;             // B18: manufacturer's GTIN (14 digits), matched from a GS1 barcode
   // B18: typed minimum and maximum (usage units); both null = the calculated par applies.
   min_level?: number | null;
   max_level?: number | null;
@@ -308,11 +311,13 @@ interface ConsumptionSummary {
   per_item: Record<string, { events: number; qty: number; learned_burn: number; value: number }>;
 }
 
-function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptionSummary, viewingDepartment }: {
+function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptionSummary, viewingDepartment, prefill }: {
   open: boolean;
   onClose: () => void;
   onSave: (data: Partial<InventoryItem>) => void;
   editItem: InventoryItem | null;
+  // B18: a new item started from a manufacturer's barcode scan (GTIN, lot, expiry).
+  prefill?: Partial<InventoryItem> | null;
   inventory: InventoryItem[];
   consumptionSummary: ConsumptionSummary | null;
   // The department the list is filtered to ("All" when unfiltered). A new item
@@ -384,9 +389,13 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
         storage_location: "",
         notes: "",
         status: "active",
+        ...(prefill || {}),
       });
     }
-  }, [editItem, open, viewingDepartment]);
+  }, [editItem, open, viewingDepartment, prefill]);
+  // B18: the GTIN box takes a typed GTIN or a whole scanned barcode (its AI (01) is kept); blank is allowed.
+  const gtinText = String(form.gtin ?? "").trim();
+  const gtinCheck = gtinText ? normalizeGtin(gtinText) : null;
 
   // FIFO banner: when the lab adds a new lot of an item that already has older
   // unexpired stock on hand, prompt the user to open older lots first.
@@ -397,8 +406,8 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
 
   const levelsCheck = parseStockLevels(levelText.min, levelText.max);
   const handleSubmit = () => {
-    if (!form.item_name?.trim() || !levelsCheck.ok) return;
-    onSave({ ...form, min_level: levelsCheck.min, max_level: levelsCheck.max });
+    if (!form.item_name?.trim() || !levelsCheck.ok || (gtinCheck && !gtinCheck.ok)) return;
+    onSave({ ...form, min_level: levelsCheck.min, max_level: levelsCheck.max, gtin: gtinCheck?.ok ? gtinCheck.gtin : null });
   };
 
   // Calculated preview (shared/stockLevels.ts, the function the server uses)
@@ -535,6 +544,27 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
                 <p className="text-xs text-muted-foreground">
                   Bind this item to a printed barcode so scans decrement it directly. Leave blank to use the printed placeholder. Must be unique within this account.
                 </p>
+              </div>
+              {/* B18: the manufacturer's GTIN, so a scan of the box's GS1 barcode (DataMatrix or GS1-128) finds this item. */}
+              <div className="col-span-2 space-y-1.5">
+                <Label htmlFor="item-gtin">Manufacturer GTIN (optional)</Label>
+                <Input
+                  id="item-gtin"
+                  inputMode="numeric"
+                  value={form.gtin ?? ""}
+                  onChange={(e) => setForm({ ...form, gtin: e.target.value })}
+                  onKeyDown={(e) => { insertGsOnCtrlBracket(e, (v) => setForm({ ...form, gtin: v })); }}
+                  placeholder="Type the GTIN or scan the box"
+                  className="font-mono"
+                  data-testid="gtin-input"
+                />
+                {gtinCheck && !gtinCheck.ok ? (
+                  <p className="text-xs font-medium text-red-700 dark:text-red-400" data-testid="gtin-error">{gtinCheck.reason}</p>
+                ) : gtinCheck?.ok && gtinCheck.gtin !== gtinText ? (
+                  <p className="text-xs text-muted-foreground" data-testid="gtin-normalized">Saved as GTIN {gtinCheck.gtin}.</p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">The 14-digit number after (01) on the manufacturer's label. Scanning the box's barcode here keeps just the GTIN.</p>
+                )}
               </div>
             </div>
           </div>
@@ -831,7 +861,7 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button disabled={!form.item_name?.trim() || !levelsCheck.ok} onClick={handleSubmit} style={{ backgroundColor: "#01696F" }}>
+            <Button disabled={!form.item_name?.trim() || !levelsCheck.ok || (gtinCheck != null && !gtinCheck.ok)} onClick={handleSubmit} style={{ backgroundColor: "#01696F" }}>
               {editItem ? "Save Changes" : "Add Item"}
             </Button>
           </div>
@@ -857,6 +887,8 @@ export default function VeritaStockInventoryPage() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [countWorkflowOpen, setCountWorkflowOpen] = useState(false);
   const [editItem, setEditItem] = useState<InventoryItem | null>(null);
+  // B18: a new item started from a manufacturer's barcode whose GTIN no item has (GTIN, lot and expiry filled in).
+  const [formPrefill, setFormPrefill] = useState<Partial<InventoryItem> | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
   // Receive-against-PO dialog: target item + the quantity being received
   // (defaults to the full open on-order qty).
@@ -868,6 +900,24 @@ export default function VeritaStockInventoryPage() {
   // Lot # + expiration of the arriving stock; a different lot lands in its own row.
   const [receiveLot, setReceiveLot] = useState<string>("");
   const [receiveExp, setReceiveExp] = useState<string>("");
+  // B18: scanning the box's GS1 barcode into the Lot box fills lot and expiry (never for a different product's GTIN).
+  const [receiveScanNote, setReceiveScanNote] = useState<string | null>(null);
+  useEffect(() => { setReceiveScanNote(null); }, [receiveTarget]);
+  const fillReceiveFromScan = (value: string) => {
+    if (!receiveTarget) return;
+    const r = readScan(value);
+    if (r.kind === "plain") return;
+    if (r.kind === "error") { setReceiveScanNote(`Couldn't read that barcode: ${r.reason}`); return; }
+    const g = r.data;
+    if (g.gtin && receiveTarget.gtin && g.gtin !== receiveTarget.gtin) {
+      setReceiveLot("");
+      setReceiveScanNote(`This box is GTIN ${g.gtin}, not this item's GTIN ${receiveTarget.gtin}. Check the product before receiving.`);
+      return;
+    }
+    setReceiveLot(g.lot ?? "");
+    if (g.expiry) setReceiveExp(g.expiry);
+    setReceiveScanNote(`Filled from the barcode: ${describeGs1(g)}.${g.gtin && !receiveTarget.gtin ? " This item has no GTIN yet; it can be added on the item's edit form." : ""}`);
+  };
   // Write-off (waste capture) dialog: target item, qty, and reason code.
   const [writeOffTarget, setWriteOffTarget] = useState<InventoryItem | null>(null);
   const [writeOffQty, setWriteOffQty] = useState<number>(0);
@@ -1118,6 +1168,7 @@ export default function VeritaStockInventoryPage() {
         toast({ title: isEdit ? "Item updated" : "Item added" });
         setShowForm(false);
         setEditItem(null);
+        setFormPrefill(null);
         loadItems();
       } else {
         const err = await res.json();
@@ -2914,12 +2965,13 @@ export default function VeritaStockInventoryPage() {
       {/* Add/Edit Dialog */}
       <ItemFormDialog
         open={showForm}
-        onClose={() => { setShowForm(false); setEditItem(null); }}
+        onClose={() => { setShowForm(false); setEditItem(null); setFormPrefill(null); }}
         onSave={handleSave}
         editItem={editItem}
         inventory={items}
         consumptionSummary={consumptionSummary}
         viewingDepartment={filterDept}
+        prefill={formPrefill}
       />
 
       {/* Lots dialog: a product's child lots (lot # + expiration + qty), oldest-
@@ -3028,6 +3080,12 @@ export default function VeritaStockInventoryPage() {
         inventory={items}
         activeLabId={activeLabId}
         onScanComplete={loadItems}
+        canEditItems={!readOnly}
+        onCreateFromScan={(scan) => {
+          setEditItem(null);
+          setFormPrefill({ gtin: scan.gtin, lot_number: scan.lot ?? "", expiration_date: scan.expiry ?? "" });
+          setShowForm(true);
+        }}
       />
 
       <InventoryCountWorkflow
@@ -3123,9 +3181,14 @@ export default function VeritaStockInventoryPage() {
                   <Label>Lot # (optional)</Label>
                   <Input
                     type="text"
-                    placeholder="Lot of this shipment"
+                    placeholder="Lot, or scan the box"
                     value={receiveLot}
                     onChange={(e) => setReceiveLot(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (insertGsOnCtrlBracket(e, setReceiveLot)) return;
+                      if (e.key === "Enter") { e.preventDefault(); fillReceiveFromScan(receiveLot); }
+                    }}
+                    onBlur={() => fillReceiveFromScan(receiveLot)}
                     data-testid="receive-lot-input"
                   />
                 </div>
@@ -3142,6 +3205,9 @@ export default function VeritaStockInventoryPage() {
               <p className="-mt-1 text-xs text-muted-foreground">
                 A lot or expiry different from the current stock is tracked as its own lot-row.
               </p>
+              {receiveScanNote && (
+                <p className="-mt-1 rounded border border-teal-300 bg-teal-50 p-2 text-xs dark:border-teal-800 dark:bg-teal-950/40" data-testid="receive-scan-note">{receiveScanNote}</p>
+              )}
               <div className="space-y-1.5">
                 <Label>Document link (optional)</Label>
                 <Input
