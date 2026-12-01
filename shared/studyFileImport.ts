@@ -10,7 +10,7 @@
 
 /** Every kind of import the entry form offers, one per data layout. */
 export const STUDY_IMPORT_KINDS = [
-  "cal_ver", "method_comparison", "qualitative", "precision", "precision_nested", "lot_to_lot",
+  "cal_ver", "cal_ver_correlation", "method_comparison", "qualitative", "precision", "precision_nested", "lot_to_lot",
   "pt_normals", "pt_two_instrument", "pt_lot_change", "qc_range", "multi_analyte_coag", "ref_interval",
   "sensitivity", "carryover", "accuracy_bias", "linearity", "reportable_range", "manual_diff", "heparin_range",
 ] as const;
@@ -18,6 +18,7 @@ export type StudyImportKind = typeof STUDY_IMPORT_KINDS[number];
 
 export const STUDY_IMPORT_KIND_LABEL: Record<StudyImportKind, string> = {
   cal_ver: "Calibration verification",
+  cal_ver_correlation: "Calibration verification + correlation",
   method_comparison: "Correlation / Method Comparison",
   qualitative: "Qualitative or semi-quantitative agreement",
   precision: "Precision",

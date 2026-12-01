@@ -17,10 +17,12 @@
 //     patient information (specimen and sample ids, patient codes, level names, lots) are run through detectPhi, and a
 //     mapped column whose heading looks like patient information is named: a warning, never a block.
 //
-// The three imports from before B14c (calibration verification, calibration verification + correlation, and quantitative
-// method comparison; "legacy" below) read, map, check and fill exactly as they did: their own CSV and Excel reading, their
-// own column questions and keywords, parseFloat values, a file with any bad row can't be imported, and the grid padded to
-// 3 rows. They gain the template, the remembered mapping and the import record.
+// The imports from before B14c (calibration verification and quantitative method comparison; "legacy" below) read, map
+// and fill as they did: their own CSV and Excel reading, their own column questions and keywords, a file with any bad row
+// can't be imported, and the grid padded to 3 rows. Two changes, the owner's (2026-12-01): their values are read as strictly
+// as every other kind's (main read "1,5" as 1 and "5 mg/dL" as 5 through parseFloat), and calibration verification +
+// correlation, which shared calibration verification's import and filled only the first analyzer, has its own kind that
+// fills every analyzer and keeps the level label. They gain the template, the remembered mapping and the import record.
 
 import { cellText, csvDelimiter, headerLabels, nameKey, parseDelimited, patientColumn, type Cell } from "@shared/qcImportRules";
 import { detectPhi } from "@shared/phiPatterns";
@@ -59,7 +61,8 @@ export type CurrentForms = Partial<StudyForms> & { grid?: GridForm };
 /** The kinds a study type offers, first one the default. */
 export function importKindsFor(ctx: Pick<ImportContext, "studyType" | "assayType" | "precisionMode">): StudyImportKind[] {
   switch (ctx.studyType) {
-    case "cal_ver": case "cal_ver_correlation": return ["cal_ver"];
+    case "cal_ver": return ["cal_ver"];
+    case "cal_ver_correlation": return ["cal_ver_correlation"];
     case "method_comparison": return [ctx.assayType === "quantitative" ? "method_comparison" : "qualitative"];
     case "precision": return [ctx.precisionMode === "advanced" ? "precision_nested" : "precision"];
     case "pt_coag": return ["pt_normals", "pt_two_instrument", "pt_lot_change"];
@@ -121,6 +124,18 @@ export function importSpec(kind: StudyImportKind, ctx: ImportContext): ImportSpe
         num("measured", "Measured/Instrument result", "Measured Value", 51.2, ["measured", "instrument", "result", "observed", "actual"]),
       ],
     };
+    case "cal_ver_correlation": {
+      const analyzers = ctx.instrumentNames.length ? ctx.instrumentNames : ["Instrument 1", "Instrument 2"];
+      return {
+        kind, title,
+        fills: `Fills the data grid: each level's label, its assigned value and the result on every analyzer (${analyzers.join(", ")}), replacing the grid.`,
+        fields: [
+          text("level", "Level label", "Level", "L1", ["level", "concentration", "tier"], { phi: true }),
+          num("assigned", "Assigned/Expected value", "Assigned Value", 50, ["assigned", "expected", "target", "nominal", "known"], { censored: true }),
+          ...analyzers.map((n, i) => num(`measured:${n}`, `${n} result`, n, +(51.2 - i * 0.4).toFixed(1), [n], { censored: true, required: i === 0 })),
+        ],
+      };
+    }
     case "method_comparison": return {
       kind, title,
       fills: `Fills the data grid: each sample's result on ${inst(0, "Instrument 1")} and on ${inst(1, "Instrument 2")}, replacing the grid.`,
@@ -665,7 +680,7 @@ const smallestAtLeast = (options: number[], n: number) => options.find((o) => o 
 /** Reads the rows under a mapping and builds what the import would fill. */
 export function previewImport(spec: ImportSpec, ctx: ImportContext, sheet: ImportSheet, m: ImportMapping, current: CurrentForms, fileName = ""): ImportPreview {
   const warnings = phiWarnings(spec, sheet, m, fileName);
-  if (spec.kind === "cal_ver" || spec.kind === "method_comparison") return legacyPreview(spec.kind, ctx, sheet, m, warnings);
+  if (spec.kind === "cal_ver" || spec.kind === "method_comparison") return legacyPreview(spec, ctx, sheet, m, warnings);
   const { rows, problems, example, read } = readRows(spec, sheet, m);
   const built = build(spec, ctx, rows, current, m);
   const rejected = [...problems, ...built.rejected].sort((a, b) => a.row - b.row);
@@ -700,19 +715,25 @@ function phiWarnings(spec: ImportSpec, sheet: ImportSheet, m: ImportMapping, fil
   return out;
 }
 
-// The older imports' checks and fill, unchanged: parseFloat values, any row with a missing or non-number value stops the
-// import (its reasons listed), negative values warned, and the grid filled from the good rows and padded to 3 rows.
+// The older imports' checks and fill: any row with a value that can't be used stops the import (its reasons listed),
+// negative values warned, and the grid filled from the good rows and padded to 3 rows. Values are read strictly, as every
+// other kind reads them (owner, 2026-12-01): main took them with parseFloat, so "1,5" went in as 1 and "5 mg/dL" as 5.
+// A "<x" or ">x" is taken as the grid takes it typed.
 const MIN_GRID_ROWS = 3;
-function legacyPreview(kind: "cal_ver" | "method_comparison", ctx: ImportContext, sheet: ImportSheet, m: ImportMapping, warnings: string[]): ImportPreview {
+function legacyPreview(spec: ImportSpec, ctx: ImportContext, sheet: ImportSheet, m: ImportMapping, warnings: string[]): ImportPreview {
+  const kind = spec.kind as "cal_ver" | "method_comparison";
   const mc = kind === "method_comparison";
-  const priIdx = sheet.headers.indexOf((mc ? m.primary : m.assigned)!);
-  const secIdx = sheet.headers.indexOf((mc ? m.comparison : m.measured)!);
+  const priKey = mc ? "primary" : "assigned", secKey = mc ? "comparison" : "measured";
+  const labelOf = (k: string) => spec.fields.find((f) => f.key === k)!.label;
+  const priIdx = sheet.headers.indexOf(m[priKey]!);
+  const secIdx = sheet.headers.indexOf(m[secKey]!);
   const idIdx = (mc ? m.sampleId : m.levelLabel) ? sheet.headers.indexOf((mc ? m.sampleId : m.levelLabel)!) : -1;
   const priName = mc ? "Primary" : "Assigned", secName = mc ? "Comparison" : "Measured";
   const rejected: RowProblem[] = [];
   const legacyWarnings: string[] = [];
   const used: ParsedRow[] = [];
   const exampleRows: number[] = [];
+  const cellOfRead = (n: ReadValue): EntryCell => ("value" in n ? n.value : "censored" in n ? n.censored : null);
   let read = 0;
   for (const r of sheet.rows) {
     if (r.example) { exampleRows.push(r.number); continue; }
@@ -720,15 +741,14 @@ function legacyPreview(kind: "cal_ver" | "method_comparison", ctx: ImportContext
     const priVal = String(r.cells[priIdx] ?? "").trim();
     const secVal = String(r.cells[secIdx] ?? "").trim();
     if (!priVal && !secVal) { rejected.push({ row: r.number, reason: "No values in the chosen columns; left out." }); continue; }
+    const pri = readNumberCell(priVal, true), sec = readNumberCell(secVal, true);
     const reasons: string[] = [];
-    if (!priVal) reasons.push(`Row ${r.number}: Missing ${priName} value.`);
-    else if (isNaN(parseFloat(priVal))) reasons.push(`Row ${r.number}: "${priVal}" is not a valid number.`);
-    else if (parseFloat(priVal) < 0) legacyWarnings.push(`Row ${r.number}: Negative value (${priVal}) in ${priName} column.`);
-    if (!secVal) reasons.push(`Row ${r.number}: Missing ${secName} value.`);
-    else if (isNaN(parseFloat(secVal))) reasons.push(`Row ${r.number}: "${secVal}" is not a valid number.`);
-    else if (parseFloat(secVal) < 0) legacyWarnings.push(`Row ${r.number}: Negative value (${secVal}) in ${secName} column.`);
+    if ("error" in pri) reasons.push(`${labelOf(priKey)} ${pri.error}.`);
+    else if ("value" in pri && pri.value < 0) legacyWarnings.push(`Row ${r.number}: Negative value (${priVal}) in ${priName} column.`);
+    if ("error" in sec) reasons.push(`${labelOf(secKey)} ${sec.error}.`);
+    else if ("value" in sec && sec.value < 0) legacyWarnings.push(`Row ${r.number}: Negative value (${secVal}) in ${secName} column.`);
     if (reasons.length) { reasons.forEach((reason) => rejected.push({ row: r.number, reason })); continue; }
-    used.push({ row: r.number, v: { pri: parseFloat(priVal), sec: parseFloat(secVal) }, shown: { id: idIdx >= 0 ? String(r.cells[idIdx] ?? "") : "", pri: priVal, sec: secVal } });
+    used.push({ row: r.number, v: { pri: cellOfRead(pri), sec: cellOfRead(sec) }, shown: { id: idIdx >= 0 ? String(r.cells[idIdx] ?? "") : "", pri: priVal, sec: secVal } });
   }
   const names = ctx.instrumentNames;
   let points: EntryDataPoint[];
@@ -738,22 +758,21 @@ function legacyPreview(kind: "cal_ver" | "method_comparison", ctx: ImportContext
     points = used.map((row, i) => ({
       level: i + 1,
       expectedValue: null,
-      instrumentValues: { [inst1]: row.v.pri as number, [inst2]: row.v.sec as number, ...Object.fromEntries(names.slice(2).map((n) => [n, null])) },
+      instrumentValues: { [inst1]: row.v.pri as EntryCell, [inst2]: row.v.sec as EntryCell, ...Object.fromEntries(names.slice(2).map((n) => [n, null])) },
     }));
   } else {
     const inst1 = names[0] || "Instrument 1";
     points = used.map((row, i) => ({
       level: i + 1,
-      expectedValue: row.v.pri as number,
-      instrumentValues: { [inst1]: row.v.sec as number, ...Object.fromEntries(names.slice(1).map((n) => [n, null])) },
+      expectedValue: row.v.pri as EntryCell,
+      instrumentValues: { [inst1]: row.v.sec as EntryCell, ...Object.fromEntries(names.slice(1).map((n) => [n, null])) },
     }));
   }
   while (points.length < MIN_GRID_ROWS) points.push({ level: points.length + 1, expectedValue: null, instrumentValues: Object.fromEntries(names.map((n) => [n, null])) });
   const blocking = rejected.some((p) => !p.reason.startsWith("No values"));
-  const have = mc ? points.filter((dp) => names.filter((n) => dp.instrumentValues[n] !== null && dp.instrumentValues[n] !== undefined).length >= 2).length
-    : ctx.studyType === "cal_ver_correlation"
-    ? points.filter((dp) => dp.expectedValue !== null && names.filter((n) => dp.instrumentValues[n] != null).length >= 2).length
-    : points.filter((dp) => dp.expectedValue !== null && names.some((n) => dp.instrumentValues[n] !== null && dp.instrumentValues[n] !== undefined)).length;
+  const has = (v: unknown) => v !== null && v !== undefined;
+  const have = mc ? points.filter((dp) => names.filter((n) => has(dp.instrumentValues[n])).length >= 2).length
+    : points.filter((dp) => has(dp.expectedValue) && names.some((n) => has(dp.instrumentValues[n]))).length;
   return {
     kind, rowsRead: read, used, rejected, exampleRows, warnings: [...warnings, ...legacyWarnings.slice(0, 5)], blocking,
     have, need: minFilledFor(ctx.studyType), unit: mc ? "sample" : "level", result: { forms: { grid: { points } } },
@@ -766,6 +785,18 @@ function build(spec: ImportSpec, ctx: ImportContext, rows: ParsedRow[], current:
   const rejected: RowProblem[] = [];
   const reject = (row: ParsedRow, reason: string) => rejected.push({ row: row.row, reason });
   switch (spec.kind) {
+    case "cal_ver_correlation": {
+      // Every analyzer the study has, one column each; the level label kept as the grid keeps a typed one (customLabel).
+      const names = ctx.instrumentNames;
+      const points: EntryDataPoint[] = rows.map((r, i) => ({
+        level: i + 1, expectedValue: cellOf(r.v.assigned),
+        instrumentValues: Object.fromEntries(names.map((n) => [n, cellOf(r.v[`measured:${n}`] ?? null)])),
+        ...(typeof r.v.level === "string" && r.v.level ? { customLabel: r.v.level } : {}),
+      }));
+      while (points.length < MIN_GRID_ROWS) points.push({ level: points.length + 1, expectedValue: null, instrumentValues: Object.fromEntries(names.map((n) => [n, null])) });
+      const have = points.filter((dp) => dp.expectedValue !== null && names.filter((n) => dp.instrumentValues[n] != null).length >= 2).length;
+      return { result: { forms: { grid: { points } } }, rejected, have, need: minFilledFor("cal_ver_correlation"), unit: "level" };
+    }
     case "qualitative": {
       const names = ctx.instrumentNames;
       const cmp = spec.fields.filter((f) => f.key.startsWith("cmp:") && m[f.key]).map((f) => f.key.slice(4));

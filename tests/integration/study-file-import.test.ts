@@ -234,10 +234,18 @@ async function main() {
   }));
   const calRows: Array<[number, number]> = [[50, 51.2], [100, 99.4], [200, 203.1], [300, 297.8], [400, 405]];
   const mcRows: Array<[number, number]> = [[102.5, 101.8], [88, 89.1], [140.2, 139.7], [65.3, 66], [210, 207.4]];
+  // Calibration verification + correlation: all three analyzers filled, the level label kept, a less-than result where the
+  // grid takes one.
+  const cvcNames = ["Made-up Analyzer A", "Made-up Analyzer B", "Made-up Analyzer C"];
+  const cvcRows: Array<[string, number, number, number | ReturnType<typeof C>, number]> = [["Cal 1", 5, 5.2, C(5), 4.9], ["Cal 2", 50, 51.1, 49.6, 50.4], ["Cal 3", 150, 148.9, 151.2, 150.8], ["Cal 4", 300, 303.5, 297.7, 301.2], ["Cal 5", 450, 446.2, 455.1, 452.3]];
 
   const cases: RCase[] = [
     { kind: "cal_ver", ctx: { studyType: "cal_ver" }, typed: gridPoints(calRows, ctxBase.instrumentNames, "cal"), current: {}, rows: calRows.map(([a, b], i) => [`L${i + 1}`, a, b]),
       save: (r) => studyOf("cal_ver", r, ctxBase.instrumentNames) },
+    { kind: "cal_ver_correlation", ctx: { studyType: "cal_ver_correlation", instrumentNames: cvcNames },
+      typed: cvcRows.map(([label, a, x, y, z], i) => ({ level: i + 1, expectedValue: a, instrumentValues: { [cvcNames[0]]: x, [cvcNames[1]]: y, [cvcNames[2]]: z }, customLabel: label })),
+      current: {}, rows: cvcRows.map(([label, a, x, y, z]) => [label, a, x, typeof y === "number" ? y : `<${(y as any).censor_value}`, z]),
+      save: (r) => studyOf("cal_ver_correlation", r, cvcNames, { material: "Made-up calibrator" }) },
     { kind: "method_comparison", ctx: { studyType: "method_comparison" }, typed: gridPoints(mcRows, ctxBase.instrumentNames, "mc"), current: {}, rows: mcRows.map(([a, b], i) => [`S${i + 1}`, a, b]),
       save: (r) => studyOf("method_comparison", r, ctxBase.instrumentNames) },
     { kind: "qualitative", ctx: { studyType: "method_comparison", assayType: "qualitative", categories: ["Reactive", "Nonreactive"], instrumentNames: catNames },
@@ -301,7 +309,7 @@ async function main() {
   // What the page holds after the import, as the form the save builds from.
   const formAfter = (c: RCase, r: any): any => {
     switch (c.kind) {
-      case "cal_ver": case "method_comparison": case "qualitative": return r.forms.grid.points;
+      case "cal_ver": case "cal_ver_correlation": case "method_comparison": case "qualitative": return r.forms.grid.points;
       case "pt_normals": { const f = ptForm(); for (const b of r.pt.module1) if (b.index === 0) f.instrument1.ptValues = numsOnly(b.values); return f; }
       case "pt_two_instrument": return { ...ptForm(), instrument1: { ...ptForm().instrument1, ptValues: [...NORMALS] }, module2Rows: r.pt.module2 };
       case "pt_lot_change": return { ...ptForm(), instrument1: { ...ptForm().instrument1, ptValues: [...NORMALS] }, module3Rows: r.pt.module3, skipModule3: false };
@@ -315,6 +323,7 @@ async function main() {
     const ctx = { ...ctxBase, ...c.ctx } as Ctx;
     const typedStudy = c.save(c.typed, "typed");
     const typedResults = computeStudyResults(typedStudy);
+    check(`R ${c.kind}: the typed study is one the results page can evaluate`, !(typedResults as any)?.notEvaluable, canon(typedResults).slice(0, 200));
     const got = await importAll(c.kind, ctx, c.rows, c.current);
     for (const how of ["csv", "xlsx"] as const) {
       const g = got[how];
@@ -418,7 +427,7 @@ async function main() {
   }
   function ctx0() { return { ...ctxBase, studyType: "ref_interval" } as any; }
 
-  // ── L. The older imports, exactly as main had them ─────────────────────────────────────────────────────────────────
+  // ── L. The older imports against main's code: the same reading, columns and fill for good files; values read strictly ──
   {
     const files: Array<[string, string, string[], Record<string, string>?]> = [
       ["cal_ver", "Level,Expected,Run 1\r\n1,0.3,0.31\r\n2,7.0,7.37\r\n\r\n3,13.8,14.25\r\n", ["Made-up Analyzer A", "Made-up Analyzer B"]],
@@ -428,7 +437,9 @@ async function main() {
       ["method_comparison", "Sample ID,Primary Result,Comparison Result\nS1,102.5,101.8\nS2,88,89.1\nS3,-4,5\n", ["Made-up Analyzer A", "Made-up Analyzer B", "Made-up Analyzer C"]],
       ["method_comparison", "Specimen,Value A,Value B\n\"S,1\",1,2\nS2,3,4\n", ["Made-up Analyzer A", "Made-up Analyzer B"]],
       ["method_comparison", "id,x,y\n1,2,3\n", ["Made-up Analyzer A", "Made-up Analyzer B"]],
+      ["method_comparison", "Sample ID,Primary Result,Comparison Result\nS1,98.6 mg/dL,99.1\nS2,\"1,250\",1240\nS3,12.5,12.4\n", ["Made-up Analyzer A", "Made-up Analyzer B"]],
     ];
+    const rowsIn = (errors: string[]) => [...new Set(errors.map((e) => Number(/^Row (\d+):/.exec(e)?.[1])))].sort((a, b) => a - b);
     files.forEach(([studyType, text, names, chosen], i) => {
       const kind = studyType as "cal_ver" | "method_comparison";
       const spec = lib.importSpec(kind, { ...ctxBase, studyType, instrumentNames: names } as any);
@@ -442,11 +453,39 @@ async function main() {
       const mp = lib.mappingProblems(spec, sheet.headers, mapping);
       if (mp.length) { check(`L${i + 1}c. ${studyType}: the same mapping problem stops it`, !old.ok, mp.join(" ")); return; }
       const p = lib.previewImport(spec, { ...ctxBase, studyType, instrumentNames: names } as any, sheet, mapping, {}, "x.csv");
-      const blocking = p.rejected.filter((r) => !r.reason.startsWith("No values")).map((r) => r.reason);
-      check(`L${i + 1}c. ${studyType}: the same rows stop the import, with main's words`, canon(blocking.slice(0, 10)) === canon(old.errors.slice(0, 10)) && p.blocking === old.errors.length > 0, `${canon(blocking)} vs ${canon(old.errors)}`);
-      check(`L${i + 1}d. ${studyType}: the same warnings`, canon(p.warnings) === canon(old.warnings), `${canon(p.warnings)} vs ${canon(old.warnings)}`);
-      check(`L${i + 1}e. ${studyType}: the grid filled exactly as main filled it`, canon(p.result.forms.grid!.points) === canon(old.points), firstDiff(old.points, p.result.forms.grid!.points));
+      const ours = p.rejected.filter((r) => !r.reason.startsWith("No values"));
+      const ourRows = [...new Set(ours.map((r) => r.row))];
+      check(`L${i + 1}c. ${studyType}: every row main refused is still refused`, rowsIn(old.errors).every((r) => ourRows.includes(r)), `${canon(ourRows)} vs ${canon(rowsIn(old.errors))}`);
+      if (!ours.length) {
+        check(`L${i + 1}d. ${studyType}: a good file: the same warnings`, canon(p.warnings) === canon(old.warnings), `${canon(p.warnings)} vs ${canon(old.warnings)}`);
+        check(`L${i + 1}e. ${studyType}: a good file: the grid filled exactly as main filled it`, canon(p.result.forms.grid!.points) === canon(old.points), firstDiff(old.points, p.result.forms.grid!.points));
+      } else {
+        check(`L${i + 1}d. ${studyType}: a row that can't be used still stops the import`, p.blocking && old.errors.length + ours.length > 0);
+      }
     });
+
+    // The old behaviour is gone: main read "1,5" as 1, "5 mg/dL" as 5, "98.6 mg/dL" as 98.6 and "1,250" as 1, and imported them.
+    const [, tabText, tabNames] = files[2];
+    const tabOld = mainValidateAndImport("cal_ver", mainCsv(tabText).headers, mainCsv(tabText).rows, mainAutoMap("cal_ver", mainCsv(tabText).headers), tabNames);
+    check("L9a. main's import took \"1,5\" as 1 and \"5 mg/dL\" as 5 with no error", tabOld.ok && tabOld.points[2].expectedValue === 1 && tabOld.points[2].instrumentValues["Made-up Analyzer A"] === 5, canon(tabOld.points[2]));
+    const tabSpec = lib.importSpec("cal_ver", { ...ctxBase, studyType: "cal_ver", instrumentNames: tabNames } as any);
+    const tabSheet = lib.legacyCsvSheet(tabText) as any;
+    const tabNew = lib.previewImport(tabSpec, { ...ctxBase, studyType: "cal_ver", instrumentNames: tabNames } as any, tabSheet, lib.startingMapping(tabSpec, tabSheet.headers, null).mapping, {}, "x.csv");
+    const tabWhy = tabNew.rejected.filter((r) => r.row === 4).map((r) => r.reason).join(" | ");
+    check("L9b. now both are refused on row 4 with the reasons every kind gives, and the file can't be imported", tabNew.blocking
+      && /Assigned\/Expected value "1,5" uses a comma as the decimal mark; write it with a point \(1\.5\)\./.test(tabWhy)
+      && /Measured\/Instrument result "5 mg\/dL" has units or text after the number; put only the number in the cell\./.test(tabWhy), tabWhy);
+    const [, mcText, mcNames] = files[7];
+    const mcOld = mainValidateAndImport("method_comparison", mainCsv(mcText).headers, mainCsv(mcText).rows, mainAutoMap("method_comparison", mainCsv(mcText).headers), mcNames);
+    check("L9c. main's method comparison import took \"98.6 mg/dL\" as 98.6 and \"1,250\" as 1 with no error", mcOld.ok && mcOld.points[0].instrumentValues["Made-up Analyzer A"] === 98.6 && mcOld.points[1].instrumentValues["Made-up Analyzer A"] === 1, canon(mcOld.points.slice(0, 2)));
+    const mcSpec = lib.importSpec("method_comparison", { ...ctxBase, studyType: "method_comparison", instrumentNames: mcNames } as any);
+    const mcSheet = lib.legacyCsvSheet(mcText) as any;
+    const mcNew = lib.previewImport(mcSpec, { ...ctxBase, studyType: "method_comparison", instrumentNames: mcNames } as any, mcSheet, lib.startingMapping(mcSpec, mcSheet.headers, null).mapping, {}, "x.csv");
+    const mcWhy = mcNew.rejected.map((r) => `${r.row}:${r.reason}`).join(" | ");
+    check("L9d. now both are refused with their reasons, and the file can't be imported", mcNew.blocking
+      && /2:Primary instrument result "98\.6 mg\/dL" has units or text after the number/.test(mcWhy) && /3:Primary instrument result "1,250" has a comma; write numbers with no thousands separator/.test(mcWhy), mcWhy);
+    const cen = lib.previewImport(tabSpec, { ...ctxBase, studyType: "cal_ver", instrumentNames: tabNames } as any, lib.legacyCsvSheet("Lvl\tTarget\tObserved\n1\t5\t<5\n2\t50\t51\n3\t100\t>99\n") as any, { assigned: "Target", measured: "Observed" }, {}, "x.csv");
+    check("L9e. a less-than or greater-than result goes in as the grid takes it typed", !cen.blocking && (cen.result.forms.grid!.points[0].instrumentValues["Made-up Analyzer A"] as any)?.censor_direction === "below" && (cen.result.forms.grid!.points[2].instrumentValues["Made-up Analyzer A"] as any)?.censor_direction === "above");
   }
 
   // ── S. The server ──────────────────────────────────────────────────────────────────────────────────────────────────

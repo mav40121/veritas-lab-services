@@ -274,7 +274,7 @@ export function StudyImportDialog({ open, onClose, labId, ctx, current, hasDataF
             {blockingReasons.length > 0 && (
               <div className={ERROR_BOX}>
                 <div className="flex items-center gap-1.5 mb-1"><XCircle size={13} className="text-red-600" /><span className="text-xs font-medium text-red-700 dark:text-red-400">Errors - fix before importing</span></div>
-                {blockingReasons.slice(0, 10).map((r, i) => <p key={i} className="text-xs text-red-600 dark:text-red-400">{r.reason}</p>)}
+                {blockingReasons.slice(0, 10).map((r, i) => <p key={i} className="text-xs text-red-600 dark:text-red-400">Row {r.row}: {r.reason}</p>)}
               </div>
             )}
             {hasData && !confirmReplace && (
