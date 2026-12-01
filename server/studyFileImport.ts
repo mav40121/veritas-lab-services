@@ -55,9 +55,8 @@ export function recordStudyFileImports(req: any, studyId: number, labId: number,
 
 export function registerStudyImportRoutes(app: Express, deps: { authMiddleware: any; labScopeMiddleware: any; requireWriteAccess: any; requireModuleEdit: (mod: string) => any }) {
   const { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit } = deps;
-  const BASE = "/api/labs/:labId/veritacheck/import-mappings";
-
-  app.get(BASE, authMiddleware, labScopeMiddleware, (req: any, res) => {
+  // Paths written out literally (not from a constant) so scripts/audit-labscoped-write-routes.mjs can match the client's PUT.
+  app.get("/api/labs/:labId/veritacheck/import-mappings", authMiddleware, labScopeMiddleware, (req: any, res) => {
     const rows = sqlite().prepare(
       "SELECT import_kind, mapping_json, updated_at, updated_by_name FROM veritacheck_import_mappings WHERE lab_id = ? ORDER BY import_kind"
     ).all(req.scope.labId) as any[];
@@ -71,7 +70,7 @@ export function registerStudyImportRoutes(app: Express, deps: { authMiddleware: 
     res.json({ mappings });
   });
 
-  app.put(`${BASE}/:kind`, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit("veritacheck"), (req: any, res) => {
+  app.put("/api/labs/:labId/veritacheck/import-mappings/:kind", authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit("veritacheck"), (req: any, res) => {
     if (req.scope?.viaVlsSupport) return res.status(403).json({ error: "Veritas support can't import a laboratory's results.", code: "VLS_SUPPORT_CANNOT_SIGN" });
     const kind = String(req.params.kind);
     if (!isStudyImportKind(kind)) return res.status(400).json({ error: "VeritaCheck has no import of that kind.", code: "BAD_IMPORT_KIND" });
