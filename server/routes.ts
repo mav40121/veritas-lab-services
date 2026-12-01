@@ -58,6 +58,7 @@ import { entireLabFlag, sanitizeSpecialties, expandEntireLabRoles, cms209Gaps, w
 import { computeCoverageForLab, setLinearityExemption, alignStudyToAnalyte, resolvePresetMapAnalyte, presetCorroboratesName, studyNeedsAttribution, analyteMatch, stampMapDatesFromStudies, recordOutsideStudies, voidOutsideRecord } from "./veritacheckCoverage";
 // B14a: the laboratory's locked acceptance criteria, checked on every study save (server/labAcceptanceCriteria.ts).
 import { studySaveGate, afterStudySave, carryCriterionOverrideToAmendment, attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
+import { carryDeviationsToAmendment, attachDeviationsForPdf } from "./studyProtocolDeviations";
 import { buildCoverageReportRows, generateCoverageReportExcel } from "./coverageReport";
 import { CATEGORY_TO_MAP_FIELD, analyteFromTaskName, MAP_SIGNOFF_FIELDS } from "./veritatrackMapSync";
 import { evaluateManualDiff } from "./rumke";
@@ -14162,6 +14163,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     `).run(req.userId, now, studyRow.id);
     const newId = Number((ins as any).lastInsertRowid);
     carryCriterionOverrideToAmendment((db as any).$client, studyRow.id, newId); // B14a: the override record goes with the criterion
+    carryDeviationsToAmendment((db as any).$client, studyRow.id, newId); // B14a part 3: and the deviations, so the amendment's record is whole
     const newRow = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(newId);
     res.json(newRow);
   }
@@ -14478,6 +14480,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (cliaLabName) { (study as any)._labName = cliaLabName; }
       // B14a: a locked criterion set aside prints from the study's own row in the signed-in lab, never from the request body.
       attachCriterionOverrideForPdf((db as any).$client, study, resolvedLabId);
+      attachDeviationsForPdf((db as any).$client, study, resolvedLabId); // B14a part 3: its protocol deviations, the same way
       // A public sample report names the demo fixture. No signed-in lab, so its CLIA comes from the fixture, and only for that exact pair.
       if (!cliaNumber && !cliaLabName) cliaNumber = fixtureCliaForSampleReport(study);
 
@@ -45650,6 +45653,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // VeritaCheck acceptance criteria a laboratory sets and locks (/api/labs/:labId/veritacheck/acceptance-criteria; B14a)
   const { registerLabAcceptanceCriteriaRoutes } = await import('./labAcceptanceCriteria');
   registerLabAcceptanceCriteriaRoutes(app, authMiddleware, requireWriteAccess);
+  // Protocol deviations recorded on a VeritaCheck study (/api/labs/:labId/studies/:id/deviations; B14a part 3)
+  const { registerStudyDeviationRoutes } = await import('./studyProtocolDeviations');
+  registerStudyDeviationRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit);
   const { registerStainLogRoutes } = await import('./stainLog');
   registerStainLogRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess);
   const { registerBlankFormRoutes } = await import('./veritadcBlankForms');

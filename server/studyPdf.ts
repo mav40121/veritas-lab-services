@@ -14,6 +14,7 @@ import { computeStudyResults, notEvaluableReason } from "../client/src/lib/study
 import { labLocalDate } from "./dateLocal";
 import { ownMapInstrument } from "./verificationLinks";
 import { attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
+import { attachDeviationsForPdf } from "./studyProtocolDeviations";
 
 export function studyRowToClient(row: any): any {
   if (!row) return row;
@@ -143,6 +144,7 @@ export async function buildStudyPdf(sqlite: any, row: any, lab: any, owner: any)
   if (notEvaluable) throw new Error(notEvaluable);
   if (lab?.lab_name) study._labName = lab.lab_name;
   attachCriterionOverrideForPdf(sqlite, study, row?.lab_id ?? null);
+  attachDeviationsForPdf(sqlite, study, row?.lab_id ?? null);
   if (study.instrumentMeta) {
     const resolved = resolveInstrumentDisplay(sqlite, study.instrumentMeta, row);
     if (resolved) study._instrumentDisplay = resolved;

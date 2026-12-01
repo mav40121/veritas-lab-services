@@ -101,6 +101,9 @@ const ALWAYS: Record<string, string> = {
   "PUT /api/labs/:labId/veritacheck/acceptance-criteria": "change the lab's acceptance criteria",
   "POST /api/labs/:labId/veritacheck/acceptance-criteria/reset": "change the lab's acceptance criteria",
   "POST /api/labs/:labId/veritacheck/acceptance-criteria/lock": "lock or unlock the lab's acceptance criteria",
+  // B14a part 3: a protocol deviation is part of the study's record, which is the lab's (server/studyProtocolDeviations.ts).
+  "POST /api/labs/:labId/studies/:id/deviations": "record a study's protocol deviation",
+  "DELETE /api/labs/:labId/studies/:id/deviations/:deviationId": "take back a study's protocol deviation",
   // VeritaMap
   "POST /api/labs/:labId/veritamap/maps/:id/analyte-values/:analyte/mec-review": "record MEC review of critical values",
   "POST /api/labs/:labId/veritamap/maps/:id/analyte-values/:analyte/attest-ref": "attest a reference range",

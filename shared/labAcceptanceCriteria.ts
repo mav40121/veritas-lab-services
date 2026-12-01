@@ -47,6 +47,7 @@ export const SOURCE_MAX = 300;
 export const UNIT_MAX = 30;
 export const ANALYTE_MAX = 80;
 export const REASON_MAX = 1000;
+export const DEVIATION_TEXT_MAX = 2000;
 
 /** "Creatinine (±10% or ±0.2 mg/dL)" -> "Creatinine". */
 export function analyteOfPresetLabel(label: string): string {
@@ -336,4 +337,25 @@ export function fieldsSummary(f: LabCriterionFields | null, cliaTea: TeaCriterio
   ];
   if (f.source) parts.push(`source: ${f.source}`);
   return parts.join("; ");
+}
+
+// ── Protocol deviations ─────────────────────────────────────────────────────────────────────────────────────────────
+
+export const DEVIATION_KINDS = {
+  fewer_replicates: "Fewer replicates or runs than the protocol",
+  fewer_days: "Fewer days than the protocol",
+  specimen_substituted: "Specimen substituted",
+  run_order_changed: "Run order changed",
+  other: "Other",
+} as const;
+export type DeviationKind = keyof typeof DEVIATION_KINDS;
+export const isDeviationKind = (k: unknown): k is DeviationKind => typeof k === "string" && Object.prototype.hasOwnProperty.call(DEVIATION_KINDS, k);
+
+export interface DeviationRow {
+  id: number; kind: DeviationKind; kind_other: string | null; done_instead: string; justification: string;
+  recorded_by_name: string | null; recorded_at: string; carried_from_id: number | null;
+}
+export function deviationKindText(d: { kind: string; kind_other?: string | null }): string {
+  if (d.kind === "other") return d.kind_other ? `Other: ${d.kind_other}` : "Other";
+  return (DEVIATION_KINDS as Record<string, string>)[d.kind] ?? d.kind;
 }

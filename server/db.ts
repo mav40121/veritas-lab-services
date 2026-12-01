@@ -9216,6 +9216,7 @@ sqlite.exec(`
 //   lab_acceptance_criteria_history  every change, back to default, removal, lock and unlock (before and after as JSON with text).
 //   labs.acceptance_criteria_locked  the lock; studies.criterion_override_* a study saved under the lock with another value, and
 //   studies.lab_criterion_analyte the list analyte it was checked against.
+//   study_protocol_deviations        (part 3) protocol deviations recorded on a study (server/studyProtocolDeviations.ts).
 sqlite.exec(`
   CREATE TABLE IF NOT EXISTS lab_acceptance_criteria (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -9253,6 +9254,23 @@ sqlite.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_lab_acceptance_criteria_history_lab ON lab_acceptance_criteria_history(lab_id, id);
+
+  -- B14a part 3 (server/studyProtocolDeviations.ts): a protocol deviation recorded on a study. A record only; no verdict reads
+  -- it. carried_from_id names the original study's row an amendment copied it from.
+  CREATE TABLE IF NOT EXISTS study_protocol_deviations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    study_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    kind_other TEXT,
+    done_instead TEXT NOT NULL,
+    justification TEXT NOT NULL,
+    recorded_by_user_id INTEGER,
+    recorded_by_name TEXT,
+    recorded_at TEXT NOT NULL,
+    carried_from_id INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_study_protocol_deviations_study ON study_protocol_deviations(study_id);
 `);
 try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_lab_acceptance_criteria_key ON lab_acceptance_criteria(lab_id, analyte_key)`); } catch {}
 {
@@ -9269,6 +9287,9 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_lab_acceptance_criteria_
     add("lab_acceptance_criteria_history", sqlite.prepare("PRAGMA table_info(lab_acceptance_criteria_history)").all() as { name: string }[], [["lab_id", "INTEGER"], ["analyte", "TEXT"], ["action", "TEXT"], ["before_json", "TEXT"], ["after_json", "TEXT"],
       ["changed_by_user_id", "INTEGER"], ["changed_by_name", "TEXT"], ["created_at", "TEXT"]]);
     add("labs", sqlite.prepare("PRAGMA table_info(labs)").all() as { name: string }[], [["acceptance_criteria_locked", "INTEGER NOT NULL DEFAULT 0"], ["acceptance_criteria_locked_at", "TEXT"], ["acceptance_criteria_locked_by_user_id", "INTEGER"]]);
+    add("study_protocol_deviations", sqlite.prepare("PRAGMA table_info(study_protocol_deviations)").all() as { name: string }[], [["lab_id", "INTEGER"], ["study_id", "INTEGER"],
+      ["kind", "TEXT"], ["kind_other", "TEXT"], ["done_instead", "TEXT"], ["justification", "TEXT"], ["recorded_by_user_id", "INTEGER"], ["recorded_by_name", "TEXT"],
+      ["recorded_at", "TEXT"], ["carried_from_id", "INTEGER"]]);
     add("studies", sqlite.prepare("PRAGMA table_info(studies)").all() as { name: string }[], [["lab_criterion_analyte", "TEXT"], ["criterion_override_reason", "TEXT"], ["criterion_override_at", "TEXT"],
       ["criterion_override_by_user_id", "INTEGER"], ["criterion_override_by_name", "TEXT"], ["criterion_override_lab_value", "TEXT"]]);
   } catch {}
