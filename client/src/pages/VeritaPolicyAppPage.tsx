@@ -3,6 +3,7 @@ import { labTodayIso } from "@/lib/labDate";
 import { useAuth } from "@/components/AuthContext";
 import { ModuleHowToCard } from "@/components/ModuleHowToCard";
 import { useIsReadOnly } from "@/components/SubscriptionBanner";
+import { useDcManualLimit } from "@/hooks/useDcManualLimit";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -109,7 +110,9 @@ function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function VeritaPolicyAppPage() {
   const { user, isLoggedIn } = useAuth();
-  const isReadOnly = useIsReadOnly('veritapolicy');
+  // B17: an editor limited to chosen manuals changes nothing that covers the whole lab here (shared/dcManualLimit.ts).
+  const dcLimited = useDcManualLimit().limited;
+  const isReadOnly = useIsReadOnly('veritapolicy') || dcLimited;
   const { toast } = useToast();
 
   // Multi-Lab Tier 2 Phase 3.2b: route the in-app reads/writes to the

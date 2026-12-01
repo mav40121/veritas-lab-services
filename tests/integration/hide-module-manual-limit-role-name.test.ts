@@ -15,8 +15,9 @@
 //   5. hidden never edits, through the older unscoped route too (resolveSeatPermission reads Hidden as View)
 //   6. a Staff login with VeritaComp and VeritaDC hidden keeps its own competency records and read-and-sign list in My sign-offs
 //   7. the sweep: every lab route is classified, every module's lab-scoped reads are refused when hidden (all 15 at once), the
-//      kept reads exist, and the lab routes that skip labScopeMiddleware are the known ones (BYPASS_OUT=<file> lists the older
-//      unscoped module routes too)
+//      kept reads exist; the older routes with no lab in their path, and the lab routes without labScopeMiddleware, are judged
+//      in authMiddleware: every one of their module reads is refused, a write too, by the lab the request works in, while the
+//      bell, My sign-offs and export-all are not; only five known routes stay outside (BYPASS_OUT=<file> lists them)
 //   8. the shared rules read every stored shape; an existing seat with nothing hidden reads exactly as before
 //   Part 2, VeritaDC edit limited to chosen manuals (shared/dcManualLimit.ts, server/dcManualLimit.ts), checked in requireModuleEdit:
 //   9. the old gap (an editor changes any manual's document), then the owner limits an editor to Chemistry (audit row written)
@@ -223,7 +224,7 @@ async function main() {
     const KNOWN_UNSCOPED = ["export-all", "jurisdiction", "veritalab/cms116-draft", "veritatrack/worklist"];
     const unscoped = [...new Set(labRoutes.filter((r) => !r.scoped).map((r) => r.path.replace(/^\/api\/labs\/:labId\//, "")))];
     const surprise = unscoped.filter((p) => !KNOWN_UNSCOPED.some((k) => p === k || p.startsWith(k + "/")));
-    check("7d. the lab routes that skip labScopeMiddleware (and so the hidden check) are only the known ones", surprise.length === 0, surprise.join(", "));
+    check("7d. the lab routes that skip labScopeMiddleware are only the known ones (authMiddleware judges cms116-draft and worklist; export-all and jurisdiction are no module's)", surprise.length === 0, surprise.join(", "));
     // Hide every module for one person: every lab-scoped read of every module is refused, with no handler reached.
     const allHidden = Object.fromEntries(SEAT_MODULE_KEYS.map((k) => [k, "hidden"]));
     const hideAll = await call("PATCH", `${L}/members/${allMember}/permissions`, { permissions: { mode: "edit_all", overrides: allHidden } }, OWNER.token);
@@ -245,12 +246,52 @@ async function main() {
     const nonModule = await call("GET", `${L}/members`, undefined, ALLHID.token);
     const readiness = await call("GET", `${L}/readiness`, undefined, ALLHID.token);
     check("7i. routes that are no one module's (members, Inspection Readiness) are never refused as hidden", nonModule.j?.code !== "MODULE_HIDDEN" && readiness.j?.code !== "MODULE_HIDDEN", `${nonModule.s} ${readiness.s}`);
+    // The older routes with no lab in their path, and the lab routes without labScopeMiddleware: authMiddleware judges them over
+    // every lab the request could land in (server/moduleVisibility.ts hiddenModuleForOtherRoute).
+    const otherRoutes: Array<{ method: string; path: string; auth: boolean }> = [];
+    for (const layer of stack) {
+      if (!layer.route || typeof layer.route.path !== "string" || !layer.route.path.startsWith("/api/")) continue;
+      const names = layer.route.stack.map((s: any) => s.handle?.name);
+      if (names.includes("labScopeMiddleware")) continue;
+      for (const m of Object.keys(layer.route.methods)) otherRoutes.push({ method: m.toUpperCase(), path: layer.route.path, auth: names.includes("authMiddleware") });
+    }
+    const moduleOther = otherRoutes.filter((r) => vis.routeModule(r.path, r.method));
+    const KNOWN_NO_AUTH = ["GET /api/studies", "GET /api/studies/:id", "POST /api/studies", "GET /api/staff/specialties", "POST /api/veritalab/check-reminders"];
+    const noAuth = [...new Set(moduleOther.filter((r) => !r.auth).map((r) => `${r.method} ${r.path}`))];
+    check("7j. every older module route runs authMiddleware, where it is judged, but the known few that check sign-in themselves or are public",
+      noAuth.every((k) => KNOWN_NO_AUTH.includes(k)), noAuth.filter((k) => !KNOWN_NO_AUTH.includes(k)).join(", "));
+    const HA = { "X-Active-Lab-Id": String(labId) };
+    const otherReads = moduleOther.filter((r) => r.auth && r.method === "GET");
+    const notRefusedOther: string[] = [];
+    const byModuleOther: Record<string, number> = {};
+    for (const r of otherReads) {
+      const url = r.path.replace(":labId", String(labId)).replace(/:[A-Za-z_]+/g, "999999");
+      const res = await call("GET", url, undefined, ALLHID.token, HA);
+      const mod = vis.routeModule(r.path, "GET")!;
+      if (!(res.s === 403 && res.j?.code === "MODULE_HIDDEN" && res.j?.module === mod)) notRefusedOther.push(`${r.path} ${res.s} ${res.j?.code || ""}`);
+      else byModuleOther[mod] = (byModuleOther[mod] || 0) + 1;
+    }
+    check(`7k. every older module read is refused when hidden, cms116-draft and worklist included (${otherReads.length} routes)`,
+      notRefusedOther.length === 0 && otherReads.length > 100 && otherReads.some((r) => r.path.endsWith("/veritatrack/worklist")) && otherReads.some((r) => r.path.endsWith("/cms116-draft")), notRefusedOther.slice(0, 12).join(" | "));
+    check("7l. ... covering every module that has older routes", Object.keys(byModuleOther).length >= 12, JSON.stringify(byModuleOther));
+    const oldWrite = await call("POST", "/api/veritamap/maps", { name: "Made-up older write" }, ALLHID.token, HA);
+    const oldNoHeader = await call("GET", "/api/veritamap/maps", undefined, ALLHID.token);
+    check("7m. an older write is refused as hidden, and so is a read with no lab header (the default lab)", oldWrite.j?.code === "MODULE_HIDDEN" && oldNoHeader.j?.code === "MODULE_HIDDEN", `${oldWrite.s} ${oldNoHeader.s}`);
+    const oldLab1 = await call("GET", "/api/veritamap/maps", undefined, HIDER.token, H1);
+    const oldLab2 = await call("GET", "/api/veritamap/maps", undefined, HIDER.token, { "X-Active-Lab-Id": String(lab2) });
+    check("7n. an older route is judged by the lab it works in: refused where VeritaMap is hidden, answered in the other lab",
+      oldLab1.j?.code === "MODULE_HIDDEN" && oldLab2.s === 200, `${oldLab1.s} ${oldLab1.j?.code} / ${oldLab2.s} ${oldLab2.j?.code}`);
+    const peerOld = await call("GET", "/api/veritamap/maps", undefined, PEER.token, H1);
+    const ownerOld = await call("GET", "/api/veritamap/maps", undefined, OWNER.token, H1);
+    check("7o. others in the lab, and the owner, are answered on the older route", peerOld.s === 200 && ownerOld.s === 200, `${peerOld.s} ${ownerOld.s}`);
+    const bell = await call("GET", `/api/me/pending-staff-portal-items?lab_id=${labId}`, undefined, STAFF.token, H1);
+    const ownAgain = await call("GET", `/api/staff-portal-session/competencies?employee_id=${staffRoster}`, undefined, STAFF.token, H1);
+    check("7p. the bell and My sign-offs are no module's routes: a Staff login with VeritaComp and VeritaDC hidden still reads them", bell.s === 200 && ownAgain.s === 200, `${bell.s} ${ownAgain.s}`);
+    const exportAll = await call("GET", `${L}/export-all`, undefined, ALLHID.token);
+    check("7q. export-all (the owner's own full download) and jurisdiction are no module's: refused to a non-owner as before, never as hidden", exportAll.s === 403 && exportAll.j?.code !== "MODULE_HIDDEN", `${exportAll.s} ${JSON.stringify(exportAll.j)}`);
     if (process.env.BYPASS_OUT) {
-      const LEGACY = /^\/api\/(veritacheck|studies|veritamap|inventory|findings|veritatrack|veritacomp|competency|staff|pi|veritapolicy|veritapt|pt|veritalab|veritascan|staffing-studies|productivity|veritaops|scheduling|staffing-grid|iqcp|system-documents)(\/|$)/;
-      const older: string[] = [];
-      for (const layer of stack) if (layer.route && typeof layer.route.path === "string" && LEGACY.test(layer.route.path)) for (const m of Object.keys(layer.route.methods)) older.push(`${m.toUpperCase()} ${layer.route.path}`);
-      fs.writeFileSync(process.env.BYPASS_OUT, ["# lab routes without labScopeMiddleware", ...unscoped, "", "# older unscoped module routes", ...older].join("\n"));
-      console.log(`(wrote ${unscoped.length} + ${older.length} bypassing routes to ${process.env.BYPASS_OUT})`);
+      fs.writeFileSync(process.env.BYPASS_OUT, ["# lab routes without labScopeMiddleware", ...unscoped, "", "# older module routes without authMiddleware", ...noAuth].join("\n"));
+      console.log(`(wrote ${unscoped.length} + ${noAuth.length} routes outside the hidden check to ${process.env.BYPASS_OUT})`);
     }
 
     // ── 8. The shared rules ──
@@ -387,6 +428,10 @@ async function main() {
     check("13c. nothing refused was stored", JSON.stringify(permsOf(dcSeat)) === before13, JSON.stringify(permsOf(dcSeat)));
     const meDc = await call("GET", `${L}/members`, undefined, OWNER.token);
     check("13d. the Members page reads the limit back", JSON.stringify((meDc.j.members as any[]).find((m) => m.user_id === DC_ED.id)?.seat_permissions?.dcManuals) === JSON.stringify([chem]));
+    const myLimit = ((await call("GET", "/api/labs/me", undefined, DC_ED.token)).j as any[]).find((m) => m.labId === labId)?.dcManualLimit;
+    const ownerLimit = ((await call("GET", "/api/labs/me", undefined, OWNER.token)).j as any[]).find((m) => m.labId === labId)?.dcManualLimit;
+    check("13e. GET /api/labs/me gives the VeritaDC screens the manuals the editor may change (sub-manuals included); null for the owner",
+      Array.isArray(myLimit) && myLimit.includes(chem) && myLimit.includes(chemSub) && !myLimit.includes(hem) && ownerLimit === null, JSON.stringify({ myLimit, ownerLimit }));
 
     // 14. The sweep: every VeritaDC write that needs edit, aimed outside the chosen manuals, is refused.
     const fill = (p: string) => p.replace(":labId", String(labId))

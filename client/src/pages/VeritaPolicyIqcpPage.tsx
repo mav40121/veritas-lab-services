@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import { useIsReadOnly } from "@/components/SubscriptionBanner";
+import { useDcManualLimit } from "@/hooks/useDcManualLimit";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { VeritaPolicyTabs } from "@/components/VeritaPolicyTabs";
@@ -132,7 +133,9 @@ function StatusPill({ status }: { status: string }) {
 
 function PlanList({ plans, loading, onNew, onOpen, onDeleted, jsonMut, labId }: any) {
   // #84 Phase 3: building an IQCP is VeritaPolicy setup.
-  const isReadOnly = useIsReadOnly("veritapolicy");
+  // B17: an editor limited to chosen manuals changes nothing that covers the whole lab here (shared/dcManualLimit.ts).
+  const dcLimited = useDcManualLimit().limited;
+  const isReadOnly = useIsReadOnly("veritapolicy") || dcLimited;
   const { toast } = useToast();
   const del = async (id: number) => {
     if (!confirm("Delete this IQCP plan and its worksheets?")) return;
@@ -298,7 +301,9 @@ const STEPS = [
 function PlanBuilder({ planId, bank, labId, jsonMut, onBack }: any) {
   // #84 Phase 3: a view-only login (e.g. a Staff login) reads the plan; the
   // worksheets are disabled, so nothing turns dirty and no autosave fires.
-  const isReadOnly = useIsReadOnly("veritapolicy");
+  // B17: an editor limited to chosen manuals changes nothing that covers the whole lab here (shared/dcManualLimit.ts).
+  const dcLimited = useDcManualLimit().limited;
+  const isReadOnly = useIsReadOnly("veritapolicy") || dcLimited;
   const { toast } = useToast();
   const planUrl = `/api/labs/${labId}/iqcp/plans/${planId}`;
   // The worksheets fill only from a read made after the plan opened (Sampson 2026-11-11, the stale-reopen class):

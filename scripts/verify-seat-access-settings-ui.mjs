@@ -8,7 +8,9 @@
 //   R1. the owner gives the writer the role name "Quality Manager"; the row shows it, the page says a role name is a label only,
 //       and the access rights are unchanged (the writer's seat permissions are byte for byte the same)
 //   W1. signed in as the writer: the menu and the All Modules page leave VeritaMap out, VeritaMap's page shows the hidden notice,
-//       and a VeritaDC upload into Hematology is refused with the chosen manual named
+//       a VeritaDC upload into Hematology is refused with the chosen manual named, and the older /api/veritamap route is refused too
+//   V1. VeritaDC's My Documents as the writer, light and dark: a Chemistry document keeps its controls, a Hematology one shows
+//       none, whole-lab settings are not offered, and the upload dialog offers only Chemistry; the owner still sees them all
 //   D1. the Members page and the Module access dialog in dark mode
 //   P1. the same at phone width (390 px): the dialog fits the screen, no sideways scroll inside it
 // Localhost only. Screenshots go to OUT. Run (from the repo):
@@ -127,7 +129,50 @@ const memberId = Number(sql("SELECT id FROM lab_members WHERE lab_id = ? AND use
     return { s: r.status, j: await r.json().catch(() => ({})) };
   }, [BASE, WRITER.token, LAB, hem]);
   check("W1c. a VeritaDC upload into Hematology is refused, naming Chemistry", up.s === 403 && up.j.code === "MANUAL_NOT_ALLOWED" && /Made-up Chemistry/.test(up.j.error || ""), JSON.stringify(up));
+  const older = await call("GET", "/api/veritamap/maps", undefined, WRITER.token);
+  check("W1e. the older /api/veritamap/maps route is refused for the writer too (403 MODULE_HIDDEN)", older.status === 403 && older.body.code === "MODULE_HIDDEN", JSON.stringify(older));
   await vm.context().close();
+}
+
+// V1. VeritaDC's My Documents as the writer limited to Chemistry: a Chemistry document keeps its controls, a Hematology one shows
+// none (submit, rename, move, archive, new version, approve, reject), settings that cover the whole lab are gone, and a new
+// document can go only into Chemistry. The owner, beside it, sees the Hematology controls.
+{
+  const upload = async (title, manual) => {
+    const fd = new FormData(); fd.append("file", new Blob([`Made-up procedure ${title}\n`], { type: "text/plain" }), "made-up.txt"); fd.append("title", title); fd.append("manual_id", String(manual));
+    const r = await fetch(`${BASE}${P}/documents`, { method: "POST", headers: { Authorization: `Bearer ${OWNER.token}` }, body: fd });
+    return (await r.json().catch(() => ({}))).id;
+  };
+  const chemDoc = await upload("Made-up Glucose procedure", chem), hemDoc = await upload("Made-up CBC procedure", hem);
+  check("V1. setup: a draft document in each manual", chemDoc > 0 && hemDoc > 0, JSON.stringify({ chemDoc, hemDoc }));
+  const ARCHIVE = 'button[title="Archive (retire from the active list)"]', MOVE = 'button[title="Move to a different manual"]', RENAME = 'button[title="Rename / edit metadata"]';
+  for (const mode of ["light", "dark"]) {
+    const dc = await openAs(WRITER, `/labs/${LAB}/veritapolicy-app/my-policies`, mode);
+    const chemRow = dc.locator("tr", { hasText: "Made-up Glucose procedure" }).first(), hemRow = dc.locator("tr", { hasText: "Made-up CBC procedure" }).first();
+    await chemRow.waitFor({ timeout: 25000 }).catch(() => {});
+    const shown = async (row, sel) => (await row.locator(sel).count()) > 0 && await row.locator(sel).first().isVisible().catch(() => false);
+    const submitIn = async (row) => await row.getByRole("button", { name: /Submit/ }).first().isVisible().catch(() => false);
+    check(`V1a. ${mode}: the Chemistry document shows submit, rename, move and archive`, await submitIn(chemRow) && await shown(chemRow, RENAME) && await shown(chemRow, MOVE) && await shown(chemRow, ARCHIVE));
+    check(`V1b. ${mode}: the Hematology document shows none of them, and still opens`, !(await submitIn(hemRow)) && !(await shown(hemRow, RENAME)) && !(await shown(hemRow, MOVE)) && !(await shown(hemRow, ARCHIVE))
+      && await hemRow.getByRole("button", { name: /View/ }).first().isVisible().catch(() => false));
+    const gone = async (id) => !(await dc.getByTestId(id).isVisible().catch(() => false));
+    check(`V1c. ${mode}: settings that cover the whole lab (read-and-sign for the lab, document types, approval routes) are not offered; Upload Policy is`,
+      await gone("readsign-open") && await gone("doc-types-open") && await gone("approval-steps-button") && await dc.getByRole("button", { name: /Upload Policy/ }).first().isVisible().catch(() => false));
+    await dc.screenshot({ path: `${OUT}/veritadc-limited-${mode}.png`, fullPage: true });
+    if (mode === "light") {
+      await dc.getByRole("button", { name: /Upload Policy/ }).first().click();
+      await dc.getByTestId("upload-manual").click();
+      const options = await dc.getByRole("option").allInnerTexts().catch(() => []);
+      check("V1d. the upload dialog's manual list offers Chemistry and not Hematology", options.some((o) => /Made-up Chemistry/.test(o)) && !options.some((o) => /Made-up Hematology/.test(o)), JSON.stringify(options));
+      await dc.screenshot({ path: `${OUT}/veritadc-limited-upload-${mode}.png` });
+    }
+    await dc.context().close();
+  }
+  const own = await openAs(OWNER, `/labs/${LAB}/veritapolicy-app/my-policies`);
+  const ownHem = own.locator("tr", { hasText: "Made-up CBC procedure" }).first();
+  await ownHem.waitFor({ timeout: 25000 }).catch(() => {});
+  check("V1e. the owner still sees the Hematology document's controls", (await ownHem.locator(ARCHIVE).count()) > 0 && await ownHem.locator(ARCHIVE).first().isVisible().catch(() => false));
+  await own.context().close();
 }
 
 // D1 and P1. Dark mode, and phone width

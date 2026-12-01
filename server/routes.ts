@@ -86,7 +86,7 @@ import { resolveLegacyLabId as sharedResolveLegacyLabId, ownerMatchCounts, owner
 import { adminSeatLabId, editSeatInLab, labForNewAccountSeat, legacySeatForUser, managesLab, seatForRequest, seatInLabOrderSql, seatInLabSql, seatTypeInLabSql, staffLabForRequest, staffOnlyInLab, stampLablessSeatLab } from "./seatContext";
 import { auditInvite, endInviteDesignation, inviteEmailForAccount, inviteLabId, inviteRoleLabel, memberInviteRefusal, recordInviteDesignation, registerLabInviteRoutes, rosterEntryTaken, staffInviteRefusal } from "./labInvites";
 import { effectiveSeatPermission, staffSeatEditRefusal } from "@shared/seatEditRule";
-import { hiddenModuleForRequest, hiddenModulesInLab } from "./moduleVisibility";
+import { hiddenModuleForOtherRoute, hiddenModuleForRequest, hiddenModulesInLab } from "./moduleVisibility";
 import { dcManualLimitFor, dcManualRefusal, inLimit as inManualLimit, outsideLimit as outsideManualLimit } from "./dcManualLimit";
 import { BAD_MANUALS, LAB_WIDE_CHANGE_MESSAGE, MANUAL_NOT_ALLOWED, seatManualLimit } from "@shared/dcManualLimit";
 import { cleanRoleName, ROLE_NAME_MAX } from "@shared/roleName";
@@ -1212,6 +1212,12 @@ function authMiddleware(req: any, res: any, next: any) {
     if (req.isDemo && isDemoBlockedPath(req.path, req.method)) {
       return res.status(403).json({ error: "demo_restricted", message: "This action is disabled in the live demo." });
     }
+
+    // B17: a module hidden for this person (shared/moduleVisibility.ts). A lab route that runs labScopeMiddleware is judged
+    // there; every other route (the older ones with no lab in their path, and lab routes without it) is judged here over every
+    // lab the request could land in (server/moduleVisibility.ts hiddenModuleForOtherRoute).
+    const hiddenModule = hiddenModuleForOtherRoute((db as any).$client, req);
+    if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
 
     // Fallback active-lab scope for UNSCOPED routes. labScopeMiddleware only runs on
     // /api/labs/:labId/* routes, where it sets req.scope.lab (with the lab's plan +
@@ -8086,6 +8092,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // B17: modules hidden for this person in this lab; the navigation and module list leave them out and the server refuses
       // their routes (server/moduleVisibility.ts). Empty for owners, admins and Veritas support.
       hiddenModules: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? [] : hiddenModulesInLab((db as any).$client, req.userId, m.lab_id),
+      // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to here, or null for every manual
+      // (server/dcManualLimit.ts). The VeritaDC screens leave out changes outside them; the server refuses them either way.
+      dcManualLimit: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? null : (() => { const l = dcManualLimitFor((db as any).$client, req.userId, m.lab_id); return l ? [...l.ids] : null; })(),
       permissions: (() => { try { return JSON.parse(m.permissions_json || '{}'); } catch { return {}; } })(),
       isPrimaryLab: !!m.is_primary_lab,
       isAccountHomeLab: homeLabId != null && Number(m.lab_id) === homeLabId,

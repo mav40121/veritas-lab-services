@@ -18,6 +18,9 @@ export interface Membership {
   // B17: modules hidden for this person in this lab (shared/moduleVisibility.ts); the menus and module list leave them out.
   // Always empty for the lab's owner and admins. Optional for deploy skew.
   hiddenModules?: string[];
+  // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to in this lab; null or absent for every
+  // manual (shared/dcManualLimit.ts). Optional for deploy skew.
+  dcManualLimit?: number[] | null;
   ownEmployeeId?: number | null;
   permissions: Record<string, any>;
   isPrimaryLab: boolean;

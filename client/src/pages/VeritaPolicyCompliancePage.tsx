@@ -12,6 +12,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { useIsReadOnly } from "@/components/SubscriptionBanner";
+import { useDcManualLimit } from "@/hooks/useDcManualLimit";
 import { useStaffDocScope } from "@/hooks/useStaffLogin";
 import { VeritaPolicyTabs } from "@/components/VeritaPolicyTabs";
 import { apiRequest, queryClient, getQueryFn, API_BASE } from "@/lib/queryClient";
@@ -130,7 +131,9 @@ interface SurveyorLink {
 export default function VeritaPolicyCompliancePage() {
   // #84 Phase 3: surveyor public links grant outside access; creating or
   // revoking one is VeritaPolicy setup (the server requires edit too).
-  const isReadOnly = useIsReadOnly("veritapolicy");
+  // B17: an editor limited to chosen manuals changes nothing that covers the whole lab here (shared/dcManualLimit.ts).
+  const dcLimited = useDcManualLimit().limited;
+  const isReadOnly = useIsReadOnly("veritapolicy") || dcLimited;
   const activeLabId = useActiveLabId();
   const { toast } = useToast();
   // Step D: this page names who owes what, so a limited Staff login doesn't load it (the server refuses it too).

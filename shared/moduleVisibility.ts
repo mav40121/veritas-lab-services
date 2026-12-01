@@ -162,6 +162,35 @@ export function labRouteModule(routePath: string, method: string): SeatModuleKey
 }
 
 /**
+ * The first path segment of an older route with no laboratory in its path (/api/<segment>/...), by module. authMiddleware judges
+ * these (server/moduleVisibility.ts hiddenModuleForOtherRoute) over every lab the request could land in. Not here, so never
+ * hidden: My sign-offs (/api/staff-portal-session) and the bell (/api/me), a person's own records; the public booking calendar
+ * (/api/scheduling); sign-in, account, readiness, organization and roll-up routes, which are no one module's.
+ */
+export const UNSCOPED_SEGMENT_MODULE: Record<string, SeatModuleKey> = {
+  studies: "veritacheck", veritacheck: "veritacheck",
+  veritamap: "veritamap",
+  veritascan: "veritascan",
+  competency: "veritacomp", veritacomp: "veritacomp",
+  staff: "veritastaff",
+  pt: "veritapt", veritapt: "veritapt",
+  veritapolicy: "veritapolicy", iqcp: "veritapolicy", "system-documents": "veritapolicy",
+  veritalab: "veritalab",
+  veritatrack: "veritatrack",
+  pi: "veritabench", productivity: "veritabench", "staffing-studies": "veritabench", "staffing-grid": "veritabench",
+  inventory: "veritastock",
+  findings: "veritaresponse",
+  veritaops: "veritaops",
+};
+
+/** The module any API route belongs to: a lab route as labRouteModule reads it, an older route by its first segment. */
+export function routeModule(routePath: string, method: string): SeatModuleKey | null {
+  const path = String(routePath || "").split("?")[0];
+  if (LAB_PREFIX.test(path)) return labRouteModule(path, method);
+  return UNSCOPED_SEGMENT_MODULE[path.match(/^\/api\/([^/]+)/)?.[1] ?? ""] ?? null;
+}
+
+/**
  * The module a screen path belongs to: an app page (/labs/:labId/veritamap-app/...) or a module link in the navigation and the
  * All Modules page (/veritamap, /veritadc, /calculator ...). Null for anything else.
  */
