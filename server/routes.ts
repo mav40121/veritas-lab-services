@@ -52,6 +52,7 @@ import { judgedUnderLabels, ruleSetForRescore, acrossLevelViolations } from "./q
 import { resolveBasis, computeBasis, basisConfig, sampleStats, type QcBasis } from "./qcBasis";
 import { importsOf, registerQcFileImportRoutes } from "./qcFileImport";
 import { registerQcSigmaRoutes } from "./qcSigma";
+import { fileImportClaimsOf, recordStudyFileImports, registerStudyImportRoutes } from "./studyFileImport";
 import { buildWasteReport, generateWasteReportPDF, generateWasteReportExcel, type WasteEventRow, type WasteReportContext } from "./wasteReport";
 import { entireLabFlag, sanitizeSpecialties, expandEntireLabRoles, cms209Gaps, withoutPlaceholderRoles } from "./cms209Roles";
 import { computeCoverageForLab, setLinearityExemption, alignStudyToAnalyte, resolvePresetMapAnalyte, presetCorroboratesName, studyNeedsAttribution, analyteMatch, stampMapDatesFromStudies, recordOutsideStudies, voidOutsideRecord } from "./veritacheckCoverage";
@@ -5301,6 +5302,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // Runs read from an analyzer, middleware or LIS file, and the sigma metric (B12, 2026-11-24).
   registerQcFileImportRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, resolveLabMapInstrument });
   registerQcSigmaRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess });
+  // VeritaCheck file import: a lab's remembered columns per import kind (B14c; server/studyFileImport.ts).
+  registerStudyImportRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit });
 
   app.get("/api/labs/:labId/qc/results", authMiddleware, labScopeMiddleware, (req: any, res) => {
     const controlLotId = req.query.control_lot_id ? Number(req.query.control_lot_id) : null;
@@ -13628,6 +13631,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       parsed = insertStudySchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
     }
+    // B14c: the files imported into the form since it opened (server/studyFileImport.ts), recorded after the save.
+    const fileImports = fileImportClaimsOf(req.body);
+    if (fileImports.error) return res.status(400).json({ error: fileImports.error, code: "BAD_FILE_IMPORTS" });
     // 2026-10-14 (Michael): a lab no longer needs a CLIA number to finalize a study. The report header prints
     // "CLIA: Not on file" until one is entered (CLAUDE.md section 5). The cliaGate block that stood here kept labs
     // without a CLIA from working in demos.
@@ -13665,6 +13671,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     } as any);
     // Dual-write lab_id (drizzle schema may not yet include the column).
     (db as any).$client.prepare("UPDATE studies SET lab_id = ? WHERE id = ?").run(req.scope.labId, study.id);
+    recordStudyFileImports(req, study.id, req.scope.labId, fileImports.claims);
     autoAttributeCoverageAnalyte(study.id, (parsed.data as any).cliaPresetLabel);
     if (!_scAccess.unlimited) consumeStudyCredit((db as any).$client, ownerUserId, req.scope.labId);
     try {
@@ -13725,6 +13732,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       payload = parsed.data;
     }
+    // B14c: files imported into the form since it opened are added to the study's records (server/studyFileImport.ts).
+    const fileImports = fileImportClaimsOf(req.body);
+    if (fileImports.error) return res.status(400).json({ error: fileImports.error, code: "BAD_FILE_IMPORTS" });
 
     const verifiedStatus = isDraft ? 'draft' : computeStudyStatus(
       payload.studyType,
@@ -13767,6 +13777,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
     writePrecisionEntryColumns(studyId, req.body);
     writeCriterionColumns(studyId, req.body);
+    recordStudyFileImports(req, studyId, req.scope.labId, fileImports.claims);
     autoAttributeCoverageAnalyte(studyId, payload.cliaPresetLabel);
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyId) as any;
     markScanItemsOnFirstPass(existing, updated);
@@ -14117,7 +14128,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         data_points, instruments, status, instrument_meta,
         created_by_user_id, vendor_sd, vendor_sd_concentration, target_mean, target_cv,
         control_lot, reagent_lot, comment, result_units,
-        amr_low, amr_high, amr_units, material, run_details,
+        amr_low, amr_high, amr_units, material, run_details, file_imports,
         lifecycle_state, amends_study_id, created_at
       )
       SELECT
@@ -14127,7 +14138,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         data_points, instruments, 'draft', instrument_meta,
         ?, vendor_sd, vendor_sd_concentration, target_mean, target_cv,
         control_lot, reagent_lot, comment, result_units,
-        amr_low, amr_high, amr_units, material, run_details,
+        amr_low, amr_high, amr_units, material, run_details, file_imports,
         'draft', id, ?
       FROM studies WHERE id = ?
     `).run(req.userId, now, studyRow.id);
@@ -37288,6 +37299,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM qc_rule_versions WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM qc_rule_lock_events WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM veritaqc_import_mappings WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM veritacheck_import_mappings WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_vendor_contacts WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_vendors WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_recall_events WHERE recall_id IN (SELECT id FROM stock_recalls WHERE lab_id = ?)").run(id);

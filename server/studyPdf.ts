@@ -91,6 +91,8 @@ export function studyRowToClient(row: any): any {
     // glance (was previously dropped here, so the client's "In group" cue
     // never rendered even after a study was added).
     signoff_group_id: row.signoff_group_id,
+    // B14c: each file imported into the study (shared/studyFileImport.ts); the PDF prints them.
+    fileImports: row.file_imports,
     createdAt: row.created_at,
     lab_id: row.lab_id,
   };

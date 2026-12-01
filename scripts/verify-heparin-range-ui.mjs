@@ -58,7 +58,8 @@ for (const [scheme, width] of [["light", 1400], ["dark", 1400], ["light", 390]])
   const form = page.getByTestId("heparin-range-form");
   check(`A1. ${tag} Data Entry tab: the heparin form shows`, await form.isVisible().catch(() => false));
   const bodyText = await page.locator("body").innerText();
-  check(`A2. ${tag} the TEa card, the CSV import and the generic data grid are hidden`, !/Adopted Acceptance Criterion/.test(bodyText) && !/Import from CSV/.test(bodyText) && !/\bData Points\b/.test(bodyText) && !/Generate/.test(bodyText.replace(/Generating/g, "")));
+  // B14c (2026-12-01): the shared file import now covers this form too (scripts/verify-study-file-import-ui.mjs, section 5).
+  check(`A2. ${tag} the TEa card and the generic data grid are hidden; the shared file import is offered`, !/Adopted Acceptance Criterion/.test(bodyText) && /Import from CSV/.test(bodyText) && !/\bData Points\b/.test(bodyText) && !/Generate/.test(bodyText.replace(/Generating/g, "")));
   check(`A3. ${tag} no horizontal page scroll on the form`, await noScroll());
   await page.screenshot({ path: `${OUT}/heparin_form_${scheme}_${width}.png`, fullPage: true });
   if (studyId === null) {
