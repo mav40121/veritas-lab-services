@@ -22,6 +22,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { validateClia, CLIA_FORMAT_HINT } from "@shared/validateClia";
 import { STAFF_SEAT_READ_ONLY_MESSAGE, STAFF_SEAT_TYPE_LABEL } from "@shared/seatEditRule";
 import { SEAT_MODULE_LABELS } from "@shared/schema";
+import { seatHiddenModules } from "@shared/moduleVisibility";
+import { seatManualLimit } from "@shared/dcManualLimit";
 import { isStockHost } from "@/lib/host";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
@@ -227,9 +229,11 @@ export default function AccountSettingsPage() {
   //   { mode: 'edit_all' | 'view_all' }                  -- inherits future modules
   //   { mode: 'custom', overrides: { key: 'view'|'edit', ... } }
   // Server resolver handles both this and the legacy flat map.
-  function buildPermPayload(mode: PermMode, custom: Record<string, string>) {
+  // B17: a module set to Hidden (on the Members page, shared/moduleVisibility.ts) stays hidden when Edit all or View all is
+  // saved here; Custom carries it in its own per-module values.
+  function buildPermPayload(mode: PermMode, custom: Record<string, string>, keepHidden: string[] = []) {
     if (mode === 'custom') return { mode: 'custom', overrides: custom };
-    return { mode };
+    return keepHidden.length ? { mode, overrides: Object.fromEntries(keepHidden.map(k => [k, 'hidden'])) } : { mode };
   }
 
   async function handleInviteSeat(e: React.FormEvent) {
@@ -278,12 +282,16 @@ export default function AccountSettingsPage() {
   async function handleSaveSeatPermissions(seatId: number) {
     setSavingPermissions(true);
     try {
+      const stored = seats.find((s: any) => s.id === seatId)?.permissions;
+      const permissions: Record<string, unknown> = buildPermPayload(editingMode, editingPermissions, seatHiddenModules(stored));
+      // B17: VeritaDC editing limited to chosen manuals (set on the Members page) stays while VeritaDC stays Edit.
+      const manuals = seatManualLimit(stored);
+      const dcEdit = editingMode === 'edit_all' ? !seatHiddenModules(stored).includes('veritapolicy') : editingMode === 'custom' && editingPermissions.veritapolicy === 'edit';
+      if (manuals && dcEdit) permissions.dcManuals = manuals;
       const res = await fetch(`${API_BASE}/api/account/seats/${seatId}/permissions`, {
         method: "PATCH",
         headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({
-          permissions: buildPermPayload(editingMode, editingPermissions),
-        }),
+        body: JSON.stringify({ permissions }),
       });
       if (res.ok) {
         setEditingSeatId(null);
@@ -1068,27 +1076,37 @@ export default function AccountSettingsPage() {
                       )}
                       {!isStaffSeat && !isEditing && (() => {
                         const summaryMode = inferModeFromPerms(seatPerms);
+                        // B17: modules hidden for this person (set on the Members page) are named under the summary.
+                        const hiddenMods = seatHiddenModules(seatPerms);
+                        const hiddenChip = hiddenMods.length > 0 && summaryMode !== 'custom' && (
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100" data-testid={`account-seat-hidden-${seat.id}`}>
+                            Hidden: {hiddenMods.map(k => (SEAT_MODULE_LABELS as Record<string, string>)[k] ?? k).join(", ")}
+                          </span>
+                        );
                         if (summaryMode === 'edit_all') {
                           return (
-                            <div className="mt-1">
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">Edit access to all modules</span>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">Edit access to all modules{hiddenChip ? " but those hidden" : ""}</span>
+                              {hiddenChip}
                             </div>
                           );
                         }
                         if (summaryMode === 'view_all') {
                           return (
-                            <div className="mt-1">
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">View-only access to all modules</span>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">View-only access to all modules{hiddenChip ? " but those hidden" : ""}</span>
+                              {hiddenChip}
                             </div>
                           );
                         }
                         // Custom -- show per-module chips like before
                         const overrides = (seatPerms && seatPerms.overrides) ? seatPerms.overrides : seatPerms;
+                        const chipText = (v: string) => v === 'edit' ? 'Edit' : v === 'hidden' ? 'Hidden' : 'View';
                         return (
                           <div className="flex flex-wrap gap-1 mt-1">
                             {MODULE_LIST.map(mod => (
-                              <span key={mod.key} className={`text-xs px-1.5 py-0.5 rounded ${(overrides?.[mod.key] || 'view') === 'edit' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' : 'bg-muted text-muted-foreground'}`}>
-                                {mod.label.replace('(TM)', '')}: {(overrides?.[mod.key] || 'view') === 'edit' ? 'Edit' : 'View'}
+                              <span key={mod.key} className={`text-xs px-1.5 py-0.5 rounded ${(overrides?.[mod.key] || 'view') === 'edit' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' : (overrides?.[mod.key] === 'hidden' ? 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100' : 'bg-muted text-muted-foreground')}`}>
+                                {mod.label.replace('(TM)', '')}: {chipText(overrides?.[mod.key] || 'view')}
                               </span>
                             ))}
                           </div>
@@ -1124,6 +1142,9 @@ export default function AccountSettingsPage() {
                                   className={`px-3 py-1 rounded text-xs font-medium transition-colors ${editingPermissions[mod.key] === 'view' ? 'bg-muted text-foreground' : 'bg-background border border-border text-muted-foreground hover:border-foreground'}`}>View</button>
                                 <button type="button" onClick={() => setEditingPermissions(p => ({ ...p, [mod.key]: 'edit' }))}
                                   className={`px-3 py-1 rounded text-xs font-medium transition-colors ${editingPermissions[mod.key] === 'edit' ? 'bg-blue-600 text-white' : 'bg-background border border-border text-muted-foreground hover:border-foreground'}`}>Edit</button>
+                                {/* B17: Hidden takes the module out of this person's menus and the server refuses it (shared/moduleVisibility.ts). */}
+                                <button type="button" onClick={() => setEditingPermissions(p => ({ ...p, [mod.key]: 'hidden' }))}
+                                  className={`px-3 py-1 rounded text-xs font-medium transition-colors ${editingPermissions[mod.key] === 'hidden' ? 'bg-slate-700 text-white dark:bg-slate-200 dark:text-slate-900' : 'bg-background border border-border text-muted-foreground hover:border-foreground'}`}>Hidden</button>
                               </div>
                             </div>
                           ))}

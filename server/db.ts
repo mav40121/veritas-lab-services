@@ -2537,6 +2537,8 @@ sqlite.exec(`
   ensure("accepted_at",      "ALTER TABLE lab_members ADD COLUMN accepted_at TEXT");
   ensure("last_active_at",   "ALTER TABLE lab_members ADD COLUMN last_active_at TEXT");
   ensure("invite_token",     "ALTER TABLE lab_members ADD COLUMN invite_token TEXT");
+  // B17 (2026-12-01): the person's role name in this lab, a label only (shared/roleName.ts). NULL on every row from before.
+  ensure("role_name",        "ALTER TABLE lab_members ADD COLUMN role_name TEXT");
 }
 
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_lab_members_user ON lab_members(user_id, status)`); } catch {}

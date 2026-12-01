@@ -12,6 +12,9 @@ import { lazyWithReload as lazy } from "@/lib/lazyChunk";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { PhiGuard } from "@/components/PhiGuard";
+import { HiddenModuleNotice } from "@/components/HiddenModuleNotice";
+import { useHiddenModules } from "@/hooks/useHiddenModules";
+import { screenPathModule } from "@shared/moduleVisibility";
 import { NoPhiAcknowledgment } from "@/components/NoPhiAcknowledgment";
 import { TermsAcceptance, useTermsStatus } from "@/components/TermsAcceptance";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -371,6 +374,11 @@ function AppContent() {
   // overlaying an onboarding wizard on a public resource article (reached from a
   // newsletter link) reads as a forced sign-up. See isPublicMarketingPath.
   const onPublicMarketingPath = isPublicMarketingPath(location);
+  // B17: a module's page in a lab where that module is hidden for this person shows a plain notice instead
+  // (shared/moduleVisibility.ts); the server refuses the module's routes too.
+  const hiddenModules = useHiddenModules();
+  const pageModule = /^\/labs\/\d+\//.test(location) ? screenPathModule(location) : null;
+  const pageHidden = pageModule != null && hiddenModules.has(pageModule);
 
   // VeritaStock is a VeritaStock-ONLY product. On the dedicated VeritaStock
   // deployment (VITE_STOCK_DEPLOYMENT=true, or the veritastock.com host), redirect
@@ -433,7 +441,7 @@ function AppContent() {
       {!onPublicMarketingPath && <LabInviteBanner />}
       {!isStockHost() && !onPublicMarketingPath && <OnboardingGuard />}
       <main className="flex-1">
-        <Suspense fallback={<PageFallback />}>
+        {pageHidden ? <HiddenModuleNotice module={pageModule!} /> : <Suspense fallback={<PageFallback />}>
           <Switch>
           {/* On the veritastock.com host, "/" is the VeritaStock front door,
               not the lab HomePage. Keyed on the hostname via lib/host.ts so it
@@ -685,7 +693,7 @@ function AppContent() {
 
           <Route component={NotFound} />
         </Switch>
-          </Suspense>
+          </Suspense>}
       </main>
       <SiteFooter />
       <BackToTop />

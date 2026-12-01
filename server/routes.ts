@@ -83,9 +83,14 @@ import { renderMonthlyReviewPDF, type MonthlyReviewPayload, type MonthlyReviewRe
 import { buildMonthlyReviewPayload } from "./qcMonthlyReviewPayload";
 import { applyLicenseToExcelJS } from "./licenseStamp";
 import { resolveLegacyLabId as sharedResolveLegacyLabId, ownerMatchCounts, ownerRowInReach, isOlderSeatDate, editRefusedInRecordLab, moduleEditInLab } from "./labAccessGuard";
-import { adminSeatLabId, editSeatInLab, labForNewAccountSeat, legacySeatForUser, seatForRequest, seatInLabOrderSql, seatInLabSql, seatTypeInLabSql, staffLabForRequest, staffOnlyInLab, stampLablessSeatLab } from "./seatContext";
+import { adminSeatLabId, editSeatInLab, labForNewAccountSeat, legacySeatForUser, managesLab, seatForRequest, seatInLabOrderSql, seatInLabSql, seatTypeInLabSql, staffLabForRequest, staffOnlyInLab, stampLablessSeatLab } from "./seatContext";
 import { auditInvite, endInviteDesignation, inviteEmailForAccount, inviteLabId, inviteRoleLabel, memberInviteRefusal, recordInviteDesignation, registerLabInviteRoutes, rosterEntryTaken, staffInviteRefusal } from "./labInvites";
 import { effectiveSeatPermission, staffSeatEditRefusal } from "@shared/seatEditRule";
+import { hiddenModuleForOtherRoute, hiddenModuleForRequest, hiddenModulesInLab } from "./moduleVisibility";
+import { dcManualLimitFor, dcManualRefusal, inLimit as inManualLimit, outsideLimit as outsideManualLimit } from "./dcManualLimit";
+import { BAD_MANUALS, LAB_WIDE_CHANGE_MESSAGE, MANUAL_NOT_ALLOWED, seatManualLimit } from "@shared/dcManualLimit";
+import { cleanRoleName, ROLE_NAME_MAX } from "@shared/roleName";
+import { badModuleSetting, MANAGER_SEES_ALL, MANAGER_SEES_ALL_MESSAGE, MODULE_HIDDEN, moduleHiddenMessage, seatHiddenModules } from "@shared/moduleVisibility";
 import { staffSeatEditCounts } from "./staffSeatEditCounts";
 import { seatFactsForUser } from "./seatFacts";
 import { checkAuthToken, verifySessionJwt, issueSession, endSessions, touchSession, issuePurposeToken, verifyPurposeToken, describeDevice, clientIp } from "./sessionAuth";
@@ -1208,6 +1213,12 @@ function authMiddleware(req: any, res: any, next: any) {
       return res.status(403).json({ error: "demo_restricted", message: "This action is disabled in the live demo." });
     }
 
+    // B17: a module hidden for this person (shared/moduleVisibility.ts). A lab route that runs labScopeMiddleware is judged
+    // there; every other route (the older ones with no lab in their path, and lab routes without it) is judged here over every
+    // lab the request could land in (server/moduleVisibility.ts hiddenModuleForOtherRoute).
+    const hiddenModule = hiddenModuleForOtherRoute((db as any).$client, req);
+    if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
+
     // Fallback active-lab scope for UNSCOPED routes. labScopeMiddleware only runs on
     // /api/labs/:labId/* routes, where it sets req.scope.lab (with the lab's plan +
     // identity). Unscoped routes (e.g. every /api/veritatrack/* and /api/veritaops/*
@@ -1403,6 +1414,13 @@ function requireModuleEdit(module: string) {
           error: `You have view-only access to ${seatModuleLabel(module)}. Ask the account owner to grant edit access.`
         });
       }
+      // B17: VeritaDC edit limited to chosen manuals (server/dcManualLimit.ts): a change outside them is refused here; a new
+      // document's manual comes in its upload, so that route checks req.dcManualLimit after reading it.
+      if (module === "veritapolicy") {
+        const refused = dcManualRefusal((db as any).$client, req, activeLabId, labSeatPermissions);
+        if (refused === "deferred") req.dcManualLimit = dcManualLimitFor((db as any).$client, req.userId, activeLabId);
+        else if (refused) return res.status(refused.status).json(refused.body);
+      }
       return next();
     }
 
@@ -1418,6 +1436,10 @@ function requireModuleEdit(module: string) {
         return res.status(403).json({
           error: `You have view-only access to ${seatModuleLabel(module)}. Ask the account owner to grant edit access.`
         });
+      }
+      // B17: with no laboratory to judge the manuals in, an editor limited to chosen manuals changes nothing in VeritaDC here.
+      if (module === "veritapolicy" && seatManualLimit(req.seatPermissions) && req.method !== "GET" && req.method !== "HEAD") {
+        return res.status(403).json({ error: LAB_WIDE_CHANGE_MESSAGE, code: MANUAL_NOT_ALLOWED });
       }
     }
     next();
@@ -8067,6 +8089,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       })(),
       // Step D: in VeritaDC this person sees only what's assigned to them, plus a read-only lookup (server/policyReadSign.ts). The same rule as the routes.
       documentsOwnOnly: holdsStaffSeat ? !!staffOwnScope((db as any).$client, req.userId, m.lab_id, "veritapolicy") : false,
+      // B17: modules hidden for this person in this lab; the navigation and module list leave them out and the server refuses
+      // their routes (server/moduleVisibility.ts). Empty for owners, admins and Veritas support.
+      hiddenModules: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? [] : hiddenModulesInLab((db as any).$client, req.userId, m.lab_id),
+      // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to here, or null for every manual
+      // (server/dcManualLimit.ts). The VeritaDC screens leave out changes outside them; the server refuses them either way.
+      dcManualLimit: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? null : (() => { const l = dcManualLimitFor((db as any).$client, req.userId, m.lab_id); return l ? [...l.ids] : null; })(),
       permissions: (() => { try { return JSON.parse(m.permissions_json || '{}'); } catch { return {}; } })(),
       isPrimaryLab: !!m.is_primary_lab,
       isAccountHomeLab: homeLabId != null && Number(m.lab_id) === homeLabId,
@@ -8349,6 +8377,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         is_demo: labFields.is_demo,
       },
     };
+
+    // B17: a module hidden for this person in this lab (server/moduleVisibility.ts) is refused here, for every one of its lab
+    // routes but the few lookups other modules' screens make (shared/moduleVisibility.ts KEPT_READS). Owners and admins pass.
+    const hiddenModule = hiddenModuleForRequest(sqlite, req, labId, role);
+    if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
 
     // Per-lab time zone: this request's dates are the lab's calendar days.
     setRequestLabTz(labTimeZoneById(sqlite, labId));
@@ -11470,7 +11503,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       ? { email: String(lab.medical_director_email), name: lab.medical_director_name ? String(lab.medical_director_name) : null }
       : null;
     const rows = sqlite.prepare(`
-      SELECT lm.id AS membership_id, lm.user_id, lm.role, lm.is_primary_lab,
+      SELECT lm.id AS membership_id, lm.user_id, lm.role, lm.role_name, lm.is_primary_lab,
              lm.status, lm.accepted_at, lm.created_at, lm.last_active_at,
              u.name, u.email,
              COALESCE(us.seat_type, 'active') AS seat_type
@@ -11571,7 +11604,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // reads as admin here but is refused invitation links (server/vlsSupport.ts), so not them.
     if (!canManageLabMembers(req.scope) || req.scope?.viaVlsSupport) pendingInvites = pendingInvites.map((inv) => ({ ...inv, invite_token: null }));
 
-    res.json({ members: rows, pendingInvites, seatLimits, seatCounts, staffPortal, medicalDirector, ownOnly: false });
+    // B17: for whoever manages members, each person's module settings as their seat here holds them (the seat every edit check
+    // reads, editSeatInLab), and whether they manage the lab (never hidden, never limited).
+    const manager = canManageLabMembers(req.scope);
+    const members = manager
+      ? (rows as any[]).map((r) => {
+          const s = editSeatInLab(sqlite, Number(r.user_id), req.scope.labId, "permissions") as { permissions: string | null } | null;
+          let perms: unknown = null;
+          try { perms = s ? JSON.parse(s.permissions || "{}") : null; } catch { perms = {}; }
+          return { ...r, has_seat: !!s, seat_permissions: perms, manages_lab: r.role === "owner" || r.role === "admin" || managesLab(sqlite, Number(r.user_id), req.scope.labId) };
+        })
+      : rows;
+    res.json({ members, pendingInvites, seatLimits, seatCounts, staffPortal, medicalDirector, ownOnly: false });
   });
 
   // PUT /api/labs/:labId/medical-director
@@ -12436,6 +12480,29 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     res.json({ ok: true, name: newName });
   });
 
+  // PATCH /api/labs/:labId/members/:memberId/role-name (B17, shared/roleName.ts): the person's role name in this lab, such as
+  // "Quality Manager", shown on the Members page and in the access report. A label only: it grants and removes nothing, and
+  // nothing reads it to decide access. Owner or admin, as for a name; refused to Veritas support (server/vlsSupport.ts).
+  // Body { roleName }: blank or null clears it.
+  app.patch("/api/labs/:labId/members/:memberId/role-name", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    if (!canManageLabMembers(req.scope)) return res.status(403).json({ error: "Owner or admin required" });
+    const memberId = Number(req.params.memberId);
+    if (!Number.isFinite(memberId)) return res.status(400).json({ error: "Invalid memberId" });
+    const roleName = cleanRoleName(req.body?.roleName);
+    if (roleName === "bad") return res.status(400).json({ error: `A role name is text of ${ROLE_NAME_MAX} characters at most.`, code: "BAD_ROLE_NAME" });
+    const sqlite = (db as any).$client;
+    const member = sqlite.prepare(
+      "SELECT lm.id, lm.user_id, lm.role_name, COALESCE(u.name, u.email) AS who FROM lab_members lm JOIN users u ON u.id = lm.user_id WHERE lm.id = ? AND lm.lab_id = ?"
+    ).get(memberId, req.scope.labId) as any;
+    if (!member) return res.status(404).json({ error: "Member not found in this lab" });
+    const before = member.role_name ?? null;
+    if (before === roleName) return res.json({ ok: true, roleName, unchanged: true });
+    sqlite.prepare("UPDATE lab_members SET role_name = ?, updated_at = ? WHERE id = ?").run(roleName, new Date().toISOString(), memberId);
+    const lab = sqlite.prepare("SELECT owner_user_id FROM labs WHERE id = ?").get(req.scope.labId) as any;
+    logAudit({ userId: req.userId, ownerUserId: lab?.owner_user_id ?? req.userId, module: "account", action: "update", entityType: "lab_member.role_name", entityId: member.user_id, entityLabel: `${member.who}: role name in lab ${req.scope.labId}`, before: { role_name: before }, after: { role_name: roleName }, ipAddress: req.ip });
+    res.json({ ok: true, roleName });
+  });
+
   // PATCH /api/labs/:labId/members/:memberId/permissions — update a member's
   // per-module permissions. Owner or admin may call. Updates the user_seats
   // row that links this member to the lab owner's seat pool (where the
@@ -12463,6 +12530,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!member) return res.status(404).json({ error: "Member not found in this lab" });
     const lab = sqlite.prepare("SELECT owner_user_id FROM labs WHERE id = ?").get(req.scope.labId) as any;
     if (!lab) return res.status(404).json({ error: "Lab not found" });
+    // B17: a module is View, Edit or Hidden; the lab's owner and its admins see every module (shared/moduleVisibility.ts).
+    const badSetting = badModuleSetting(permissions);
+    if (badSetting) return res.status(400).json({ error: `A module can be View, Edit or Hidden (${badSetting}).`, code: "BAD_MODULE_SETTING" });
+    if (seatHiddenModules(permissions).length && managesLab(sqlite, Number(member.user_id), req.scope.labId)) {
+      return res.status(400).json({ error: MANAGER_SEES_ALL_MESSAGE, code: MANAGER_SEES_ALL });
+    }
     // The seat the edit check reads (editSeatInLab's rule and order): tied to this lab before one with no lab (Q287 = 1; a
     // seat with no lab counts here when the member holds it), a writer seat before a Staff seat, so the seat that edits changes.
     const seat = sqlite.prepare(
@@ -12475,6 +12548,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // A Staff seat never edits (Michael 2026-11-11): edit on one is refused and nothing is stored.
     const staffRefusal = staffSeatEditRefusal(seat.seat_type, permissions);
     if (staffRefusal) return res.status(400).json(staffRefusal);
+    // B17: VeritaDC edit limited to chosen manuals (shared/dcManualLimit.ts): one or more of this lab's manuals, for someone with
+    // Edit on VeritaDC who doesn't manage the lab.
+    if ((permissions as any).dcManuals !== undefined) {
+      const ids = (permissions as any).dcManuals;
+      const known = new Set((sqlite.prepare("SELECT id FROM policy_manuals WHERE lab_id = ? AND archived_at IS NULL").all(req.scope.labId) as any[]).map((r) => Number(r.id)));
+      if (typeof (permissions as any).mode !== "string" || !Array.isArray(ids) || !ids.length || !ids.every((n: unknown) => known.has(n as number))) {
+        return res.status(400).json({ error: "Choose one or more of this lab's manuals.", code: BAD_MANUALS });
+      }
+      if (effectiveSeatPermission(seat.seat_type, permissions as SeatPermissions, "veritapolicy") !== "edit") {
+        return res.status(400).json({ error: "Manuals are chosen only for someone with Edit on VeritaDC™.", code: BAD_MANUALS });
+      }
+      if (managesLab(sqlite, Number(member.user_id), req.scope.labId)) {
+        return res.status(400).json({ error: "The lab's owner and its admins edit every manual.", code: MANAGER_SEES_ALL });
+      }
+    }
     const before = seat.permissions;
     const after = JSON.stringify(permissions);
     sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(after, seat.id);
@@ -12630,6 +12718,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (auth?.startsWith("Bearer ")) {
       try {
         const payload = verifySessionJwt((db as any).$client, auth.slice(7)) as { userId: number };
+        // B17: VeritaCheck hidden for this person in the lab this request works in (server/moduleVisibility.ts). This route
+        // checks sign-in itself, without authMiddleware, so it asks here.
+        const hiddenHere = hiddenModuleForOtherRoute((db as any).$client, req, payload.userId);
+        if (hiddenHere) return res.status(403).json({ error: moduleHiddenMessage(hiddenHere), code: MODULE_HIDDEN, module: hiddenHere });
         // Resolve the active lab from the CALLER (X-Active-Lab-Id header /
         // body.lab_id), validated against the caller's OWN membership.
         // resolveActiveLabForRequest maps a seat caller to its owner
@@ -13048,6 +13140,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     } catch {
       return res.status(403).json({ error: "Invalid or expired session" });
     }
+    // B17: VeritaCheck hidden for this person (server/moduleVisibility.ts), asked before the study is looked up.
+    const hiddenHere = hiddenModuleForOtherRoute((db as any).$client, req, sessionUserId);
+    if (hiddenHere) return res.status(403).json({ error: moduleHiddenMessage(hiddenHere), code: MODULE_HIDDEN, module: hiddenHere });
     const study = storage.getStudy(parseInt(req.params.id));
     // A study with no owner stays in place and unopened, for everyone, until Michael decides whether it stays.
     if (!study || !study.userId) return res.status(404).json({ error: "Study not found" });
@@ -13122,6 +13217,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     } catch {
       return res.status(401).json({ error: "Sign in to save a study." });
     }
+    // B17: VeritaCheck hidden for this person (server/moduleVisibility.ts): nothing is saved.
+    const hiddenHere = hiddenModuleForOtherRoute((db as any).$client, req, payload.userId);
+    if (hiddenHere) return res.status(403).json({ error: moduleHiddenMessage(hiddenHere), code: MODULE_HIDDEN, module: hiddenHere });
     // Drafts skip strict insertStudySchema validation since the user may not
     // have filled all required fields yet (data_points, instruments, etc.).
     // Minimum bar: a test_name + study_type so the row is identifiable in the
@@ -41651,6 +41749,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           return res.status(400).json({ error: "Manual does not belong to this lab" });
         }
       }
+      // B17: an editor limited to chosen manuals adds a document only inside them (set by requireModuleEdit, server/dcManualLimit.ts).
+      if (req.dcManualLimit && !inManualLimit(req.dcManualLimit, manualId)) {
+        const refused = outsideManualLimit(req.dcManualLimit);
+        return res.status(refused.status).json(refused.body);
+      }
 
       // Optional document type (shared/policyDocTypes.ts). When the uploader didn't pick a review interval, the type's
       // default interval (if the lab set one) is used instead of the lab's usual one.
@@ -42847,6 +42950,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       .get(id) as any;
     if (!doc) return { status: 404, body: { error: "Not found" } };
     if (doc.lab_id !== labId) return { status: 403, body: { error: "Wrong lab" } };
+    // B17: someone whose VeritaDC edit is limited to chosen manuals approves or rejects only inside them, on every path here
+    // (the editor screen, bulk approval, My sign-offs). server/dcManualLimit.ts.
+    const manualLimit = dcManualLimitFor(sqlite, userId, labId);
+    if (manualLimit && !inManualLimit(manualLimit, doc.manual_id)) return outsideManualLimit(manualLimit);
     if (doc.archived_at) return { status: 409, body: { error: "This document is archived.", code: "MOVED" } };
     if (doc.status !== "in_review") {
       return { status: 409, body: { error: `Cannot ${action === "approved" ? "approve" : "reject"} from status ${doc.status}`, ...(o.expect ? { code: "MOVED" } : {}) } };

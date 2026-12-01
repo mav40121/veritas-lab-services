@@ -33,6 +33,7 @@ import { DocumentLinkedFrom } from "@/components/DocumentLinkedFrom";
 import { ReadSignDialog, type ReadSignScopeRef } from "@/components/ReadSignDialog";
 import { PolicyShareLinks } from "@/components/PolicyShareLinks";
 import { ArchivedDocumentsDialog, type ArchivedDocument } from "@/components/ArchivedDocumentsDialog";
+import { useDcManualLimit } from "@/hooks/useDcManualLimit";
 import { BulkApproveDialog, type BulkApproveItem } from "@/components/BulkApproveDialog";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import { ClericalCorrectionDialog, ClericalSignNote } from "@/components/ClericalCorrectionDialog";
@@ -411,6 +412,11 @@ export default function VeritaPolicyMyPoliciesPage() {
   // routing, assignments, recertify and links are VeritaPolicy setup. Attest
   // (read-and-sign) and approve/reject (designated approvers) stay.
   const isReadOnly = useIsReadOnly("veritapolicy");
+  // B17: an editor limited to chosen manuals (shared/dcManualLimit.ts) isn't offered a change to a document or manual outside
+  // them, nor one that covers the whole lab; the server refuses those either way (server/dcManualLimit.ts).
+  const dcLimit = useDcManualLimit();
+  const outsideManuals = (manualId: number | null | undefined) => !dcLimit.allows(manualId);
+  const labWideReadOnly = isReadOnly || dcLimit.limited;
   // Step D: a limited Staff login sees what's assigned to them and can look up any approved document, read-only (server/policyReadSign.ts).
   const { ownOnly: staffOwnDocs } = useStaffDocScope();
   const { user } = useAuth();
@@ -517,6 +523,8 @@ export default function VeritaPolicyMyPoliciesPage() {
     refetchInterval: 30000,
   });
   const pendingReviews = pendingData?.pending || [];
+  // B17: the ones this person may approve or reject here (inside their chosen manuals, when they have a limit).
+  const reviewableHere = pendingReviews.filter((p) => !outsideManuals(documents.find((d) => d.id === p.document_id)?.manual_id));
 
   const { data: pendingAttestData } = useQuery<{ pending: PendingAttestation[] }>({
     queryKey: [`/api/labs/${activeLabId}/veritapolicy/pending-attestations`],
@@ -550,6 +558,11 @@ export default function VeritaPolicyMyPoliciesPage() {
   // user's in-dialog change is not clobbered by a late memberships fetch.
   useEffect(() => {
     if (uploadOpen) setUploadReviewMonths(activeDefaultReviewMonths);
+    // B17: an editor limited to chosen manuals starts in the first of them (a document with no manual is outside them).
+    if (uploadOpen && dcLimit.limited && !uploadManualId) {
+      const first = manuals.find((m) => !outsideManuals(m.id));
+      if (first) setUploadManualId(String(first.id));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadOpen]);
 
@@ -643,7 +656,9 @@ export default function VeritaPolicyMyPoliciesPage() {
   const TOP_LEVEL = "__top__";
   const [newManualParent, setNewManualParent] = useState<string>(TOP_LEVEL);
   const openNewManual = (parentId?: number) => {
-    setNewManualParent(parentId ? String(parentId) : TOP_LEVEL);
+    // B17: an editor limited to chosen manuals adds a manual only inside one of them, never at the top level.
+    const firstAllowed = manuals.find((m) => !outsideManuals(m.id));
+    setNewManualParent(parentId ? String(parentId) : dcLimit.limited && firstAllowed ? String(firstAllowed.id) : TOP_LEVEL);
     setNewManualOpen(true);
   };
 
@@ -1702,7 +1717,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button hidden={isReadOnly}
+          <Button hidden={labWideReadOnly}
             variant="outline"
             onClick={() => setReadSign({ type: "lab", id: null, name: "All documents in this lab" })}
             title="Assign documents and manuals to groups, named people or everyone, and see who still owes a signature"
@@ -1722,7 +1737,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           >
             <FolderInput size={14} className="mr-1.5" /> Manuals
           </Button>
-          <Button hidden={isReadOnly}
+          <Button hidden={labWideReadOnly}
             variant="outline"
             onClick={() => setDocTypesOpen(true)}
             title="Set, for each document type, whether it needs periodic review and staff read-and-sign"
@@ -1734,14 +1749,14 @@ export default function VeritaPolicyMyPoliciesPage() {
             variant="outline"
             disabled={manuals.length === 0}
             onClick={() => {
-              setApproverManualId(manuals[0]?.id ? String(manuals[0].id) : "");
+              { const first = manuals.find((m) => !outsideManuals(m.id)); setApproverManualId(first ? String(first.id) : ""); }
               setApproversOpen(true);
             }}
             title="Designate who approves policies in a specific manual (department)"
           >
             <ShieldCheck size={14} className="mr-1.5" /> Manual approvers
           </Button>
-          <Button hidden={isReadOnly}
+          <Button hidden={labWideReadOnly}
             variant="outline"
             disabled={workflows.length === 0}
             onClick={() => setStepsOpen(true)}
@@ -1750,7 +1765,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           >
             <CheckCircle2 size={14} className="mr-1.5" /> Approval routes
           </Button>
-          <Button hidden={isReadOnly}
+          <Button hidden={labWideReadOnly}
             variant="outline"
             onClick={() => setEmailTemplatesOpen(true)}
             title="Turn on email notices, and customize the automated policy review-reminder emails"
@@ -1758,7 +1773,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           >
             <MessageSquare size={14} className="mr-1.5" /> Reminder emails
           </Button>
-          <Button hidden={isReadOnly}
+          <Button hidden={labWideReadOnly}
             variant="outline"
             onClick={() => setDelegationsOpen(true)}
             title="Temporarily delegate approval authority when a reviewer is out"
@@ -1795,7 +1810,7 @@ export default function VeritaPolicyMyPoliciesPage() {
       {!staffOwnDocs && activeLabId && (membership?.organizationId != null || documents.some((d) => d.system_document)) && !membership?.isRepository && (
         <SystemDocumentsNotice
           labId={activeLabId}
-          canEdit={!isReadOnly}
+          canEdit={!labWideReadOnly}
           fmtDate={fmtDate}
           onView={(id) => { const d = documents.find((x) => x.id === id); if (d) openView(d); }}
         />
@@ -1832,7 +1847,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                       <Button size="sm" variant="outline" onClick={() => openView(d)}>
                         <Eye size={12} className="mr-1" /> View
                       </Button>
-                      <Button hidden={isReadOnly} size="sm" onClick={() => openRecertify(d)}>
+                      <Button hidden={isReadOnly || outsideManuals(d.manual_id)} size="sm" onClick={() => openRecertify(d)}>
                         <ShieldCheck size={12} className="mr-1" /> Confirm Still Current
                       </Button>
                     </div>
@@ -1902,8 +1917,8 @@ export default function VeritaPolicyMyPoliciesPage() {
             <CardTitle className="text-base flex items-center gap-2">
               <ShieldCheck size={16} className="text-amber-700 dark:text-amber-400" />
               Pending my review ({pendingReviews.length})
-              {pendingReviews.length > 1 && (
-                <Button size="sm" variant="outline" className="ml-auto h-7 text-xs font-normal" onClick={() => setBulkItems(pendingReviews)} data-testid="bulk-open">
+              {reviewableHere.length > 1 && (
+                <Button size="sm" variant="outline" className="ml-auto h-7 text-xs font-normal" onClick={() => setBulkItems(reviewableHere)} data-testid="bulk-open">
                   <CheckCircle2 size={12} className="mr-1" /> Approve several
                 </Button>
               )}
@@ -1934,12 +1949,14 @@ export default function VeritaPolicyMyPoliciesPage() {
                           <Eye size={12} className="mr-1" /> View
                         </Button>
                         <Button
+                          hidden={outsideManuals(doc.manual_id)}
                           size="sm"
                           onClick={() => openSign(doc, "approved")}
                         >
                           <CheckCircle2 size={12} className="mr-1" /> Approve
                         </Button>
                         <Button
+                          hidden={outsideManuals(doc.manual_id)}
                           size="sm"
                           variant="outline"
                           className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
@@ -2003,7 +2020,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                   ({docs.length} {docs.length === 1 ? "policy" : "policies"})
                 </span>
                 {key !== "unassigned" && !staffOwnDocs && manuals.some((m) => String(m.id) === key) && (
-                  <Button hidden={isReadOnly}
+                  <Button hidden={isReadOnly || outsideManuals(Number(key))}
                     size="sm"
                     variant="outline"
                     className="ml-3 h-7 text-xs font-normal align-middle"
@@ -2126,7 +2143,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                           >
                             <Download size={12} className="mr-1" /> Download
                           </Button>
-                          <Button hidden={isReadOnly}
+                          <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                             size="sm"
                             variant="ghost"
                             className="text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300"
@@ -2143,7 +2160,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                           >
                             <Archive size={12} />
                           </Button>
-                          <Button hidden={isReadOnly}
+                          <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                             size="sm"
                             variant="ghost"
                             onClick={() => openMove(doc)}
@@ -2163,7 +2180,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                           </Button>
                           {doc.status === "draft" && (
                             <>
-                              <Button hidden={isReadOnly}
+                              <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                                 size="sm"
                                 variant="outline"
                                 onClick={() => {
@@ -2176,7 +2193,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                               >
                                 <Send size={12} className="mr-1" /> Submit
                               </Button>
-                              <Button hidden={isReadOnly}
+                              <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                                 size="sm"
                                 variant="ghost"
                                 onClick={() => openRename(doc)}
@@ -2188,6 +2205,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                           )}
                           {sendsSystemDocuments && doc.current_version_id != null && (
                             <Button
+                              hidden={outsideManuals(doc.manual_id)}
                               size="sm"
                               variant="outline"
                               onClick={() => setSendDocId(doc.id)}
@@ -2198,7 +2216,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             </Button>
                           )}
                           {doc.owner_user_id === user?.id && !["following", "retired"].includes(doc.system_document?.state ?? "") && (
-                            <Button hidden={isReadOnly}
+                            <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                               size="sm"
                               variant="ghost"
                               onClick={() => openNewVersion(doc)}
@@ -2208,7 +2226,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             </Button>
                           )}
                           {doc.status === "approved" && !["following", "retired"].includes(doc.system_document?.state ?? "") && (
-                            <Button hidden={isReadOnly}
+                            <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                               size="sm"
                               variant="ghost"
                               onClick={() => setClericalDoc(doc)}
@@ -2223,6 +2241,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             pendingReviews.some((p) => p.document_id === doc.id) && (
                               <>
                                 <Button
+                                  hidden={outsideManuals(doc.manual_id)}
                                   size="sm"
                                   variant="default"
                                   onClick={() => openSign(doc, "approved")}
@@ -2230,6 +2249,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                                   <CheckCircle2 size={12} className="mr-1" /> Approve
                                 </Button>
                                 <Button
+                                  hidden={outsideManuals(doc.manual_id)}
                                   size="sm"
                                   variant="outline"
                                   className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
@@ -2241,7 +2261,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             )}
                           {doc.status === "in_review" &&
                             doc.owner_user_id === user?.id && (
-                              <Button hidden={isReadOnly}
+                              <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                                 size="sm"
                                 variant="outline"
                                 onClick={() => {
@@ -2261,7 +2281,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             )}
                           {doc.status === "approved" && (
                             <>
-                              <Button hidden={isReadOnly}
+                              <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                                 size="sm"
                                 variant="outline"
                                 onClick={() => setReadSign({ type: "document", id: doc.id, name: doc.title, doc })}
@@ -2280,7 +2300,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                               >
                                 <Users size={12} className="mr-1" /> Tracker
                               </Button>
-                              <Button hidden={isReadOnly}
+                              <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                                 size="sm"
                                 variant="outline"
                                 onClick={() => openRecertify(doc)}
@@ -2384,11 +2404,11 @@ export default function VeritaPolicyMyPoliciesPage() {
               <div>
                 <Label className="text-xs">Manual</Label>
                 <Select value={uploadManualId} onValueChange={setUploadManualId}>
-                  <SelectTrigger>
+                  <SelectTrigger data-testid="upload-manual">
                     <SelectValue placeholder="Unassigned" />
                   </SelectTrigger>
                   <SelectContent>
-                    {manuals.map((m) => (
+                    {manuals.filter((m) => !outsideManuals(m.id)).map((m) => (
                       <SelectItem key={m.id} value={String(m.id)}>
                         {m.path || m.name}
                       </SelectItem>
@@ -2469,8 +2489,8 @@ export default function VeritaPolicyMyPoliciesPage() {
                   <SelectValue placeholder="Top level" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={TOP_LEVEL}>Top level (not inside another manual)</SelectItem>
-                  {manuals.map((m) => (
+                  {!dcLimit.limited && <SelectItem value={TOP_LEVEL}>Top level (not inside another manual)</SelectItem>}
+                  {manuals.filter((m) => !outsideManuals(m.id)).map((m) => (
                     <SelectItem key={m.id} value={String(m.id)}>
                       {m.path || m.name}
                     </SelectItem>
@@ -2598,7 +2618,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                   <Select
                     value={m.parent_id ? String(m.parent_id) : TOP_LEVEL}
                     onValueChange={(v) => moveManualMutation.mutate({ id: m.id, parentId: v === TOP_LEVEL ? null : Number(v) })}
-                    disabled={isReadOnly || moveManualMutation.isPending}
+                    disabled={isReadOnly || outsideManuals(m.id) || moveManualMutation.isPending}
                   >
                     <SelectTrigger className="h-8 w-56 max-w-full shrink-0 text-xs" aria-label={`Where ${m.name} sits`} data-testid={`manual-parent-${m.id}`}>
                       {/* The trigger names just the parent; the list shows full paths. */}
@@ -2607,9 +2627,9 @@ export default function VeritaPolicyMyPoliciesPage() {
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={TOP_LEVEL}>Top level</SelectItem>
+                      {!dcLimit.limited && <SelectItem value={TOP_LEVEL}>Top level</SelectItem>}
                       {manuals
-                        .filter((o) => o.id !== m.id && !blocked.has(o.id))
+                        .filter((o) => o.id !== m.id && !blocked.has(o.id) && !outsideManuals(o.id))
                         .map((o) => (
                           <SelectItem key={o.id} value={String(o.id)}>
                             Inside {o.path || o.name}
@@ -2618,7 +2638,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                     </SelectContent>
                   </Select>
                   <Button
-                    hidden={isReadOnly}
+                    hidden={isReadOnly || outsideManuals(m.id)}
                     size="sm"
                     variant="ghost"
                     className="h-8 shrink-0 text-xs"
@@ -2629,11 +2649,12 @@ export default function VeritaPolicyMyPoliciesPage() {
                     <Users size={13} className="mr-1" /> Read-and-sign
                   </Button>
                   <Button
-                    hidden={isReadOnly}
+                    hidden={isReadOnly || outsideManuals(m.id)}
                     size="sm"
                     variant="ghost"
                     className="h-8 shrink-0 text-xs"
                     onClick={() => { setManualsOpen(false); openNewManual(m.id); }}
+                    data-testid={`manuals-sub-${m.id}`}
                     title={`Add a sub-manual inside ${m.name}`}
                   >
                     <FolderPlus size={13} className="mr-1" /> Sub-manual
@@ -2658,6 +2679,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           onClose={() => setArchivedOpen(false)}
           onView={(d) => openView(d, true)}
           fmtDate={fmtDate}
+          canRestore={(d) => !outsideManuals(d.manual_id)}
         />
       )}
       {activeLabId && bulkItems && (
@@ -2711,7 +2733,7 @@ export default function VeritaPolicyMyPoliciesPage() {
               labId={activeLabId}
               documentId={viewDoc.id}
               detail={viewShared}
-              canEdit={!isReadOnly && !staffOwnDocs && !viewArchived && !membership?.viaVlsSupport}
+              canEdit={!isReadOnly && !outsideManuals(viewDoc.manual_id) && !staffOwnDocs && !viewArchived && !membership?.viaVlsSupport}
               ownDocuments={documents.filter((d) => d.id !== viewDoc.id && (d.status === "approved" || d.status === "expired") && !d.system_document && !d.addendum_to)}
               fmtDate={fmtDate}
               onGone={closeView}
@@ -2720,7 +2742,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           )}
           <PolicyVersionHistory versions={viewVersions} canOpen={viewCanOpenVersions} viewingId={viewVersion?.id ?? null} fmtDate={fmtDate} onOpen={openVersion} />
           {/* A link to this document's current approved version, for people outside the lab. VeritaDC editors only. */}
-          {viewDoc && activeLabId && !isReadOnly && !staffOwnDocs && !viewArchived && !viewVersion && (
+          {viewDoc && activeLabId && !isReadOnly && !outsideManuals(viewDoc.manual_id) && !staffOwnDocs && !viewArchived && !viewVersion && (
             <PolicyShareLinks labId={activeLabId} documentId={viewDoc.id} />
           )}
           {viewDoc && !viewArchived && !viewVersion && (
@@ -2741,7 +2763,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                       >
                         References: {r.title}
                       </button>
-                      <Button hidden={isReadOnly} size="sm" variant="ghost" className="h-6 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300" onClick={() => removeLinkMutation.mutate(r.link_id)} disabled={removeLinkMutation.isPending} title="Remove link">
+                      <Button hidden={isReadOnly || outsideManuals(viewDoc?.manual_id)} size="sm" variant="ghost" className="h-6 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300" onClick={() => removeLinkMutation.mutate(r.link_id)} disabled={removeLinkMutation.isPending} title="Remove link">
                         <Trash2 size={12} />
                       </Button>
                     </div>
@@ -2759,7 +2781,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                   ))}
                 </div>
               )}
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-2 pt-1" hidden={outsideManuals(viewDoc?.manual_id)}>
                 <Select value={addLinkTargetId} onValueChange={setAddLinkTargetId}>
                   <SelectTrigger className="h-7 text-xs" data-testid="link-target-select">
                     <SelectValue placeholder="Link to a policy..." />
@@ -2770,7 +2792,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button hidden={isReadOnly} size="sm" className="h-7" disabled={!addLinkTargetId || addLinkMutation.isPending} onClick={() => addLinkMutation.mutate()}>
+                <Button hidden={isReadOnly || outsideManuals(viewDoc?.manual_id)} size="sm" className="h-7" disabled={!addLinkTargetId || addLinkMutation.isPending} onClick={() => addLinkMutation.mutate()}>
                   Link
                 </Button>
               </div>
@@ -3704,7 +3726,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                   <SelectValue placeholder="Pick a manual" />
                 </SelectTrigger>
                 <SelectContent>
-                  {manuals.map((m) => (
+                  {manuals.filter((m) => !outsideManuals(m.id)).map((m) => (
                     <SelectItem key={m.id} value={String(m.id)}>{m.path || m.name}</SelectItem>
                   ))}
                 </SelectContent>
@@ -4097,7 +4119,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                   <SelectValue placeholder="Unassigned" />
                 </SelectTrigger>
                 <SelectContent>
-                  {manuals.map((m) => (
+                  {manuals.filter((m) => !outsideManuals(m.id)).map((m) => (
                     <SelectItem key={m.id} value={String(m.id)}>
                       {m.path || m.name}
                     </SelectItem>
@@ -4145,8 +4167,8 @@ export default function VeritaPolicyMyPoliciesPage() {
                   <SelectValue placeholder="Unassigned" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={MOVE_UNASSIGNED}>Unassigned</SelectItem>
-                  {manuals.map((m) => (
+                  {!dcLimit.limited && <SelectItem value={MOVE_UNASSIGNED}>Unassigned</SelectItem>}
+                  {manuals.filter((m) => !outsideManuals(m.id)).map((m) => (
                     <SelectItem key={m.id} value={String(m.id)}>
                       {m.path || m.name}
                     </SelectItem>

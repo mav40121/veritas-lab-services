@@ -23,16 +23,19 @@ export interface ArchivedDocument {
   next_review_date: string | null;
   current_version_label: string | null;
   current_file_format: string | null;
+  manual_id?: number | null;
 }
 
 const STATUS_WORDS: Record<string, string> = { approved: "approved", in_review: "in review", draft: "a draft", expired: "approved, review overdue" };
 
-export function ArchivedDocumentsDialog<T extends ArchivedDocument>({ labId, open, onClose, onView, fmtDate }: {
+export function ArchivedDocumentsDialog<T extends ArchivedDocument>({ labId, open, onClose, onView, fmtDate, canRestore = () => true }: {
   labId: number;
   open: boolean;
   onClose: () => void;
   onView: (doc: T) => void;
   fmtDate: (s: string | null) => string;
+  /** B17: false for a document outside the manuals this person's VeritaDC edit is limited to (the server refuses it too). */
+  canRestore?: (doc: T) => boolean;
 }) {
   const { toast } = useToast();
   const key = `/api/labs/${labId}/veritapolicy/archived-documents`;
@@ -95,7 +98,7 @@ export function ArchivedDocumentsDialog<T extends ArchivedDocument>({ labId, ope
                     </div>
                     <div className="flex gap-1.5 shrink-0">
                       <Button size="sm" variant="outline" onClick={() => onView(d)} data-testid={`archived-open-${d.id}`}><Eye size={12} className="mr-1" /> Open</Button>
-                      {data?.can_restore && confirming !== d.id && (
+                      {data?.can_restore && canRestore(d) && confirming !== d.id && (
                         <Button size="sm" variant="outline" onClick={() => setConfirming(d.id)} data-testid={`archived-restore-${d.id}`}><RotateCcw size={12} className="mr-1" /> Restore</Button>
                       )}
                     </div>
