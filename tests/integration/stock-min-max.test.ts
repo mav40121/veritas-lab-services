@@ -10,7 +10,8 @@
 //   3. a save that leaves the pair out keeps it (older screens, partial saves)
 //   4. an editor seat may change it; a Staff login, an outsider and a Veritas support login may not
 //   5. clearing both puts back exactly the calculated behaviour
-//   6. the enterprise roll-up's "low" reads a typed minimum
+//   6. the enterprise roll-up's "low" reads the same level as everything else (owner's call 2026-12-01): a typed minimum, or
+//      without one the calculated par, never the stored reorder_point column (default 5, written by no screen)
 // Run: npm run test:stock-min-max
 import http from "node:http";
 import express from "express";
@@ -77,10 +78,16 @@ async function main() {
       units_per_order_unit: 10, burn_rate: 2, lead_time_days: 5, safety_stock_days: 3, desired_days_of_stock: 30, unit_cost: 1,
     }, OWNER.token, labId);
     const itemId = Number(created.j.id);
-    check("setup: two locations, an editor seat, a Staff login, a Veritas support login, one item with 20 on hand",
-      labId > 0 && otherLab > 0 && itemId > 0, JSON.stringify({ labId, otherLab, itemId, s: created.s }));
+    // A second item that never gets typed levels: calculated par 16 (2/day x (5 + 3) days), 10 on hand.
+    const plainId = Number((await call("POST", `/api/labs/${labId}/inventory`, {
+      item_name: "Made-up hematology diluent", vendor: "Made-up vendor", quantity_on_hand: 10, usage_unit: "test",
+      burn_rate: 2, lead_time_days: 5, safety_stock_days: 3, desired_days_of_stock: 30,
+    }, OWNER.token, labId)).j.id);
+    check("setup: two locations, an editor seat, a Staff login, a Veritas support login, an item with 20 on hand and one with 10",
+      labId > 0 && otherLab > 0 && itemId > 0 && plainId > 0, JSON.stringify({ labId, otherLab, itemId, plainId, s: created.s }));
 
-    const listed = async () => ((await call("GET", `/api/labs/${labId}/inventory`, undefined, OWNER.token, labId)).j as any[]).find((i) => i.id === itemId);
+    const listedById = async (id: number) => ((await call("GET", `/api/labs/${labId}/inventory`, undefined, OWNER.token, labId)).j as any[]).find((i) => i.id === id);
+    const listed = () => listedById(itemId);
     const stored = () => sqlite.prepare("SELECT min_level, max_level FROM inventory_items WHERE id = ?").get(itemId) as any;
     const audits = () => sqlite.prepare("SELECT user_id, action, entity_label, before_json, after_json FROM audit_log WHERE module = 'veritastock' AND entity_type = 'inventory_item' AND entity_id = ? AND after_json LIKE '%min_level%' ORDER BY id").all(String(itemId)) as any[];
     const put = (body: any, who: { token: string }, lab = labId) => call("PUT", `/api/inventory/${itemId}`, body, who.token, lab);
@@ -149,8 +156,15 @@ async function main() {
 
     // 6. enterprise roll-up (before clearing)
     const roll = await call("GET", `/api/labs/${labId}/veritastock/enterprise/rollup`, undefined, OWNER.token, labId);
-    const cell = (roll.j.rows || []).map((r: any) => r.by_location?.[labId]).find((c: any) => c?.item_id === itemId);
-    check("6. the enterprise roll-up reads the typed minimum: 20 on hand at a minimum of 30 is low", roll.s === 200 && cell?.reorder_point === 30 && cell?.low === true, `${roll.s} ${JSON.stringify(cell)}`);
+    const rollCell = (r: any, id: number) => (r.j.rows || []).map((x: any) => x.by_location?.[labId]).find((c: any) => c?.item_id === id);
+    const cell = rollCell(roll, itemId);
+    check("6a. the enterprise roll-up reads the typed minimum: 20 on hand at a minimum of 30 is low", roll.s === 200 && cell?.reorder_point === 30 && cell?.low === true, `${roll.s} ${JSON.stringify(cell)}`);
+    const plainCell = rollCell(roll, plainId);
+    const storedColumn = (sqlite.prepare("SELECT reorder_point AS rp FROM inventory_items WHERE id = ?").get(plainId) as any).rp;
+    check("6b. the old gap: the stored reorder_point column the roll-up read is 5 (its default; no screen writes it), so 10 on hand was not low",
+      storedColumn === 5 && !(10 < storedColumn), String(storedColumn));
+    check("6c. an item with no typed levels is now flagged by its calculated par: 10 on hand at par 16 is low, as on the item list",
+      plainCell?.reorder_point === 16 && plainCell?.low === true && (await listedById(plainId)).needs_reorder === true, JSON.stringify(plainCell));
 
     // 5. clear both: exactly the calculated behaviour again
     const cleared = await put({ ...(await full()), min_level: null, max_level: null }, OWNER);
@@ -161,6 +175,9 @@ async function main() {
       JSON.stringify({ s: cleared.s, rp: after.reorder_point, ot: after.order_to_qty, nr: after.needs_reorder }));
     const a3 = audits();
     check("5b. the clear is audited (after: both empty)", a3.length === 3 && JSON.parse(a3[2].after_json).min_level === null && /cleared/.test(a3[2].entity_label), JSON.stringify(a3[2]));
+    const rollAfter = await call("GET", `/api/labs/${labId}/veritastock/enterprise/rollup`, undefined, OWNER.token, labId);
+    const afterCell = (rollAfter.j.rows || []).map((x: any) => x.by_location?.[labId]).find((c: any) => c?.item_id === itemId);
+    check("5c. cleared, the roll-up reads its calculated par too: 20 on hand above par 16 is not low", afterCell?.reorder_point === 16 && afterCell?.low === false, JSON.stringify(afterCell));
   } finally {
     server.close();
   }

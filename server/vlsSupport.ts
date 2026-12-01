@@ -142,6 +142,8 @@ const ALWAYS: Record<string, string> = {
   // VeritaStock recalls: the assigned manager or the lab's owner or admin signs off and closes a case.
   "POST /api/labs/:labId/veritastock/recalls/:id/signoff": "sign off a recall",
   "POST /api/labs/:labId/veritastock/recalls/:id/close": "close a recall",
+  // VeritaStock (B18): which item a manufacturer's GTIN is belongs to the location's own people.
+  "POST /api/labs/:labId/inventory/:id/gtin": "attach a GTIN to an item",
   // VeritaMaintain, VeritaResponse
   "POST /api/labs/:labId/maintain-reviews": "sign the monthly maintenance review",
   "POST /api/labs/:labId/equipment/:id/events": "log maintenance as performed",
@@ -210,6 +212,8 @@ const WHEN_SIGNING: Record<string, { test: (b: any) => boolean; what: string }> 
   // Setting several VeritaScan items at once is setup; naming the person they belong to is the lab's (server/veritascanCarry.ts).
   "POST /api/labs/:labId/veritascan/scans/:id/items/bulk-set": { test: (b) => b?.owner_user_id != null, what: "assign VeritaScan items to a person" },
   "POST /api/labs/:labId/staff-portal-invites": { test: (b) => b?.deliverEmail === false, what: "take a staff invitation link instead of emailing it" },
+  // VeritaStock (B18): support may add an item, not set its typed minimum and maximum or its GTIN (the location's own stock decisions).
+  "POST /api/labs/:labId/inventory": { test: (b) => anyKey(b, ["min_level", "max_level", "gtin"]), what: "set an item's minimum and maximum or its GTIN" },
 };
 
 // Every exact route pattern refused or conditionally refused (receipt + PR).

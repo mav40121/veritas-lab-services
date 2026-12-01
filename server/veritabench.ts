@@ -1678,8 +1678,9 @@ export function registerVeritaBenchRoutes(
 
   // B18: the typed minimum and maximum on a create or an edit. Leaving both out keeps what the item has (an older screen,
   // a partial save); sending them sets or clears the pair, checked by shared/stockLevels.ts parseStockLevels (400 with its
-  // code). A change is the location's own stock decision, so a Veritas support login is refused it (403), and each change
-  // writes one veritastock audit row with the pair before and after.
+  // code). A change is the location's own stock decision, so a Veritas support login is refused it (403; server/vlsSupport.ts
+  // refuses it first on the location's own routes, this also covers the edit route, which has no location in its path), and
+  // each change writes one veritastock audit row with the pair before and after.
   const isSupportLogin = (req: any): boolean => !!req.scope?.viaVlsSupport || isVlsSupportUser(sqlite, Number(req.userId));
   const SUPPORT_LEVELS_REFUSAL = { error: "Veritas support can't set an item's minimum and maximum. A person at the location sets them.", code: "VLS_SUPPORT_CANNOT_SIGN" };
   type LevelsResult = { ok: true; min: number | null; max: number | null; changed: boolean; before: { min: number | null; max: number | null } } | { ok: false; status: number; body: any };
