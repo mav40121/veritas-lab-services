@@ -34,6 +34,7 @@ import {
 import { cfrSectionForTestName } from "./backfillAbsoluteFloor";
 import { criterionStanding, teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
+import { studyRecordSections } from "./studyRecordPdf";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { lodFactorWorking } from "@shared/lodFactor";
 // The preset name printed beside a study's criterion (Q275 = 1): none for a type that sets its own criterion, none when the
@@ -1121,7 +1122,9 @@ function excludedAndDeterminationHTML(study: any, inline = false): string {
   const excluded = dp.map((p: any, i: number) => ({ p, i })).filter((x) => x.p && x.p.excluded);
   const hasOverride = !!study?.verdict_override_justification;
   const isAmendment = study?.amends_study_id != null;
-  if (excluded.length === 0 && !hasOverride && !isAmendment) return "";
+  // B14a (server/studyRecordPdf.ts): a locked acceptance criterion set aside, with its reason. null on every other study.
+  const record = studyRecordSections(study);
+  if (excluded.length === 0 && !hasOverride && !isAmendment && !record) return "";
 
   let body = "";
   if (excluded.length) {
@@ -1160,6 +1163,8 @@ function excludedAndDeterminationHTML(study: any, inline = false): string {
     <p style="font-size:7.5pt;color:#28251D;line-height:1.4;margin:0 0 12px 0;">Before the exclusion(s) above, the results ${before} the CLIA minimum total allowable error criteria. After the documented exclusion(s), the results meet the criteria. Justification recorded${when ? ` on ${when}` : ""}: "${esc(study.verdict_override_justification)}". Final approval and clinical determination must be made by the laboratory director or designee.</p>`;
   }
 
+  if (record) body += record.html;
+
   if (isAmendment) {
     body += `<p style="font-size:7.5pt;color:#28251D;margin:0 0 4px 0;">Amendment of study #${esc(study.amends_study_id)}, which it supersedes.</p>`;
   }
@@ -1168,7 +1173,7 @@ function excludedAndDeterminationHTML(study: any, inline = false): string {
   // continuation page (e.g. the method-comp stats page) instead of taking a
   // near-empty page of its own. Default (false) keeps the original behavior.
   return `<div style="${inline ? "margin-top:10px;" : "page-break-before:always;"}padding-top:4px;">
-    <div style="font-size:11pt;font-weight:700;text-align:center;margin-bottom:8px;">Exclusions and Determination Record</div>
+    <div style="font-size:11pt;font-weight:700;text-align:center;margin-bottom:8px;">${excluded.length || hasOverride || isAmendment || !record ? "Exclusions and Determination Record" : record.title}</div>
     ${body}
   </div>`;
 }

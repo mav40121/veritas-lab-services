@@ -9208,6 +9208,72 @@ sqlite.exec(`
   if (!have("studies").includes("file_imports")) { try { sqlite.exec("ALTER TABLE studies ADD COLUMN file_imports TEXT"); } catch {} }
 }
 
+// ── VeritaCheck laboratory acceptance criteria (B14a; server/labAcceptanceCriteria.ts, shared/labAcceptanceCriteria.ts) ──
+//   lab_acceptance_criteria          one row per analyte a laboratory changed or added; an analyte with no row is its CLIA default.
+//                                    The limits in the shapes studies already use (tea_* the dual criterion: tea_value a fraction
+//                                    when tea_is_percentage, else the number in tea_unit; precision CV or SD; bias percent or units;
+//                                    LoQ CV %; agreement %), and the source the lab names.
+//   lab_acceptance_criteria_history  every change, back to default, removal, lock and unlock (before and after as JSON with text).
+//   labs.acceptance_criteria_locked  the lock; studies.criterion_override_* a study saved under the lock with another value, and
+//   studies.lab_criterion_analyte the list analyte it was checked against.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS lab_acceptance_criteria (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    analyte TEXT NOT NULL,
+    analyte_key TEXT NOT NULL,
+    preset_label TEXT,
+    tea_value REAL,
+    tea_is_percentage INTEGER,
+    tea_unit TEXT,
+    tea_abs_floor REAL,
+    tea_abs_unit TEXT,
+    precision_kind TEXT,
+    precision_value REAL,
+    precision_unit TEXT,
+    bias_value REAL,
+    bias_is_percentage INTEGER,
+    bias_unit TEXT,
+    loq_cv_pct REAL,
+    agreement_pct REAL,
+    source TEXT,
+    updated_by_user_id INTEGER,
+    updated_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS lab_acceptance_criteria_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    analyte TEXT,
+    action TEXT NOT NULL,
+    before_json TEXT,
+    after_json TEXT,
+    changed_by_user_id INTEGER,
+    changed_by_name TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_lab_acceptance_criteria_history_lab ON lab_acceptance_criteria_history(lab_id, id);
+`);
+try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_lab_acceptance_criteria_key ON lab_acceptance_criteria(lab_id, analyte_key)`); } catch {}
+{
+  // NEW DB TABLE RULE: an older live copy gets any missing columns.
+  try {
+    const add = (t: string, info: { name: string }[], cols: Array<[string, string]>) => {
+      const got = info.map((c) => c.name);
+      for (const [c, ddl] of cols) if (!got.includes(c)) { try { sqlite.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${ddl}`); } catch {} }
+    };
+    add("lab_acceptance_criteria", sqlite.prepare("PRAGMA table_info(lab_acceptance_criteria)").all() as { name: string }[], [["lab_id", "INTEGER"], ["analyte", "TEXT"], ["analyte_key", "TEXT"], ["preset_label", "TEXT"], ["tea_value", "REAL"],
+      ["tea_is_percentage", "INTEGER"], ["tea_unit", "TEXT"], ["tea_abs_floor", "REAL"], ["tea_abs_unit", "TEXT"], ["precision_kind", "TEXT"],
+      ["precision_value", "REAL"], ["precision_unit", "TEXT"], ["bias_value", "REAL"], ["bias_is_percentage", "INTEGER"], ["bias_unit", "TEXT"],
+      ["loq_cv_pct", "REAL"], ["agreement_pct", "REAL"], ["source", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["created_at", "TEXT"]]);
+    add("lab_acceptance_criteria_history", sqlite.prepare("PRAGMA table_info(lab_acceptance_criteria_history)").all() as { name: string }[], [["lab_id", "INTEGER"], ["analyte", "TEXT"], ["action", "TEXT"], ["before_json", "TEXT"], ["after_json", "TEXT"],
+      ["changed_by_user_id", "INTEGER"], ["changed_by_name", "TEXT"], ["created_at", "TEXT"]]);
+    add("labs", sqlite.prepare("PRAGMA table_info(labs)").all() as { name: string }[], [["acceptance_criteria_locked", "INTEGER NOT NULL DEFAULT 0"], ["acceptance_criteria_locked_at", "TEXT"], ["acceptance_criteria_locked_by_user_id", "INTEGER"]]);
+    add("studies", sqlite.prepare("PRAGMA table_info(studies)").all() as { name: string }[], [["lab_criterion_analyte", "TEXT"], ["criterion_override_reason", "TEXT"], ["criterion_override_at", "TEXT"],
+      ["criterion_override_by_user_id", "INTEGER"], ["criterion_override_by_name", "TEXT"], ["criterion_override_lab_value", "TEXT"]]);
+  } catch {}
+}
+
 // Per-manual (department) approver mapping (#39 MediaLab parity). Lets a lab
 // say "only the Microbiology lab director approves Microbiology policies": when
 // a document in a given manual reaches a workflow step requiring a role, and

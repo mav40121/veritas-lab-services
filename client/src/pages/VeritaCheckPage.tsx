@@ -58,6 +58,8 @@ import { useLabRoute } from "@/hooks/useLabRoute";
 // CLIA Proficiency Testing Acceptance Limits (42 CFR Part 493 Subpart I): shared so the server reads a saved
 // criterion the way Edit does. The dropdown below renders them by index.
 import { CLIA_PRESETS } from "@shared/cliaPresets";
+// B14a: the laboratory's acceptance criteria and their lock, on the form.
+import { LabCriterionPanel, type LabCriterionApply } from "@/components/LabCriterionPanel";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
 // Retained for potential future use; VeritaCheck picker no longer renders this catalog.
@@ -534,6 +536,13 @@ export default function VeritaCheckPage() {
   // Edit of a study whose saved criterion no preset or custom entry gives back exactly (saved before preset labels, a
   // label no preset carries now, a floor its preset doesn't have): held as saved until the tech picks another (BUG-153).
   const [savedCriterion, setSavedCriterion] = useState<SavedCriterion | null>(null);
+  // B14a (components/LabCriterionPanel.tsx): the picker holds the laboratory's own value, and what the save sends with it.
+  const [heldFromLab, setHeldFromLab] = useState(false);
+  const [labCriterionBody, setLabCriterionBody] = useState<Record<string, unknown>>({});
+  const applyLabCriterion = useCallback((a: LabCriterionApply) => {
+    if ("presetIndex" in a) { prevAnalytePresetRef.current = a.presetIndex; setSavedCriterion(null); setCliaPreset(a.presetIndex); }
+    else { setSavedCriterion(a.saved); setHeldFromLab(true); }
+  }, []);
   const [numLevels, setNumLevels] = useState(DEFAULT_LEVELS);
   const [dataPoints, setDataPoints] = useState<EntryDataPoint[]>(makeEmptyPoints(["Instrument 1", "Instrument 2"], DEFAULT_LEVELS));
 
@@ -1334,6 +1343,7 @@ export default function VeritaCheckPage() {
         study = { ...study, instrumentMeta: JSON.stringify(meta) };
       }
       if (study.studyType === "cal_ver_correlation") study = { ...study, material: material.trim() || null } as InsertStudy;
+      study = { ...study, ...labCriterionBody } as InsertStudy; // B14a: the list analyte, and an owner's or admin's reason under the lock
       if (hasRunDetails(study.studyType)) {
         const current = Object.fromEntries(instrumentNames.filter((n) => runByAnalyzer[n]).map((n) => [n, runByAnalyzer[n]]));
         study = { ...study, runDetails: serializeRunDetails({ specimenType: runSpecimenType, instruments: current }), resultUnits: runUnits.trim() || null, comment: runComment.trim() || null } as InsertStudy;
@@ -2347,6 +2357,9 @@ return (
               <Link href={labRoute("/veritacheck/coverage")} className="inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium gap-1.5 hover:bg-background/60 transition-colors" data-testid="tab-coverage">
                 <ListChecks size={13} />Coverage
               </Link>
+              <Link href={labRoute("/veritacheck/acceptance-criteria")} className="inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium gap-1.5 hover:bg-background/60 transition-colors" data-testid="tab-acceptance-criteria">
+                <Shield size={13} />Acceptance criteria
+              </Link>
             </div>
             <Link href="/study-guide" className="inline-flex max-w-full flex-wrap items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors">
               <BookOpen size={14} />
@@ -2646,6 +2659,8 @@ return (
                               <SelectItem value="0.90">90%</SelectItem>
                               <SelectItem value="0.95">95%</SelectItem>
                               <SelectItem value="1.00">100% (Blood Bank)</SelectItem>
+                              {/* B14a: a laboratory's own agreement threshold (Acceptance criteria) that isn't one of the three. */}
+                              {!["0.90", "0.95", "1.00"].includes(qualPassThreshold.toFixed(2)) && <SelectItem value={qualPassThreshold.toFixed(2)}>{`${Math.round(qualPassThreshold * 1000) / 10}% (laboratory)`}</SelectItem>}
                             </SelectContent>
                           </Select>
                         </div>
@@ -2743,6 +2758,12 @@ return (
                 </Card>
               )}
 
+              <LabCriterionPanel
+                labId={editingLabId} isEditing={isEditing} studyType={studyType} assayType={assayType} testName={testName}
+                presetLabel={CLIA_PRESETS[cliaPreset]?.label ?? null} savedAnalyte={editStudy?.lab_criterion_analyte ?? null}
+                criterion={activeCriterion} loqCvPct={sensCvThreshold} agreement={qualPassThreshold}
+                onApplyCriterion={applyLabCriterion} onApplyLoq={setSensCvThreshold} onApplyAgreement={setQualPassThreshold} onBodyChange={setLabCriterionBody}
+              />
               {/* BUG-160: hidden on a type that sets its own criterion (PT/INR's modules carry their own TEa). */}
               {!FIXED_CRITERION_TYPES.has(studyType) && studyType !== "manual_diff" && studyType !== "heparin_range" && (
               <Card>
@@ -2767,7 +2788,7 @@ return (
                           <SelectTrigger data-testid="tea-preset-trigger"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             {savedCriterion && (
-                              <SelectGroup><SelectLabel className="text-xs text-muted-foreground">As saved with this study</SelectLabel>
+                              <SelectGroup><SelectLabel className="text-xs text-muted-foreground">{heldFromLab ? "Laboratory acceptance criterion" : "As saved with this study"}</SelectLabel>
                                 <SelectItem value="saved" data-testid="tea-as-saved">
                                   {`${savedCriterion.label ?? "No preset named"}: ${formatTeaCriterion({ isPercentage: savedCriterion.isPercentage, value: savedCriterion.value, absoluteFloor: savedCriterion.absoluteFloor, absoluteUnit: savedCriterion.absoluteUnit, valueUnit: savedCriterion.unit })}`}
                                 </SelectItem>
@@ -2808,7 +2829,7 @@ return (
                           </SelectContent>
                         </Select>
                         {savedCriterion && (
-                          <p className="text-xs text-muted-foreground" data-testid="tea-as-saved-note">This study keeps the criterion it was saved with. Pick a preset or check the box below to change it.</p>
+                          <p className="text-xs text-muted-foreground" data-testid="tea-as-saved-note">{heldFromLab ? "The laboratory's own value for this analyte (Acceptance criteria)." : "This study keeps the criterion it was saved with."} Pick a preset or check the box below to change it.</p>
                         )}
                         <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700/50 px-3 py-2.5">
                           <p className="text-sm text-amber-900 dark:text-amber-200 leading-snug">

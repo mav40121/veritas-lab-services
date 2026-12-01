@@ -78,6 +78,9 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   study_notes: lab("VeritaCheck"),
   veritacheck_import_mappings: lab("VeritaCheck"), // a lab's last column mapping per import kind (server/studyFileImport.ts)
   veritacheck_outside_records: lab("VeritaCheck"), // studies performed outside VeritaCheck, recorded on Coverage (Q16)
+  // B14a: the laboratory's acceptance criteria and every change to them, lock included (server/labAcceptanceCriteria.ts).
+  lab_acceptance_criteria: lab("VeritaCheck"),
+  lab_acceptance_criteria_history: lab("VeritaCheck"),
   veritacheck_verifications: labOrOwner("VeritaCheck"),
   veritacheck_verification_analytes: child("VeritaCheck", "verification_id", "veritacheck_verifications"),
   veritacheck_verification_instruments: child("VeritaCheck", "verification_id", "veritacheck_verifications"),
