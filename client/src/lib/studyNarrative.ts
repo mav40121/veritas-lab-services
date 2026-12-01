@@ -18,6 +18,7 @@ import {
   type QualitativeResults,
   type SemiQuantResults,
   type PrecisionResults,
+  narrativeRegression,
 } from "./calculations";
 
 // CLAUDE.md, Regulatory language: every narrative ends with this line, and a
@@ -141,7 +142,10 @@ export function generateNarrative(results: StudyResults, study: Study): string {
     }
   } else if (isMethodComp(results)) {
     const mc = results as MethodCompResults;
-    const firstReg = Object.values(mc.regression).find(r => (r as any).regressionType === "Deming") || Object.values(mc.regression)[0];
+    // B14e: a study saved with a model names its chosen line; one saved before reads the Deming line as it always did.
+    const chosen = mc.regressionModel ? narrativeRegression(mc, Object.keys(mc.levelResults[0]?.instruments || {})[0] ?? "") : null;
+    const firstReg = chosen ? chosen.row : Object.values(mc.regression).find(r => (r as any).regressionType === "Deming") || Object.values(mc.regression)[0];
+    const lineName = chosen ? chosen.name : "Deming";
     const slopeVal = firstReg?.slope ?? 1;
     const r2Val = firstReg?.r2 ?? 1;
     const rVal = Math.sqrt(r2Val);
@@ -163,7 +167,7 @@ export function generateNarrative(results: StudyResults, study: Study): string {
       ? `within the adopted method comparison acceptance criterion of ${teaLabel}`
       : `exceeds the adopted method comparison acceptance criterion of ${teaLabel} and requires investigation`;
     if (mc.overallPass) {
-      narrative = `The Pearson correlation coefficient of ${rVal.toFixed(3)} indicates ${correlationInterp} agreement between the two methods for ${study.testName}. The Deming regression slope of ${slopeVal.toFixed(3)} (ideal: 1.000) indicates ${slopeInterp}. The mean bias of ${biasStr} is ${biasInterp}. The Bland-Altman analysis confirms no clinically significant systematic difference between methods. ${CLOSING_SENTENCE}`;
+      narrative = `The Pearson correlation coefficient of ${rVal.toFixed(3)} indicates ${correlationInterp} agreement between the two methods for ${study.testName}. The ${lineName} regression slope of ${slopeVal.toFixed(3)} (ideal: 1.000) indicates ${slopeInterp}. The mean bias of ${biasStr} is ${biasInterp}. The Bland-Altman analysis confirms no clinically significant systematic difference between methods. ${CLOSING_SENTENCE}`;
     } else {
       narrative = `The method comparison for ${study.testName} did not meet the adopted acceptance criterion. The correlation of ${rVal.toFixed(3)} and a mean bias of ${biasStr} (adopted limit: ${teaLabel}; §493 PT TEa for this analyte; adopted under 42 CFR §493.1281(a)) indicate unacceptable agreement between methods. ${CLOSING_SENTENCE}`;
     }
