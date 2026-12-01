@@ -9290,7 +9290,7 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_lab_acceptance_criteria_
     add("study_protocol_deviations", sqlite.prepare("PRAGMA table_info(study_protocol_deviations)").all() as { name: string }[], [["lab_id", "INTEGER"], ["study_id", "INTEGER"],
       ["kind", "TEXT"], ["kind_other", "TEXT"], ["done_instead", "TEXT"], ["justification", "TEXT"], ["recorded_by_user_id", "INTEGER"], ["recorded_by_name", "TEXT"],
       ["recorded_at", "TEXT"], ["carried_from_id", "INTEGER"]]);
-    add("studies", sqlite.prepare("PRAGMA table_info(studies)").all() as { name: string }[], [["lab_criterion_analyte", "TEXT"], ["criterion_override_reason", "TEXT"], ["criterion_override_at", "TEXT"],
+    add("studies", sqlite.prepare("PRAGMA table_info(studies)").all() as { name: string }[], [["lab_criterion_analyte", "TEXT"], ["lab_criterion_used", "TEXT"], ["criterion_override_reason", "TEXT"], ["criterion_override_at", "TEXT"],
       ["criterion_override_by_user_id", "INTEGER"], ["criterion_override_by_name", "TEXT"], ["criterion_override_lab_value", "TEXT"]]);
   } catch {}
 }

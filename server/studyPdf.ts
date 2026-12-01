@@ -91,6 +91,7 @@ export function studyRowToClient(row: any): any {
     // B14a: under a locked list of the lab's acceptance criteria, the analyte the criterion was checked against, and a value the
     // lab's owner or an admin chose instead, with the reason (server/labAcceptanceCriteria.ts). Empty on every other study.
     lab_criterion_analyte: row.lab_criterion_analyte ?? null,
+    lab_criterion_used: row.lab_criterion_used ?? null,
     criterion_override_reason: row.criterion_override_reason ?? null,
     criterion_override_at: row.criterion_override_at ?? null,
     criterion_override_by_name: row.criterion_override_by_name ?? null,

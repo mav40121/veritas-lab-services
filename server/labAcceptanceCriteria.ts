@@ -10,7 +10,9 @@
 //   labs.acceptance_criteria_locked  the lock (owner or admin).
 //   studies.criterion_override_*     a study saved under the lock with another value than the laboratory's: the reason, who,
 //                                    when and the laboratory value it set aside. Printed on the study's PDF.
-//   studies.lab_criterion_analyte    under the lock, the list analyte the study's criterion was checked against.
+//   studies.lab_criterion_analyte    the list analyte the study's criterion was checked against.
+//   studies.lab_criterion_used       when the study carries the laboratory's own value, which limit it is (precision, bias, or the
+//                                    allowable total error standing in for one), printed on the PDF.
 //
 // A study saved before the list, or before the lock, keeps exactly the criterion and verdict it has: the guard below only looks
 // at a save, and a save that leaves the stored criterion as it is always passes. Nothing here recomputes a verdict.
@@ -24,7 +26,7 @@ import { detectPhi } from "@shared/phiPatterns";
 import {
   CLIA_DEFAULT_ROWS, LIMIT_NAME, REASON_MAX, ANALYTE_MAX, analyteKey, fieldsAreEmpty, fieldsSummary, labValueFor, limitKindFor,
   normalizeCriterionInput, sameAsLabValue, studyAssayType, studyValueFor, submittedText, teaIsCliaDefault, effectiveTea, teaText, sameCriterion,
-  type LabCriterionFields, type LabValue, type ListRow,
+  type LabCriterionFields, type LabValue, type LimitKind, type ListRow,
 } from "@shared/labAcceptanceCriteria";
 
 type Sqlite = any;
@@ -66,56 +68,72 @@ export function criteriaLock(sqlite: Sqlite, labId: number): { locked: boolean; 
 }
 
 /**
- * The list analyte a study's criterion is checked against. VeritaCheck's own matching: the analyte the study was already checked
- * against, else its test name through the Coverage matcher (analyteMatch), with the preset label the form picked deciding between
- * several and standing in when the name matches nothing.
+ * The list analyte a study is. VeritaCheck's own matching: the analyte a saved study was already checked against, else its test
+ * name through the Coverage matcher (analyteMatch); when the name matches several, an exact name decides, else the picked preset
+ * if it is one of them. A name that matches nothing is on nothing (the preset never stands in for it; owner 2026-12-01). `otherPreset`
+ * is a picked CLIA preset that belongs to another analyte on the list than the study's.
  */
-export function resolveListRow(rows: ListRow[], o: { testName?: string | null; presetLabel?: string | null; analyte?: string | null }): ListRow | null {
+export function resolveListRow(rows: ListRow[], o: { testName?: string | null; presetLabel?: string | null; analyte?: string | null }): { row: ListRow | null; otherPreset: ListRow | null } {
+  const presetRow = o.presetLabel ? rows.find((r) => r.presetLabel === o.presetLabel && !!r.cliaTea) ?? null : null;
+  const other = (row: ListRow | null) => (row && presetRow && presetRow !== row ? presetRow : null);
   if (o.analyte) {
-    const k = analyteKey(o.analyte);
-    const hit = rows.find((r) => analyteKey(r.analyte) === k);
-    if (hit) return hit;
+    const hit = rows.find((r) => analyteKey(r.analyte) === analyteKey(o.analyte!));
+    if (hit) return { row: hit, otherPreset: other(hit) };
   }
-  const byPreset = o.presetLabel ? rows.find((r) => r.presetLabel === o.presetLabel) ?? null : null;
   const name = String(o.testName ?? "").trim();
   const byName = name ? rows.filter((r) => analyteMatch(name, r.analyte)) : [];
-  if (byPreset && (byName.length === 0 || byName.includes(byPreset))) return byPreset;
-  if (byName.length === 1) return byName[0];
-  const exact = byName.filter((r) => analyteKey(r.analyte) === analyteKey(name));
-  if (exact.length === 1) return exact[0];
-  return byPreset;
+  let row: ListRow | null = null;
+  if (byName.length === 1) row = byName[0];
+  else if (byName.length > 1) {
+    const exact = byName.filter((r) => analyteKey(r.analyte) === analyteKey(name));
+    row = exact.length === 1 ? exact[0] : presetRow && byName.includes(presetRow) ? presetRow : null;
+  }
+  return { row, otherPreset: other(row) };
+}
+
+// What the form and the guard say about a study's criterion under the lock.
+export type CriterionProblem = "not_on_list" | "other_preset" | "limit_not_set" | null;
+export interface StudyCriterionCheck {
+  limit: LimitKind | null; row: ListRow | null; otherPreset: ListRow | null; lab: LabValue | null; problem: CriterionProblem;
+}
+export function checkStudyCriterion(rows: ListRow[], o: { studyType: string; assayType: string | null; testName: string | null; presetLabel: string | null; analyte: string | null }): StudyCriterionCheck {
+  const limit = limitKindFor(o.studyType, o.assayType);
+  if (!limit) return { limit, row: null, otherPreset: null, lab: null, problem: null };
+  // A threshold study (LoQ, agreement) has no picker preset to compare.
+  const { row, otherPreset } = resolveListRow(rows, { testName: o.testName, presetLabel: limit === "loq" || limit === "agreement" ? null : o.presetLabel, analyte: o.analyte });
+  const lab = row ? labValueFor(row, limit) : null;
+  const problem: CriterionProblem = !row ? "not_on_list" : otherPreset ? "other_preset" : !lab ? "limit_not_set" : null;
+  return { limit, row, otherPreset, lab, problem };
 }
 
 // ── The guard on a study's save ─────────────────────────────────────────────────────────────────────────────────────
 
-export type GateWrite = { labAnalyte: string | null; override: { reason: string; labValue: string; submitted: string } | null; clearOverride: boolean };
+/** `used`: which of the laboratory's limits the saved value is (printed on the PDF). `override.situation`: one sentence for the PDF. */
+export type GateWrite = { labAnalyte: string | null; used: string | null; override: { reason: string; situation: string; submitted: string } | null; clearOverride: boolean };
 export type GateResult = { ok: true; write: GateWrite | null } | { ok: false; status: number; body: any };
 
 /**
- * Decides whether a study may be saved with the criterion it carries. Unlocked: always (today's behaviour). Locked: a save that
- * keeps the study's stored criterion passes (a study never moves); one that carries the laboratory's value passes; any other value
- * needs the lab's owner or an admin (never Veritas support) and a reason. `existing` is the stored row on an edit, null on a create.
+ * Decides whether a study may be saved with the criterion it carries, and what is recorded with it.
+ *   Unlocked: always (today's behaviour). A value that is the laboratory's own (a stored row) records which limit it is.
+ *   Locked: a save that keeps the study's stored criterion passes (a study never moves); one carrying the laboratory's value for
+ *   the study's analyte passes. Anything else (another value, a test on no analyte of the list, another analyte's preset, a limit
+ *   the list doesn't hold for it) needs the lab's owner or an admin (never Veritas support, never an older route) and a reason that
+ *   prints on the PDF. A study under the lock is never held to nothing (owner 2026-12-01).
  */
 export function criterionGate(sqlite: Sqlite, o: { labId: number | null; canOverride: boolean; viaSupport: boolean; body: any; existing: any | null }): GateResult {
   if (!o.labId) return { ok: true, write: null };
-  if (!criteriaLock(sqlite, o.labId).locked) return { ok: true, write: null };
+  const locked = criteriaLock(sqlite, o.labId).locked;
   const body = o.body || {};
   const ex = o.existing;
-  const studyType = String(body.studyType ?? ex?.study_type ?? "");
-  const assayType = studyAssayType(body.dataPoints !== undefined ? body : ex);
-  const limit = limitKindFor(studyType, assayType);
-  if (!limit) return { ok: true, write: null };
   const pick = (k: string, col: string) => (body[k] !== undefined ? body[k] : ex?.[col]);
-  const row = resolveListRow(labCriteriaRows(sqlite, o.labId), {
-    testName: pick("testName", "test_name"),
-    presetLabel: typeof body.cliaPresetLabel === "string" ? body.cliaPresetLabel : ex?.clia_preset_label,
-    analyte: typeof body.labCriterionAnalyte === "string" && body.labCriterionAnalyte.trim() ? body.labCriterionAnalyte : ex?.lab_criterion_analyte,
-  });
-  const lab = row ? labValueFor(row, limit) : null;
-  if (!row || !lab) return { ok: true, write: null };
-  const merged = limit === "loq" || limit === "agreement"
-    ? (body.dataPoints !== undefined ? body : ex)
-    : (body.cliaAllowableError !== undefined ? body : ex);
+  const studyType = String(pick("studyType", "study_type") ?? "");
+  const assayType = studyAssayType(body.dataPoints !== undefined ? body : ex);
+  const testName = String(pick("testName", "test_name") ?? "");
+  const presetLabel = typeof body.cliaPresetLabel === "string" ? body.cliaPresetLabel : (ex?.clia_preset_label ?? null);
+  const c = checkStudyCriterion(labCriteriaRows(sqlite, o.labId), { studyType, assayType, testName, presetLabel, analyte: ex?.lab_criterion_analyte ?? null });
+  if (!c.limit) return { ok: true, write: null };
+  const limit = c.limit;
+  const merged = limit === "loq" || limit === "agreement" ? (body.dataPoints !== undefined ? body : ex) : (body.cliaAllowableError !== undefined ? body : ex);
   const submitted = studyValueFor(limit, merged);
   if (ex) {
     const stored = studyValueFor(limit, ex);
@@ -123,48 +141,73 @@ export function criterionGate(sqlite: Sqlite, o: { labId: number | null; canOver
       && (submitted.kind === "criterion" ? sameCriterion(submitted.criterion, (stored as any).criterion) : Math.abs(submitted.fraction - (stored as any).fraction) < 1e-9);
     if (unchanged) return { ok: true, write: null };
   }
-  if (sameAsLabValue(lab, submitted)) return { ok: true, write: { labAnalyte: row.analyte, override: null, clearOverride: true } };
-  const what = `${LIMIT_NAME[limit]} for ${row.analyte}`;
-  if (o.viaSupport) return { ok: false, status: 403, body: { error: "Veritas support can't choose a study's acceptance criterion.", code: "VLS_SUPPORT_CANNOT_SIGN" } };
-  if (!o.canOverride) {
-    return { ok: false, status: 403, body: {
-      error: `The laboratory's acceptance criteria are locked. This study takes the laboratory's ${what}: ${lab.text}. Only the lab's owner or an admin can choose a different value.`,
-      code: "CRITERIA_LOCKED", analyte: row.analyte, labValue: lab.text,
-    } };
+  // Unlocked, a study is recorded against the list only when it carries a value the laboratory set itself; anything else writes
+  // nothing (or clears what an earlier save under the lock recorded), so a lab that never touched its list sees no change.
+  const had = ex && (ex.lab_criterion_analyte || ex.lab_criterion_used || ex.criterion_override_reason);
+  const nothing: GateResult = { ok: true, write: had ? { labAnalyte: null, used: null, override: null, clearOverride: true } : null };
+  if (!c.problem && c.lab && sameAsLabValue(c.lab, submitted)) {
+    if (!locked && !c.row!.stored) return nothing;
+    return { ok: true, write: { labAnalyte: c.row!.analyte, used: c.row!.stored ? `The laboratory's ${c.lab.used}.` : null, override: null, clearOverride: true } };
   }
+  if (!locked) return nothing;
+  const sub = submittedText(submitted, limit);
+  const name = LIMIT_NAME[limit];
+  const row = c.row, lab = c.lab;
+  const labPart = row && lab ? `the laboratory's ${lab.used}` : null;
+  let code: string, said: string, situation: string;
+  if (c.problem === "not_on_list") {
+    code = "CRITERIA_NOT_ON_LIST";
+    said = `The laboratory's acceptance criteria are locked, and this test${testName ? ` (${testName})` : ""} matches no analyte on its list. Ask an owner or admin to add this analyte to the lab's acceptance criteria.`;
+    situation = `It was saved with ${sub}; its test${testName ? `, ${testName},` : ""} matches no analyte on the laboratory's list.`;
+  } else if (c.problem === "other_preset") {
+    code = "PRESET_OTHER_ANALYTE";
+    said = `The laboratory's acceptance criteria are locked. This test is ${row!.analyte} on the lab's list, but the preset picked is for ${c.otherPreset!.analyte}. Use ${row!.analyte}${lab ? ` (${lab.text})` : ""}, or ask an owner or admin.`;
+    situation = `It was saved with ${sub} from the preset for ${c.otherPreset!.analyte}, though its test is ${row!.analyte} on the laboratory's list${labPart ? ` (${labPart})` : ""}.`;
+  } else if (c.problem === "limit_not_set") {
+    code = "CRITERIA_LIMIT_NOT_SET";
+    said = `The laboratory's acceptance criteria are locked, and they hold no ${name} for ${row!.analyte}. Ask an owner or admin to add it to the lab's acceptance criteria.`;
+    situation = `It was saved with ${sub}; the laboratory's list holds no ${name} for ${row!.analyte}.`;
+  } else {
+    code = "CRITERIA_LOCKED";
+    said = `The laboratory's acceptance criteria are locked. This study takes the laboratory's ${name} for ${row!.analyte}: ${lab!.text}. Only the lab's owner or an admin can choose a different value.`;
+    situation = `It was saved with ${sub} instead of ${labPart}.`;
+  }
+  if (o.viaSupport) return { ok: false, status: 403, body: { error: "Veritas support can't choose a study's acceptance criterion.", code: "VLS_SUPPORT_CANNOT_SIGN" } };
+  if (!o.canOverride) return { ok: false, status: 403, body: { error: said, code, analyte: row?.analyte ?? null, labValue: lab?.text ?? null } };
   const reason = typeof body.criterionOverrideReason === "string" ? body.criterionOverrideReason.replace(/\s+/g, " ").trim() : "";
   if (!reason) {
     return { ok: false, status: 400, body: {
-      error: `This study's value differs from the laboratory's locked ${what} (${lab.text}). Give the reason; it is printed on the study's PDF.`,
-      code: "OVERRIDE_REASON_REQUIRED", analyte: row.analyte, labValue: lab.text,
+      error: `The laboratory's acceptance criteria are locked. ${situation.replace(/^It was saved with/, "This study is saved with")} Give the reason; it is printed on the study's PDF.`,
+      code: "OVERRIDE_REASON_REQUIRED", problem: code, analyte: row?.analyte ?? null, labValue: lab?.text ?? null,
     } };
   }
   if (reason.length > REASON_MAX) return { ok: false, status: 400, body: { error: `Keep the reason to ${REASON_MAX} characters.`, code: "REASON_TOO_LONG" } };
   const phi = detectPhi(reason);
   if (phi.length) return { ok: false, status: 400, body: { error: "That reason looks like patient information. Give it without that.", code: "PHI_REFUSED", matched: phi } };
-  return { ok: true, write: { labAnalyte: row.analyte, override: { reason, labValue: `${LIMIT_NAME[limit].charAt(0).toUpperCase()}${LIMIT_NAME[limit].slice(1)} for ${row.analyte}: ${lab.text}`, submitted: submittedText(submitted, limit) }, clearOverride: false } };
+  return { ok: true, write: { labAnalyte: row?.analyte ?? null, used: null, override: { reason, situation, submitted: sub }, clearOverride: false } };
 }
 
-/** Writes what the guard decided onto the saved study, and the audit row for an override. */
+/** Writes what the guard decided onto the saved study, and the audit row for a value set aside under the lock. */
 export function applyCriterionGateWrite(sqlite: Sqlite, studyId: number, write: GateWrite | null, who: { userId: number; ownerUserId: number; ip?: string }) {
   if (!write) return;
   if (write.override) {
     const name = (sqlite.prepare("SELECT name FROM users WHERE id = ?").get(who.userId) as any)?.name || null;
     const at = new Date().toISOString();
-    sqlite.prepare(`UPDATE studies SET lab_criterion_analyte = ?, criterion_override_reason = ?, criterion_override_at = ?, criterion_override_by_user_id = ?,
+    // criterion_override_lab_value holds the sentence the PDF prints: what was set aside, or why there was nothing to take.
+    sqlite.prepare(`UPDATE studies SET lab_criterion_analyte = ?, lab_criterion_used = NULL, criterion_override_reason = ?, criterion_override_at = ?, criterion_override_by_user_id = ?,
       criterion_override_by_name = ?, criterion_override_lab_value = ? WHERE id = ?`)
-      .run(write.labAnalyte, write.override.reason, at, who.userId, name, write.override.labValue, studyId);
+      .run(write.labAnalyte, write.override.reason, at, who.userId, name, write.override.situation, studyId);
     const s = sqlite.prepare("SELECT test_name, study_type, date FROM studies WHERE id = ?").get(studyId) as any;
     logAudit({
       userId: who.userId, ownerUserId: who.ownerUserId, module: "veritacheck", action: "update", entityType: "study_criterion_override", entityId: studyId,
       entityLabel: `${s?.test_name ?? "Study"} - ${s?.study_type ?? ""} (${s?.date ?? ""})`,
-      before: { laboratory_value: write.override.labValue }, after: { study_value: write.override.submitted, reason: write.override.reason, analyte: write.labAnalyte },
+      before: { laboratory: write.override.situation }, after: { study_value: write.override.submitted, reason: write.override.reason, analyte: write.labAnalyte },
       ipAddress: who.ip,
     });
     return;
   }
-  sqlite.prepare(`UPDATE studies SET lab_criterion_analyte = ?${write.clearOverride ? ", criterion_override_reason = NULL, criterion_override_at = NULL, criterion_override_by_user_id = NULL, criterion_override_by_name = NULL, criterion_override_lab_value = NULL" : ""} WHERE id = ?`)
-    .run(write.labAnalyte, studyId);
+  sqlite.prepare(`UPDATE studies SET lab_criterion_analyte = ?, lab_criterion_used = ?${write.clearOverride ? ", criterion_override_reason = NULL, criterion_override_at = NULL, criterion_override_by_user_id = NULL, criterion_override_by_name = NULL, criterion_override_lab_value = NULL" : ""} WHERE id = ?`)
+    .run(write.labAnalyte, write.used, studyId);
 }
 
 /**
@@ -185,25 +228,26 @@ export function afterStudySave(gate: GateResult, studyId: number, who: { userId:
   if (gate.ok) applyCriterionGateWrite(sqliteOf(), studyId, gate.write, who);
 }
 
-/** An amendment starts as a copy of the signed study: it keeps the override record. */
+/** An amendment starts as a copy of the signed study: it keeps the record of which limit it used, or the override. */
 export function carryCriterionOverrideToAmendment(sqlite: Sqlite, fromId: number, toId: number) {
-  sqlite.prepare(`UPDATE studies SET (lab_criterion_analyte, criterion_override_reason, criterion_override_at, criterion_override_by_user_id, criterion_override_by_name, criterion_override_lab_value)
-    = (SELECT lab_criterion_analyte, criterion_override_reason, criterion_override_at, criterion_override_by_user_id, criterion_override_by_name, criterion_override_lab_value FROM studies WHERE id = ?)
+  sqlite.prepare(`UPDATE studies SET (lab_criterion_analyte, lab_criterion_used, criterion_override_reason, criterion_override_at, criterion_override_by_user_id, criterion_override_by_name, criterion_override_lab_value)
+    = (SELECT lab_criterion_analyte, lab_criterion_used, criterion_override_reason, criterion_override_at, criterion_override_by_user_id, criterion_override_by_name, criterion_override_lab_value FROM studies WHERE id = ?)
     WHERE id = ?`).run(fromId, toId);
 }
 
 // ── The PDF ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The override record the study PDF prints, read from the database for the study in this lab (never from the request). */
+/** What the study PDF prints about the criterion, read from the database for the study in this lab (never from the request). */
 export function attachCriterionOverrideForPdf(sqlite: Sqlite, study: any, labId: number | null) {
   if (!study || typeof study !== "object") return;
   const id = Number(study.id);
   const r = Number.isInteger(id) && id > 0 && labId
-    ? sqlite.prepare("SELECT criterion_override_reason, criterion_override_at, criterion_override_by_name, criterion_override_lab_value FROM studies WHERE id = ? AND lab_id = ?").get(id, labId) as any
+    ? sqlite.prepare("SELECT lab_criterion_used, criterion_override_reason, criterion_override_at, criterion_override_by_name, criterion_override_lab_value FROM studies WHERE id = ? AND lab_id = ?").get(id, labId) as any
     : null;
   study._criterionOverride = r?.criterion_override_reason
     ? { reason: r.criterion_override_reason, at: r.criterion_override_at, byName: r.criterion_override_by_name, labValue: r.criterion_override_lab_value }
     : null;
+  study._criterionUsed = !study._criterionOverride && r?.lab_criterion_used ? String(r.lab_criterion_used) : null;
 }
 
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -261,13 +305,17 @@ export function registerLabAcceptanceCriteriaRoutes(app: Express, authMiddleware
     const labId = Number(req.scope.labId);
     const q = req.query || {};
     const str = (v: any) => (typeof v === "string" ? v : null);
-    const limit = limitKindFor(String(q.studyType || ""), str(q.assayType));
+    // The same check the save makes (criterionGate), so the form says what the server will say.
+    const c = checkStudyCriterion(labCriteriaRows(sqlite, labId), {
+      studyType: String(q.studyType || ""), assayType: str(q.assayType), testName: str(q.testName), presetLabel: str(q.presetLabel), analyte: str(q.analyte) || null,
+    });
     const lock = criteriaLock(sqlite, labId);
-    const base = { locked: lock.locked, can_override: ownerOrAdmin(req), limit, limit_name: limit ? LIMIT_NAME[limit] : null };
-    if (!limit) return res.json({ ...base, analyte: null, value: null });
-    const row = resolveListRow(labCriteriaRows(sqlite, labId), { testName: str(q.testName), presetLabel: str(q.presetLabel), analyte: str(q.analyte) });
-    const value: LabValue | null = row ? labValueFor(row, limit) : null;
-    res.json({ ...base, analyte: row?.analyte ?? null, preset_label: row?.presetLabel ?? null, from_laboratory: !!row?.stored, value });
+    const base = { locked: lock.locked, can_override: ownerOrAdmin(req), limit: c.limit, limit_name: c.limit ? LIMIT_NAME[c.limit] : null };
+    if (!c.limit) return res.json({ ...base, analyte: null, value: null, problem: null });
+    res.json({
+      ...base, analyte: c.row?.analyte ?? null, preset_label: c.row?.presetLabel ?? null, from_laboratory: !!c.row?.stored, value: c.lab,
+      problem: c.problem, other_preset_analyte: c.otherPreset?.analyte ?? null,
+    });
   });
 
   // Set one analyte's limits. Body { analyte, presetLabel?, ...CriterionInput }. A row equal to its CLIA default goes back to it.

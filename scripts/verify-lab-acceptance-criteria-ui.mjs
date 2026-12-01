@@ -127,6 +127,12 @@ try {
     && /Active TEa: ±8\.0% or ±0\.2 mg\/dL/.test(await e.locator("body").innerText()), panel);
   await e.getByTestId("lab-criterion-panel").scrollIntoViewIfNeeded();
   await shot(e, "study-form-locked-light-1280");
+  // U3b. Under the lock a test on no analyte of the list is never held to nothing: the editor is told to have it added
+  await e.getByTestId("input-test-name").fill("Made-up esoteric test");
+  await e.getByTestId("lab-criterion-none").waitFor({ timeout: 20000 });
+  check("U3b. a test on no analyte of the list tells the editor to ask an owner or admin to add it", /Ask an owner or admin to add this analyte/.test(await e.getByTestId("lab-criterion-none").innerText()));
+  await e.getByTestId("lab-criterion-none").scrollIntoViewIfNeeded();
+  await shot(e, "study-form-not-on-list-light-1280");
   const ed = await openAs(editor, { colorScheme: "dark", viewport: { width: 390, height: 844 } });
   await ed.goto(`${BASE}/labs/${labId}/study/new`, { waitUntil: "networkidle" });
   await ed.getByTestId("input-test-name").fill("Creatinine");

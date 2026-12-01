@@ -2,12 +2,13 @@
 //
 // B14a: the laboratory's acceptance criterion on the VeritaCheck study form. It asks the server which analyte on the lab's list
 // this study is (GET /api/labs/:labId/veritacheck/acceptance-criteria/for-study: VeritaCheck's own analyte matching on the test
-// name, with the picked preset), shows the laboratory's value for the limit this study type uses, and:
+// name, the picked preset deciding only between several), shows the laboratory's value for the limit this study type uses, and:
 //   - unlocked: a new study starts from a value the laboratory set (a CLIA default is what the picker already gives); the person
 //     changes it as they always could;
 //   - locked: a new study takes the laboratory's value, CLIA default included. The lab's owner or an admin may choose another
 //     one and must give the reason, which is saved with the study and printed on its PDF; anyone else is put back on the
-//     laboratory's value.
+//     laboratory's value. A test on no analyte of the list, or a limit the list doesn't hold for it, is never held to nothing
+//     (owner 2026-12-01): only the owner or an admin saves it, with a reason; anyone else is told to have the analyte added.
 // Editing a saved study never moves its criterion: the panel only offers the laboratory's value. The server checks every save
 // the same way (server/labAcceptanceCriteria.ts criterionGate), so this screen is a convenience, not the guard.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +25,7 @@ import type { SavedCriterion } from "@/lib/studyFormPayload";
 interface ForStudy {
   locked: boolean; can_override: boolean; limit: string | null; limit_name: string | null;
   analyte: string | null; preset_label: string | null; from_laboratory: boolean; value: LabValue | null;
+  problem: "not_on_list" | "other_preset" | "limit_not_set" | null; other_preset_analyte: string | null;
 }
 export type LabCriterionApply = { presetIndex: number } | { saved: SavedCriterion };
 interface Props {
@@ -32,7 +34,7 @@ interface Props {
   studyType: string;
   assayType: string;
   testName: string;
-  /** The preset the picker is on (kept while it holds a laboratory value). */
+  /** The preset label the save will send (the server reads the same one; "Lab-defined" while the picker holds a laboratory value). */
   presetLabel: string | null;
   /** The list analyte a saved study was checked against. */
   savedAnalyte: string | null;
@@ -42,7 +44,7 @@ interface Props {
   onApplyCriterion: (a: LabCriterionApply) => void;
   onApplyLoq: (pct: number) => void;
   onApplyAgreement: (fraction: number) => void;
-  /** What the save sends with the study: the list analyte, and the reason when the owner or an admin sets the lock aside. */
+  /** What the save sends with the study: the reason, when the owner or an admin sets the lock aside. */
   onBodyChange: (extra: Record<string, unknown>) => void;
 }
 
@@ -61,7 +63,8 @@ export function LabCriterionPanel(p: Props) {
     : limit === "agreement" ? { kind: "threshold", fraction: p.agreement }
     : limit ? { kind: "criterion", criterion: { value: p.criterion.cliaValue, isPercentage: p.criterion.teaIsPercentage, unit: p.criterion.teaUnit, absoluteFloor: p.criterion.cliaAbsoluteFloor, absoluteUnit: p.criterion.cliaAbsoluteUnit } }
     : null;
-  const matches = !!value && sameAsLabValue(value, current);
+  const problem = data?.problem ?? null;
+  const matches = !problem && !!value && sameAsLabValue(value, current);
   const locked = !!data?.locked;
   const canOverride = !!data?.can_override;
 
@@ -101,29 +104,42 @@ export function LabCriterionPanel(p: Props) {
   }, [resolutionKey, matches, locked, canOverride, p.isEditing]);
 
   const [reason, setReason] = useState("");
-  const needsReason = locked && canOverride && !!value && !matches;
+  // Under the lock the save needs a reason from the owner or an admin for any value other than the laboratory's, and for a study the
+  // list holds nothing for (owner 2026-12-01: never held to nothing). The server asks the same (criterionGate).
+  const needsReason = locked && canOverride && (!!problem || (!!value && !matches));
   useEffect(() => {
-    const extra: Record<string, unknown> = {};
-    if (data?.analyte && value) extra.labCriterionAnalyte = data.analyte;
-    if (needsReason && reason.trim()) extra.criterionOverrideReason = reason.trim();
-    p.onBodyChange(extra);
+    p.onBodyChange(needsReason && reason.trim() ? { criterionOverrideReason: reason.trim() } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.analyte, value, needsReason, reason]);
+  }, [needsReason, reason]);
 
   // Unlocked, an analyte the laboratory never changed is the picker's own CLIA preset: nothing to show, as before this list.
-  if (!limit || !data || (!locked && !data.from_laboratory)) return null;
+  if (!limit || !data || (!locked && (!data.from_laboratory || !value))) return null;
   const listLink = <Link href={labRoute("/veritacheck/acceptance-criteria")} className="underline underline-offset-2 hover:text-primary">acceptance criteria</Link>;
-  if (!value) {
-    if (!locked) return null;
+  const reasonBox = needsReason && (
+    <div className="space-y-1">
+      <label htmlFor="criterion-override-reason" className="text-xs font-medium">
+        {p.isEditing ? "Reason (needed to save a criterion other than the laboratory's; printed on the study's PDF)" : "Reason (required, printed on the study's PDF)"}
+      </label>
+      <Textarea id="criterion-override-reason" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)}
+        placeholder="Why this study uses this value. Do not enter patient information." data-testid="criterion-override-reason" />
+    </div>
+  );
+  if (problem === "not_on_list" || problem === "limit_not_set" || !value) {
+    const what = problem === "limit_not_set" && data.analyte
+      ? `they hold no ${data.limit_name} for ${data.analyte}`
+      : "this test matches no analyte on its list";
     return (
-      <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground flex gap-2" data-testid="lab-criterion-none">
-        <Lock size={13} className="mt-0.5 shrink-0" />
-        <span>
-          {data.analyte
-            ? `The laboratory's ${data.limit_name} for ${data.analyte} isn't set, so this study's value is chosen here.`
-            : "No analyte on the laboratory's list matches this test. Pick the analyte in the list below, or set it on the laboratory's "}
-          {!data.analyte && listLink}{!data.analyte && "."}
-        </span>
+      <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700/50 px-3 py-2.5 text-sm space-y-2" data-testid="lab-criterion-none">
+        <div className="flex gap-2">
+          <Lock size={14} className="mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" />
+          <p className="text-xs text-amber-900 dark:text-amber-100 leading-relaxed">
+            The laboratory's acceptance criteria are locked, and {what}.{" "}
+            {canOverride
+              ? <>As the lab's owner or an admin you can save this study with the value below and a reason, or add the analyte to the laboratory's {listLink}.</>
+              : <>Ask an owner or admin to add this analyte to the lab's {listLink}.</>}
+          </p>
+        </div>
+        {reasonBox}
       </div>
     );
   }
@@ -139,6 +155,7 @@ export function LabCriterionPanel(p: Props) {
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
             {locked ? "The laboratory's acceptance criteria are locked. " : ""}
+            {problem === "other_preset" && data.other_preset_analyte ? `The preset picked is for ${data.other_preset_analyte}, not ${data.analyte}. ` : ""}
             {matches ? "This study uses it." : p.isEditing
               ? "This study keeps the value it was saved with."
               : locked && !canOverride ? "This study takes it." : "This study uses a different value."}
@@ -152,13 +169,7 @@ export function LabCriterionPanel(p: Props) {
       {p.isEditing && locked && !canOverride && !matches && (
         <p className="text-xs text-muted-foreground">Locked: the criterion can be changed only to the laboratory's value. The lab's owner or an admin can choose another.</p>
       )}
-      {needsReason && (
-        <div className="space-y-1">
-          <label htmlFor="criterion-override-reason" className="text-xs font-medium">Reason for a different value (required, printed on the study's PDF)</label>
-          <Textarea id="criterion-override-reason" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder="Why this study uses a different value. Do not enter patient information." data-testid="criterion-override-reason" />
-        </div>
-      )}
+      {reasonBox}
     </div>
   );
 }

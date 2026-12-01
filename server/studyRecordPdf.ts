@@ -16,14 +16,22 @@ const PARA = "font-size:7.5pt;color:#28251D;line-height:1.4;margin:0 0 12px 0;";
 const CELL = "padding:3px 8px;border-bottom:1px solid #E5E3DD;vertical-align:top;";
 const DEVIATION_NOTE = "Recorded deviations from the study protocol. A deviation does not change the determination, and the study's minimum counts still apply.";
 
-/** A value chosen instead of the laboratory's locked criterion, with the reason. "" when there is none. */
+/**
+ * Which of the laboratory's limits the study used (owner 2026-12-01: the PDF states it, so an SD limit printed as ±2 x S, or the
+ * allowable total error standing in for a precision or bias limit, reads as what it is), or a value the lab's owner or an admin
+ * chose under the lock, with the sentence saying what it set aside and the reason. "" when neither.
+ */
 function overrideHTML(study: any): string {
   const o = study?._criterionOverride;
-  if (!o?.reason) return "";
+  if (!o?.reason) {
+    return study?._criterionUsed ? `
+    <div style="${HEAD}">Acceptance Criterion</div>
+    <p style="${PARA}">${esc(study._criterionUsed)}</p>` : "";
+  }
   const day = o.at ? labLocalDate(o.at) : "";
   return `
     <div style="${HEAD}">Acceptance Criterion</div>
-    <p style="${PARA}">The laboratory's acceptance criteria were locked when this study was saved. It was saved with a value other than the laboratory's${o.labValue ? ` (${esc(o.labValue)})` : ""}, chosen by ${esc(o.byName || "the lab's owner or an admin")}${day ? ` on ${esc(day)}` : ""}. Reason: "${esc(o.reason)}"</p>`;
+    <p style="${PARA}">The laboratory's acceptance criteria were locked when this study was saved. ${esc(o.labValue || "It was saved with a value other than the laboratory's.")} The value was chosen by ${esc(o.byName || "the lab's owner or an admin")}${day ? ` on ${esc(day)}` : ""}. Reason: "${esc(o.reason)}"</p>`;
 }
 
 function deviationRows(list: DeviationRow[]): string {

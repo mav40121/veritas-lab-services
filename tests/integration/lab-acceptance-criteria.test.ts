@@ -10,9 +10,12 @@
 //      lock; a limited Staff login reads it without names.
 //   4. Unlocked: a new study starts from the laboratory's value (the form asks for-study) and anyone with edit saves another one,
 //      as today; nothing is written on the study.
-//   5. Locked: a new study must carry the laboratory's value (by test name, or by preset when the name matches nothing); an
-//      editor's other value is refused (403 CRITERIA_LOCKED), on the older route too; the owner or an admin sets it aside only
-//      with a reason (stored, audited, no patient information); precision, LoQ and agreement limits hold their study types.
+//   5. Locked: a new study must carry the laboratory's value for its test's analyte; an editor's other value is refused (403
+//      CRITERIA_LOCKED), on the older route too; the owner or an admin sets it aside only with a reason (stored, audited, no patient
+//      information); precision, LoQ and agreement limits hold their study types. Never held to nothing (owner 2026-12-01): a test
+//      on no analyte of the list, another analyte's preset, or a limit the list doesn't hold is refused to an editor and saved by
+//      the owner or an admin only with a reason. The study records which limit it used (precision CV, SD as 2 SD, the allowable
+//      total error standing in for a bias limit).
 //   6. Existing studies don't move: every study saved before the list and the lock reads back exactly as saved, criterion and
 //      verdict; an edit that keeps a stored criterion saves; an amendment keeps the override record.
 //   7. The study PDF prints the override and its reason after the review block; a study without one prints as before. Both new
@@ -204,9 +207,14 @@ async function main() {
     check("4. ... a precision study gets the CV limit, accuracy/bias the bias limit, PT/INR nothing", fsPrec.body.value?.text === "CV 5%" && fsBias.body.value?.text === "±6%" && fsPt.body.limit === null && fsPt.body.value === null,
       `${fsPrec.body.value?.text} ${fsBias.body.value?.text} ${fsPt.body.limit}`);
     const fsPreset = await forStudy(editor.token, { testName: "Made-up chem panel line 7", presetLabel: CREAT.label, studyType: "method_comparison" });
-    check("4. ... a test name that matches nothing falls back on the preset picked", fsPreset.body.analyte === "Creatinine", JSON.stringify(fsPreset.body));
+    check("4. ... a test name that matches nothing is on nothing: the preset doesn't stand in for it (owner 2026-12-01)", fsPreset.body.analyte === null && fsPreset.body.problem === "not_on_list" && fsPreset.body.value === null, JSON.stringify(fsPreset.body));
+    const fsOther = await forStudy(editor.token, { testName: "Creatinine", presetLabel: presetOf("ALT/SGPT").label, studyType: "cal_ver" });
+    check("4. ... and another analyte's preset on a Creatinine test is named", fsOther.body.analyte === "Creatinine" && fsOther.body.problem === "other_preset" && fsOther.body.other_preset_analyte === "ALT/SGPT", JSON.stringify(fsOther.body));
     const unl = await save(editor.token, studyBody({ testName: "Creatinine", value: 0.25, label: "Lab-defined" }));
     check("4. unlocked, an editor still saves another value (today's behaviour), and nothing is written on the study", unl.status === 200 && rowOf(unl.body.id).lab_criterion_analyte == null && rowOf(unl.body.id).criterion_override_reason == null, String(unl.status));
+    const unlLab = await save(editor.token, studyBody({ testName: "Creatinine", value: 0.08, floor: 0.2, floorUnit: "mg/dL", label: "Lab-defined" }));
+    check("4. unlocked, a study saved with the laboratory's own value records which limit it is", unlLab.status === 200
+      && sqlite.prepare("SELECT lab_criterion_used FROM studies WHERE id = ?").get(unlLab.body.id).lab_criterion_used === "The laboratory's allowable total error for Creatinine: ±8% or ±0.2 mg/dL (greater).");
 
     // ── 5. Locked ──
     const locked = await tryLock(A.token);
@@ -216,7 +224,7 @@ async function main() {
     const fsLadmin = await forStudy(admin.token, { testName: "Creatinine", studyType: "cal_ver" });
     check("5. the form sees the lock: an editor can't set it aside, an admin can", fsL.body.locked === true && fsL.body.can_override === false && fsLadmin.body.can_override === true);
     const labVal = { value: 0.08, floor: 0.2, floorUnit: "mg/dL", label: "Lab-defined" };
-    const okLab = await save(editor.token, studyBody({ testName: "Creatinine", ...labVal, extra: { labCriterionAnalyte: "Creatinine" } }));
+    const okLab = await save(editor.token, studyBody({ testName: "Creatinine", ...labVal }));
     check("5. an editor's new study with the laboratory's value saves, and records the list analyte", okLab.status === 200 && rowOf(okLab.body.id).lab_criterion_analyte === "Creatinine" && rowOf(okLab.body.id).criterion_override_reason == null, JSON.stringify(okLab.body).slice(0, 200));
     const edClia = await save(editor.token, studyBody({ testName: "Creatinine", ...creatClia }));
     check("5. the gap closed: an editor's ±10% Creatinine study is refused (CRITERIA_LOCKED, naming the lab's value)", edClia.status === 403 && edClia.body.code === "CRITERIA_LOCKED" && /±8% or ±0.2 mg\/dL/.test(edClia.body.error), JSON.stringify(edClia.body));
@@ -224,8 +232,10 @@ async function main() {
     const edPreset = await save(editor.token, studyBody({ testName: "Made-up line 7", ...creatClia }));
     const alt = presetOf("ALT/SGPT");
     const edOtherPreset = await save(editor.token, studyBody({ testName: "Creatinine", value: alt.value, floor: alt.absoluteFloor, floorUnit: alt.absoluteUnit, label: alt.label }));
-    check("5. ... a draft too, a study found by its preset, and one that picks another analyte's preset for a Creatinine test", edDraft.status === 403 && edPreset.status === 403 && edOtherPreset.status === 403,
-      `${edDraft.status} ${edPreset.status} ${edOtherPreset.status}`);
+    check("5. ... a draft too", edDraft.status === 403 && edDraft.body.code === "CRITERIA_LOCKED", `${edDraft.status}`);
+    check("5. an editor's test that matches nothing is refused even with a preset, telling them to have the analyte added", edPreset.status === 403 && edPreset.body.code === "CRITERIA_NOT_ON_LIST"
+      && /Ask an owner or admin to add this analyte to the lab's acceptance criteria/.test(edPreset.body.error), JSON.stringify(edPreset.body));
+    check("5. an editor's Creatinine test saved on another analyte's preset (ALT/SGPT) is refused", edOtherPreset.status === 403 && edOtherPreset.body.code === "PRESET_OTHER_ANALYTE" && /ALT\/SGPT/.test(edOtherPreset.body.error), JSON.stringify(edOtherPreset.body));
     const legacy = await call("POST", "/api/studies", studyBody({ testName: "Creatinine", ...creatClia }), A.token, A.labId);
     check("5. the older route with no lab in its path refuses it too, even for the owner", legacy.status === 403 && legacy.body.code === "CRITERIA_LOCKED", JSON.stringify(legacy.body).slice(0, 200));
     const noReason = await save(admin.token, studyBody({ testName: "Creatinine", value: 0.12, label: "Lab-defined" }));
@@ -236,7 +246,8 @@ async function main() {
     const ovr = await save(admin.token, studyBody({ testName: "Creatinine", value: 0.12, label: "Lab-defined", extra: { criterionOverrideReason: reason } }));
     const ovrRow = sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(ovr.body.id) as any;
     check("5. with the reason it saves: the reason, who, when and the laboratory value it set aside are stored", ovr.status === 200 && ovrRow.criterion_override_reason === reason && ovrRow.criterion_override_by_name === "Ada Admin"
-      && !!ovrRow.criterion_override_at && /Allowable total error for Creatinine: ±8% or ±0.2 mg\/dL/.test(ovrRow.criterion_override_lab_value) && ovrRow.clia_allowable_error === 0.12, JSON.stringify(ovr.body).slice(0, 200));
+      && !!ovrRow.criterion_override_at && ovrRow.criterion_override_lab_value === "It was saved with ±12% instead of the laboratory's allowable total error for Creatinine: ±8% or ±0.2 mg/dL (greater)."
+      && ovrRow.clia_allowable_error === 0.12, JSON.stringify(ovrRow.criterion_override_lab_value));
     const ovrAudit = sqlite.prepare("SELECT before_json, after_json FROM audit_log WHERE entity_type = 'study_criterion_override' AND entity_id = ?").get(String(ovr.body.id)) as any;
     check("5. ... and the VeritaCheck audit row (before: the lab's value; after: the study's, with the reason)", !!ovrAudit && /±8%/.test(ovrAudit.before_json) && /±12%/.test(ovrAudit.after_json) && ovrAudit.after_json.includes("reagent lot"));
     const ownerOvr = await save(A.token, studyBody({ testName: "Creatinine", value: 0.1, floor: 0.2, floorUnit: "mg/dL", label: CREAT.label, extra: { criterionOverrideReason: "Comparison with the reference laboratory at the CLIA limit." } }));
@@ -251,8 +262,35 @@ async function main() {
     const [sOk, sBad, qOk, qBad] = [await sens(0.2), await sens(0.25), await qual(0.95), await qual(0.9)];
     check("5. the LoQ limit holds a sensitivity study (CV 20% saves, 25% refused)", sOk.status === 200 && sBad.status === 403 && /LoQ/.test(sBad.body.error), `${sOk.status} ${sBad.status}`);
     check("5. the agreement threshold holds a qualitative comparison (95% saves, 90% refused)", qOk.status === 200 && qBad.status === 403, `${qOk.status} ${qBad.status}`);
-    const free = await save(editor.token, studyBody({ testName: "Made-up esoteric test", value: 0.33, label: "Lab-defined" }));
-    check("5. a test that matches nothing on the list is held to nothing (the lab has no value for it)", free.status === 200, String(free.status));
+    // Never held to nothing (owner 2026-12-01): a test on no analyte of the list, and another analyte's preset.
+    const esoteric = (token: string, reason?: string) => save(token, studyBody({ testName: "Made-up esoteric test", value: 0.33, label: "Lab-defined", extra: reason ? { criterionOverrideReason: reason } : {} }));
+    const freeEd = await esoteric(editor.token, "The editor gives a reason too.");
+    check("5. no match: an editor is refused, reason or not (ask an owner or admin to add the analyte)", freeEd.status === 403 && freeEd.body.code === "CRITERIA_NOT_ON_LIST" && /add this analyte/.test(freeEd.body.error), JSON.stringify(freeEd.body));
+    const freeOwnerNo = await esoteric(A.token);
+    const freeOwner = await esoteric(A.token, "Send-out test with no entry on the list yet; the director set 33% from the manufacturer's insert.");
+    const freeRow = sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(freeOwner.body.id) as any;
+    check("5. no match: the owner needs a reason, and with one saves it, recorded as set aside", freeOwnerNo.status === 400 && freeOwnerNo.body.code === "OVERRIDE_REASON_REQUIRED" && freeOwnerNo.body.problem === "CRITERIA_NOT_ON_LIST"
+      && freeOwner.status === 200 && freeRow.criterion_override_reason?.startsWith("Send-out test") && freeRow.lab_criterion_analyte == null
+      && freeRow.criterion_override_lab_value === "It was saved with ±33%; its test, Made-up esoteric test, matches no analyte on the laboratory's list.", JSON.stringify([freeOwnerNo.body, freeRow.criterion_override_lab_value]));
+    const altBody = (reason?: string) => studyBody({ testName: "Creatinine", value: alt.value, floor: alt.absoluteFloor, floorUnit: alt.absoluteUnit, label: alt.label, extra: reason ? { criterionOverrideReason: reason } : {} });
+    const otherOwnerNo = await save(A.token, altBody());
+    const otherOwner = await save(A.token, altBody("Comparison run against the ALT/SGPT limit by the director's instruction."));
+    const otherRow = sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(otherOwner.body.id) as any;
+    check("5. another analyte's preset: the owner needs a reason, and with one saves it, recorded as set aside", otherOwnerNo.status === 400 && otherOwnerNo.body.problem === "PRESET_OTHER_ANALYTE"
+      && otherOwner.status === 200 && otherRow.lab_criterion_analyte === "Creatinine" && /from the preset for ALT\/SGPT, though its test is Creatinine on the laboratory's list/.test(otherRow.criterion_override_lab_value),
+      JSON.stringify([otherOwnerNo.body, otherRow.criterion_override_lab_value]));
+    const otherAdmin = await save(admin.token, altBody("An admin's reason."));
+    check("5. ... an admin too", otherAdmin.status === 200 && !!rowOf(otherAdmin.body.id).criterion_override_reason);
+    const precLimitless = await save(editor.token, studyBody({ testName: "HBsAg", studyType: "precision", value: 0.05, label: "Lab-defined", draft: true }));
+    check("5. a limit the list doesn't hold for the analyte (HBsAg has only an agreement threshold) is refused to an editor", precLimitless.status === 403 && precLimitless.body.code === "CRITERIA_LIMIT_NOT_SET", JSON.stringify(precLimitless.body));
+    const usedOf = (id: number) => (sqlite.prepare("SELECT lab_criterion_used FROM studies WHERE id = ?").get(id) as any).lab_criterion_used;
+    check("5. the study records which limit it used: Creatinine's CV limit for a precision study", usedOf(precOk.body.id) === "The laboratory's precision limit for Creatinine: CV 5%.", String(usedOf(precOk.body.id)));
+    await call("PUT", C, { analyte: "Sodium", precisionKind: "sd", precisionValue: 1, precisionUnit: "mmol/L" }, A.token, A.labId);
+    const naSd = await save(editor.token, studyBody({ testName: "Sodium", studyType: "precision", value: 2, pct: false, unit: "mmol/L", label: "Lab-defined", draft: true }));
+    check("5. ... an SD limit, applied as the units rule (2 SD within ±2 mmol/L)", naSd.status === 200 && usedOf(naSd.body.id) === "The laboratory's precision limit for Sodium: SD 1 mmol/L, applied as 2 SD within ±2 mmol/L.", `${naSd.status} ${usedOf(naSd.body.id)}`);
+    const ammBias = await save(editor.token, studyBody({ testName: "Ammonia", studyType: "accuracy_bias", value: 0.15, label: "Lab-defined", draft: true }));
+    check("5. ... and the allowable total error standing in for a bias limit the list doesn't hold", ammBias.status === 200
+      && usedOf(ammBias.body.id) === "The laboratory's allowable total error for Ammonia: ±15%, used because the laboratory has no bias limit for Ammonia.", `${ammBias.status} ${usedOf(ammBias.body.id)}`);
     const spPut = await call("PUT", `${L}/studies/${okLab.body.id}`, studyBody({ testName: "Creatinine", value: 0.12, label: "Lab-defined", extra: { criterionOverrideReason: "x" } }), support.token, A.labId);
     check("5. Veritas support can't set the lock aside", spPut.status === 403 && /veritas/i.test(String(spPut.body.error)), JSON.stringify(spPut.body));
 
@@ -263,7 +301,7 @@ async function main() {
     const viaApi = await Promise.all(ids.map((id) => call("GET", `${L}/studies/${id}`, undefined, editor.token, A.labId)));
     check("6. ... through the study route too", viaApi.every((r, i) => r.status === 200 && r.body.cliaAllowableError === before.get(ids[i]).clia_allowable_error && r.body.status === before.get(ids[i]).status && r.body.cliaAbsoluteFloor === before.get(ids[i]).clia_absolute_floor));
     const keep = await save(editor.token, studyBody({ testName: "Creatinine", ...creatClia, draft: true }), ids[2]);
-    check("6. an editor re-saves the old draft with the criterion it has (±10%): it doesn't move", keep.status === 200 && rowOf(ids[2]).clia_allowable_error === CREAT.value && rowOf(ids[2]).lab_criterion_analyte == null, JSON.stringify(keep.body).slice(0, 200));
+    check("6. an editor re-saves the old draft with the criterion it has (±10%): it doesn't move", keep.status === 200 && rowOf(ids[2]).clia_allowable_error === CREAT.value && rowOf(ids[2]).lab_criterion_analyte == null, `${keep.status} ${JSON.stringify({ ...rowOf(ids[2]), data_points: undefined })}`);
     const move = await save(editor.token, studyBody({ testName: "Creatinine", value: 0.3, label: "Lab-defined", draft: true }), ids[2]);
     const toLab = await save(editor.token, studyBody({ testName: "Creatinine", ...labVal, draft: true }), ids[2]);
     check("6. ... changing it is held to the lock: ±30% refused, the laboratory's value saves", move.status === 403 && toLab.status === 200 && rowOf(ids[2]).clia_allowable_error === 0.08, `${move.status} ${toLab.status}`);
@@ -289,7 +327,11 @@ async function main() {
     const plainHtml = buildCalVerHTML(plainStudy, computeStudyResults(plainStudy) as any);
     const reviewAt = ovrHtml.indexOf("Laboratory Director or Designee Review"), ovrAt = ovrHtml.indexOf("Acceptance Criterion</div>");
     check("7. the study PDF prints the reason, who, and the laboratory value set aside, after the review block", reviewAt > 0 && ovrAt > reviewAt && ovrHtml.includes("reagent lot is wider") && ovrHtml.includes("Ada Admin")
-      && ovrHtml.includes("Allowable total error for Creatinine: ±8% or ±0.2 mg/dL (greater)"), `${reviewAt} ${ovrAt}`);
+      && ovrHtml.includes("instead of the laboratory's allowable total error for Creatinine: ±8% or ±0.2 mg/dL (greater)."), `${reviewAt} ${ovrAt}`);
+    const freeHtml = (() => { const s = pdfStudy(freeOwner.body.id); return buildCalVerHTML(s, computeStudyResults(s) as any); })();
+    check("7. ... a test on no analyte of the list prints that, with the owner's reason", freeHtml.includes("matches no analyte on the laboratory&#39;s list") || freeHtml.includes("matches no analyte on the laboratory's list"));
+    const labHtml = (() => { const s = pdfStudy(okLab.body.id); return buildCalVerHTML(s, computeStudyResults(s) as any); })();
+    check("7. a study saved with the laboratory's own value prints which limit it used", labHtml.includes("The laboratory's allowable total error for Creatinine: ±8% or ±0.2 mg/dL (greater).") && labHtml.includes("Acceptance Criterion</div>"));
     check("7. ... and a study with no override prints no such section", !plainHtml.includes("Acceptance Criterion</div>") && !plainHtml.includes("laboratory's acceptance criteria were locked"));
     const otherLab = studyRowToClient(sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(ovr.body.id)); attachCriterionOverrideForPdf(sqlite, otherLab, B.labId);
     check("7. ... read only for the study's own lab", otherLab._criterionOverride === null);

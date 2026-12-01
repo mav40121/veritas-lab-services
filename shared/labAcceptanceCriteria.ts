@@ -152,32 +152,41 @@ export function teaIsCliaDefault(r: ListRow): boolean {
   return !!r.cliaTea && (!r.stored?.tea || sameCriterion(r.stored.tea, r.cliaTea));
 }
 
+// `used` says which of the row's limits the value is, for the study's PDF (owner 2026-12-01: the PDF states which limit was used):
+// "precision limit for Sodium: SD 1 mmol/L, applied as 2 SD within ±2 mmol/L", or "allowable total error for Ammonia: ±15%, used
+// because the laboratory has no bias limit for Ammonia".
 export type LabValue =
-  | { kind: "criterion"; limit: LimitKind; criterion: TeaCriterion; cliaDefault: boolean; text: string }
-  | { kind: "threshold"; limit: LimitKind; fraction: number; cliaDefault: false; text: string };
+  | { kind: "criterion"; limit: LimitKind; criterion: TeaCriterion; cliaDefault: boolean; text: string; used: string }
+  | { kind: "threshold"; limit: LimitKind; fraction: number; cliaDefault: false; text: string; used: string };
 
 /** The laboratory's value for a study using this limit, or null when the row has none for it. */
 export function labValueFor(r: ListRow, limit: LimitKind): LabValue | null {
   const tea = effectiveTea(r);
-  const teaValue = (): LabValue | null => (tea ? { kind: "criterion", limit, criterion: tea, cliaDefault: teaIsCliaDefault(r), text: teaText(tea) } : null);
+  const teaValue = (because: string | null): LabValue | null => {
+    if (!tea) return null;
+    const cliaDefault = teaIsCliaDefault(r);
+    const used = `allowable total error for ${r.analyte}: ${teaText(tea)}${cliaDefault ? " (CLIA default)" : ""}${because ? `, used because the laboratory has no ${because} for ${r.analyte}` : ""}`;
+    return { kind: "criterion", limit, criterion: tea, cliaDefault, text: teaText(tea), used };
+  };
   switch (limit) {
-    case "tea": return teaValue();
+    case "tea": return teaValue(null);
     case "precision": {
       const p = r.stored?.precision;
-      if (!p) return teaValue();
-      return { kind: "criterion", limit, criterion: precisionAsCriterion(p), cliaDefault: false, text: p.kind === "sd" ? `${precisionText(p)} (applied as 2 SD within ±${num(2 * p.value)}${p.unit ? ` ${p.unit}` : ""})` : precisionText(p) };
+      if (!p) return teaValue("precision limit");
+      const text = p.kind === "sd" ? `${precisionText(p)}, applied as 2 SD within ±${num(2 * p.value)}${p.unit ? ` ${p.unit}` : ""}` : precisionText(p);
+      return { kind: "criterion", limit, criterion: precisionAsCriterion(p), cliaDefault: false, text, used: `precision limit for ${r.analyte}: ${text}` };
     }
     case "bias": {
       const b = r.stored?.bias;
-      return b ? { kind: "criterion", limit, criterion: biasAsCriterion(b), cliaDefault: false, text: biasText(b) } : teaValue();
+      return b ? { kind: "criterion", limit, criterion: biasAsCriterion(b), cliaDefault: false, text: biasText(b), used: `bias limit for ${r.analyte}: ${biasText(b)}` } : teaValue("bias limit");
     }
     case "loq": {
       const v = r.stored?.loqCvPct;
-      return v != null ? { kind: "threshold", limit, fraction: v / 100, cliaDefault: false, text: `LoQ CV ${num(v)}%` } : null;
+      return v != null ? { kind: "threshold", limit, fraction: v / 100, cliaDefault: false, text: `LoQ CV ${num(v)}%`, used: `LoQ limit for ${r.analyte}: CV ${num(v)}%` } : null;
     }
     case "agreement": {
       const v = r.stored?.agreementPct;
-      return v != null ? { kind: "threshold", limit, fraction: v / 100, cliaDefault: false, text: `${num(v)}% agreement` } : null;
+      return v != null ? { kind: "threshold", limit, fraction: v / 100, cliaDefault: false, text: `${num(v)}% agreement`, used: `agreement threshold for ${r.analyte}: ${num(v)}%` } : null;
     }
   }
 }

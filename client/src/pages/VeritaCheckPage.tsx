@@ -1343,7 +1343,7 @@ export default function VeritaCheckPage() {
         study = { ...study, instrumentMeta: JSON.stringify(meta) };
       }
       if (study.studyType === "cal_ver_correlation") study = { ...study, material: material.trim() || null } as InsertStudy;
-      study = { ...study, ...labCriterionBody } as InsertStudy; // B14a: the list analyte, and an owner's or admin's reason under the lock
+      study = { ...study, ...labCriterionBody } as InsertStudy; // B14a: an owner's or admin's reason under the lock
       if (hasRunDetails(study.studyType)) {
         const current = Object.fromEntries(instrumentNames.filter((n) => runByAnalyzer[n]).map((n) => [n, runByAnalyzer[n]]));
         study = { ...study, runDetails: serializeRunDetails({ specimenType: runSpecimenType, instruments: current }), resultUnits: runUnits.trim() || null, comment: runComment.trim() || null } as InsertStudy;
@@ -2760,7 +2760,7 @@ return (
 
               <LabCriterionPanel
                 labId={editingLabId} isEditing={isEditing} studyType={studyType} assayType={assayType} testName={testName}
-                presetLabel={CLIA_PRESETS[cliaPreset]?.label ?? null} savedAnalyte={editStudy?.lab_criterion_analyte ?? null}
+                presetLabel={cliaPresetLabel} savedAnalyte={editStudy?.lab_criterion_analyte ?? null}
                 criterion={activeCriterion} loqCvPct={sensCvThreshold} agreement={qualPassThreshold}
                 onApplyCriterion={applyLabCriterion} onApplyLoq={setSensCvThreshold} onApplyAgreement={setQualPassThreshold} onBodyChange={setLabCriterionBody}
               />
