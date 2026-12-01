@@ -5045,9 +5045,13 @@ export function withFileImportRecord(html: string, study: any): string {
   return at < 0 ? html + block : html.slice(0, at) + block + html.slice(at);
 }
 
-export async function generatePDFBuffer(study: Study, results: any, cliaNumber?: string, preferredStandards?: AccreditationBody[] | null, licenseCtx?: Partial<LicenseContext> | null): Promise<Buffer> {
+/**
+ * A study report's HTML, exactly as the PDF prints it (B14d: the Word copy, server/studyDocx.ts, is built from the same
+ * HTML, so the two never differ in content). The license band and footer are added by the caller.
+ */
+export function studyReportHtml(study: Study, results: any, cliaNumber?: string, preferredStandards?: AccreditationBody[] | null): string {
   if (!study || typeof study !== "object") {
-    throw new Error("generatePDFBuffer: study must be a valid object, received " + typeof study);
+    throw new Error("studyReportHtml: study must be a valid object, received " + typeof study);
   }
   // Attach cliaNumber and preferredStandards to study object for internal builder use
   (study as any)._cliaNumber = cliaNumber || null;
@@ -5097,11 +5101,21 @@ export async function generatePDFBuffer(study: Study, results: any, cliaNumber?:
     : isSemiQuantResult
     ? buildSemiQuantHTML(study, results)
     : buildMethodCompHTML(study, results);
+  return withFileImportRecord(html, study);
+}
 
+/** The study PDF's running footer, for the Word copy's footer. */
+export const STUDY_PDF_FOOTER_TEMPLATE = FOOTER_TEMPLATE;
+
+export async function generatePDFBuffer(study: Study, results: any, cliaNumber?: string, preferredStandards?: AccreditationBody[] | null, licenseCtx?: Partial<LicenseContext> | null): Promise<Buffer> {
+  if (!study || typeof study !== "object") {
+    throw new Error("generatePDFBuffer: study must be a valid object, received " + typeof study);
+  }
+  const html = studyReportHtml(study, results, cliaNumber, preferredStandards);
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
-    const stamped = applyLicenseToPuppeteer(withFileImportRecord(html, study), FOOTER_TEMPLATE, licenseCtx);
+    const stamped = applyLicenseToPuppeteer(html, FOOTER_TEMPLATE, licenseCtx);
     await setPdfContent(page, stamped.html);
     const pdfBuffer = await page.pdf({
       format: "Letter",

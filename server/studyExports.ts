@@ -1,6 +1,7 @@
 // server/studyExports.ts
 //
-// B14d (2026-12-01): a VeritaCheck study as an Excel report (server/studyWorkbook.ts). Read from the stored study in the
+// B14d (2026-12-01): a VeritaCheck study as an Excel report (server/studyWorkbook.ts) and as an editable Word copy of its
+// report (server/studyDocx.ts, part 2). Read from the stored study in the
 // request's own laboratory, never from a request body, with the results worked out by computeStudyResults (the function
 // the results page and the PDF use). The access check is the study's own read (GET /api/labs/:labId/studies/:id): anyone
 // who can open the study can export it, as anyone who can open it can print its PDF; that includes Veritas support,
@@ -9,7 +10,9 @@
 
 import type { Express } from "express";
 import { db } from "./db";
-import { studyRowToClient } from "./studyPdf";
+import { studyRowToClient, resolveInstrumentDisplay } from "./studyPdf";
+import { attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
+import { attachDeviationsForPdf } from "./studyProtocolDeviations";
 import { computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
 import { buildStudyWorkbook, studyExportFilename, studyExportMeta } from "./studyWorkbook";
 import { labTimeZoneOf } from "./dateLocal";
@@ -51,4 +54,41 @@ export function registerStudyExportRoutes(app: Express, deps: { authMiddleware: 
       res.status(500).json({ error: "The Excel report could not be built." });
     }
   });
+
+  // B14d part 2: the report as an editable Word copy, built from the PDF's own HTML (server/studyDocx.ts).
+  app.get("/api/labs/:labId/studies/:id/export.docx", authMiddleware, labScopeMiddleware, async (req: any, res: any) => {
+    const got = loadStudyForExport(req);
+    if (!got.ok) return res.status(got.status).json(got.body);
+    try {
+      const { preferredStandards } = prepareStudyAsPrinted(got.study, got.row, got.lab);
+      const { buildStudyDocx } = await import("./studyDocx");
+      const { buffer } = await buildStudyDocx(got.study, got.results, { cliaNumber: got.lab?.clia_number || undefined, preferredStandards, licenseCtx: licenseCtxFromReq(req), meta: got.meta });
+      const filename = studyExportFilename(got.study, got.meta, "docx");
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+      res.setHeader("Cache-Control", "no-store");
+      res.send(buffer);
+    } catch (err: any) {
+      console.error("[study-export] Word report failed:", err?.message || err);
+      res.status(500).json({ error: "The Word report could not be built." });
+    }
+  });
+}
+
+/** What the PDF route attaches before printing (server/studyPdf.ts buildStudyPdf does the same), read from the study's own row. */
+export function prepareStudyAsPrinted(study: any, row: any, lab: any): { preferredStandards: string[] | undefined } {
+  const sqlite = sqliteOf();
+  attachCriterionOverrideForPdf(sqlite, study, row?.lab_id ?? null);
+  attachDeviationsForPdf(sqlite, study, row?.lab_id ?? null);
+  if (study.instrumentMeta) {
+    const resolved = resolveInstrumentDisplay(sqlite, study.instrumentMeta, row);
+    if (resolved) study._instrumentDisplay = resolved;
+  }
+  const full = sqlite.prepare("SELECT accreditation_cap, accreditation_tjc, accreditation_cola, accreditation_aabb FROM labs WHERE id = ?").get(lab?.id) as any;
+  const standards: string[] = [];
+  if (full?.accreditation_cap) standards.push("CAP");
+  if (full?.accreditation_tjc) standards.push("TJC");
+  if (full?.accreditation_cola) standards.push("COLA");
+  if (full?.accreditation_aabb) standards.push("AABB");
+  return { preferredStandards: standards.length ? standards : undefined };
 }

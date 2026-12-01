@@ -16,6 +16,10 @@
 //   5. Access follows the study's own read, as the PDF does: signed out 401, another lab's owner 403, another lab's
 //      study 404, a view-only seat, a Staff login and Veritas support may export (support may print the PDF); a study
 //      that can't be evaluated is refused as its PDF is.
+//   6. Part 2, the Word report (server/studyDocx.ts, GET .../export.docx), for every study: headed "Exported copy. The
+//      signed record is the PDF in VeritaCheck." on the first line and every page, with the study id and export time;
+//      the same content as the PDF: every line of the PDF's own HTML, as the browser lays it out, is in the document, in
+//      order within the line; charts are pictures; no signature line beyond the PDF's own; the same access as the PDF.
 // Run: npm run test:study-exports (Git Bash on Windows: env DB_PATH=... npx tsx tests/integration/study-exports.test.ts).
 // STUDY_EXPORT_SAMPLES=<folder> also saves each downloaded file there for the owner's review.
 
@@ -207,6 +211,62 @@ async function main() {
     }
     const allTypes = ["cal_ver", "cal_ver_correlation", "method_comparison", "precision", "lot_to_lot", "pt_coag", "qc_range", "multi_analyte_coag", "ref_interval", "sensitivity", "carryover", "accuracy_bias", "linearity", "reportable_range", "manual_diff", "heparin_range"];
     check(`3. every study type was exported and checked (${typesSeen.size} types, ${totalFormulas} formulas)`, allTypes.every((t) => typesSeen.has(t)), allTypes.filter((t) => !typesSeen.has(t)).join(","));
+
+    // ── 6. The Word report ──
+    const { studyReportHtml, getBrowser } = await import("../../server/pdfReport");
+    const { prepareStudyAsPrinted } = await import("../../server/studyExports");
+    const { setPdfContent } = await import("../../server/pdfContent");
+    const squash = (t: string) => t.replace(/\s+/g, "");
+    const docxText = (xml: string) => Array.from(xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>/g)).map((m) => (m[1] ?? " ")).join("")
+      .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+    const browser = await getBrowser();
+    for (const f of fixtures) {
+      const id = ids[f.key];
+      if (!id) continue;
+      const got = await download(`${L}/studies/${id}/export.docx`, A.token, A.labId);
+      const okHead = got.status === 200 && /wordprocessingml/.test(got.type) && new RegExp(`study${id}_exported_\\d{8}-\\d{4}\\.docx`).test(got.disposition);
+      check(`6. ${f.key}: the owner downloads the Word report, named with the study id and export time`, okHead, `${got.status} ${got.type} ${got.disposition} ${got.buf.toString().slice(0, 200)}`);
+      if (!okHead) continue;
+      if (SAMPLES) fs.writeFileSync(path.join(SAMPLES, (/filename="([^"]+)"/.exec(got.disposition) || [])[1] || `${f.key}.docx`), got.buf);
+      const zip = await JSZip.loadAsync(got.buf);
+      const docXml = await zip.file("word/document.xml").async("string");
+      const headers = await Promise.all(Object.keys(zip.files).filter((n) => /^word\/header\d*\.xml$/.test(n)).map((n) => zip.file(n).async("string")));
+      const body = docxText(docXml), head = headers.map(docxText).join("\n");
+      const firstPara = docxText((/<w:body>([\s\S]*?)<\/w:p>/.exec(docXml) || [])[1] || "");
+      check(`6. ${f.key}: headed "Exported copy. The signed record is the PDF in VeritaCheck." on the first line and on every page, with the study id and export time`,
+        firstPara.startsWith("Exported copy. The signed record is the PDF in VeritaCheck.") && head.includes("Exported copy. The signed record is the PDF in VeritaCheck.")
+          && new RegExp(`Study ${id}\\. Exported \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}`).test(head) && new RegExp(`Study ${id}\\. Exported`).test(body), `${firstPara.slice(0, 80)} | ${head.slice(0, 160)}`);
+      // The PDF's own HTML for this study, as the PDF route prepares it, laid out by the same browser.
+      const study = (await call("GET", `${L}/studies/${id}`, undefined, A.token, A.labId)).body;
+      const results = computeStudyResults(study);
+      study._labName = LAB.lab_name;
+      const { preferredStandards } = prepareStudyAsPrinted(study, { lab_id: A.labId, user_id: A.userId }, { id: A.labId });
+      const html = studyReportHtml(study, results, LAB.clia_number, preferredStandards as any);
+      const page = await browser.newPage();
+      let pdfText = "", charts = 0;
+      try {
+        await page.setViewport({ width: 703, height: 1000 });
+        await page.emulateMediaType("print");
+        await setPdfContent(page, html);
+        charts = await page.evaluate(() => Array.from(document.querySelectorAll("svg")).filter((s) => { const r = s.getBoundingClientRect(); return r.width >= 18 && getComputedStyle(s).display !== "none"; }).length);
+        // A chart's axis words are part of its picture, so the text compared is the page's text outside the charts.
+        pdfText = await page.evaluate(() => { document.querySelectorAll("svg").forEach((s) => { if (s.getBoundingClientRect().width >= 18) (s as any).style.display = "none"; }); return document.body.innerText; });
+      } finally { await page.close(); }
+      // The PDF's DRAFT watermark is the Word copy's page header ("DRAFT, not signed."); the PDF's small check and cross
+      // icons (drawn, so not in the page's text) are the characters ✓ and ✗ in the Word copy.
+      const flat = squash((body + head).replace(/[✓✗]/g, ""));
+      const lines = pdfText.split("\n").map((l) => l.trim()).filter((l) => squash(l).length > 0);
+      const missingLines = lines.filter((l) => !flat.includes(squash(l)));
+      check(`6. ${f.key}: the same content as the PDF: all ${lines.length} lines of the PDF's text are in the Word copy`, lines.length > 10 && missingLines.length === 0, missingLines.slice(0, 5).join(" | "));
+      const media = Object.keys(zip.files).filter((n) => /^word\/media\//.test(n)).length;
+      check(`6. ${f.key}: each chart the PDF draws is a picture in the Word copy (${charts} charts, ${media} pictures)`, media >= charts, `${media} pictures for ${charts} charts`);
+      const sigLines = (t: string) => (t.match(/Signature/g) || []).length;
+      check(`6. ${f.key}: no new signature line: "Signature" appears as often as in the PDF`, sigLines(body) === sigLines(pdfText), `${sigLines(body)} vs ${sigLines(pdfText)}`);
+    }
+    const dAnon = await download(`${L}/studies/${ids.cal_ver}/export.docx`);
+    const dOther = await download(`${L}/studies/${ids.cal_ver}/export.docx`, B.token, B.labId);
+    const dSupport = await download(`${L}/studies/${ids.cal_ver}/export.docx`, support.token, A.labId);
+    check("6. the Word report has the PDF's access: signed out 401, another lab's owner 403, Veritas support 200", dAnon.status === 401 && dOther.status === 403 && dSupport.status === 200, `${dAnon.status} ${dOther.status} ${dSupport.status}`);
 
     // ── 5. Access ──
     const p = `${L}/studies/${ids.cal_ver}/export.xlsx`;
