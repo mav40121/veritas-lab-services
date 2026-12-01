@@ -37,7 +37,7 @@ export const REGRESSION_ROW_TYPE: Record<RegressionModel, RegressionRowType> = {
 export const REGRESSION_CI_METHOD: Record<RegressionModel, string> = {
   ols: "95% confidence intervals from the t distribution with n - 2 degrees of freedom.",
   deming: "No confidence interval is calculated for the Deming line.",
-  weighted_deming: "95% confidence intervals by the jackknife (each sample left out in turn), with t at n - 2 degrees of freedom. Each sample is weighted by the inverse square of its concentration, with weights from the estimated true values until the line settles.",
+  weighted_deming: "95% confidence intervals by the jackknife (leave-one-out, full-fit weights), with t at n - 2 degrees of freedom. Each sample is weighted by the inverse square of its concentration, with weights from the estimated true values until the line settles.",
   passing_bablok: "95% confidence intervals by the rank method of Passing and Bablok; the intercept interval comes from the slope interval.",
 };
 

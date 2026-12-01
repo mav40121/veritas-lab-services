@@ -5,10 +5,10 @@
 //   PW_BASE=http://localhost:5217 SCRATCH_DB=<scratch db> OUT=<dir> node scripts/verify-regression-models-ui.mjs
 // In a real browser:
 //   1. a new Correlation / Method Comparison form offers the four models, Deming the default
-//   2. a Passing-Bablok study (Real Statistics' published Example 1 data): the results page names the model, prints its
+//   2. a Passing-Bablok study (NIST Dataplot's published Program 1 data): the results page names the model, prints its
 //      line with the 95% interval, the rank method and the cusum test, and draws the residual plot; light and dark
 //   3. Edit reads the saved model back into the form; picking weighted Deming and saving stores it, and the results page
-//      then says jackknife
+//      then says jackknife (leave-one-out, full-fit weights)
 //   4. Download PDF prints the chosen model with the director review block on page 1
 //   5. a study saved before the choice still reads "Regression model: Deming." with its old note
 //   6. a three-level precision study shows the precision profile; a linearity study shows its residual plot; light and dark
@@ -41,13 +41,13 @@ scratch((d) => {
   d.prepare("UPDATE users SET has_completed_onboarding = 1, onboarding_seen = 1 WHERE email = ?").run(email);
   d.prepare("UPDATE labs SET has_completed_onboarding = 1, clia_number = ? WHERE id = ?").run(`99D${String(Date.now()).slice(-7)}`, labId);
 });
-const RS_X = [347, 249, 369, 286, 329, 410, 267, 295, 500, 286, 271, 506, 117, 329, 132, 274, 277, 198];
-const RS_Y = [371, 283, 373, 341, 353, 454, 214, 230, 510, 295, 286, 453, 114, 328, 109, 203, 305, 154];
+const NIST_X = [7.0, 8.3, 10.5, 9.0, 5.1, 8.2, 10.2, 10.3];
+const NIST_Y = [7.9, 8.2, 9.6, 9.0, 6.5, 7.3, 10.2, 10.6];
 const names = ["Existing method", "New method"];
 const mc = (testName, regressionModel) => ({
   testName, instrument: names.join(", "), analyst: "IT", date: "2026-12-01", studyType: "method_comparison", cliaAllowableError: 0.3, teaIsPercentage: 1, teaUnit: "%",
   cliaPresetLabel: "Lab-defined", instruments: JSON.stringify(names), status: "pass", createdAt: new Date().toISOString(), ...(regressionModel === undefined ? {} : { regressionModel }),
-  dataPoints: JSON.stringify(RS_X.map((x, i) => ({ level: i + 1, expectedValue: null, instrumentValues: { [names[0]]: x, [names[1]]: RS_Y[i] } }))),
+  dataPoints: JSON.stringify(NIST_X.map((x, i) => ({ level: i + 1, expectedValue: null, instrumentValues: { [names[0]]: x, [names[1]]: NIST_Y[i] } }))),
 });
 const pb = await call("POST", `/api/labs/${labId}/studies`, mc("Made-up analyte (Passing-Bablok)", "passing_bablok"), reg.token, labId);
 const legacy = await call("POST", `/api/labs/${labId}/studies`, mc("Made-up analyte (saved before the choice)", undefined), reg.token, labId);
@@ -106,8 +106,9 @@ await section("2", async () => {
     const body = await page.locator("body").innerText();
     if (scheme === "light") {
       check("2a. the results page names Passing-Bablok, its rank-method interval and the cusum test",
-        /Regression model: Passing-Bablok/.test(note) && /rank method/.test(note) && /cusum test for linearity H = 1\.265/.test(note), note);
-      check("2b. the regression table prints its line with the 95% interval Real Statistics prints (1.1274, 0.920 to 1.456)", /New method vs\. Primary \(Passing-Bablok\)/.test(body) && /1\.1274/.test(body) && /0\.920 . 1\.456/.test(body));
+        /Regression model: Passing-Bablok/.test(note) && /rank method/.test(note) && /cusum test for linearity H = 0\.894/.test(note), note);
+      check("2b. the regression table prints its line with the 95% interval NIST Dataplot prints (0.8033, 0.550 to 1.450)", /New method vs\. Primary \(Passing-Bablok\)/.test(body) && /0\.8033/.test(body) && /0\.550 . 1\.450/.test(body));
+      check("2d. the narrative reads the intervals: no proportional or constant difference shown at the 95% level", /slope of 0\.803 has a 95% confidence interval of 0\.550 to 1\.450, which includes 1\.000, so no proportional difference/.test(body) && /which includes 0, so no constant difference/.test(body) && !/\(ideal: 1\.000\)/.test(body));
       check("2c. the residual plot is drawn", (await page.getByTestId("residual-plot").count()) === 1 && /Residuals from the Passing-Bablok line/.test(body));
     }
     await page.getByTestId("regression-model-note").first().scrollIntoViewIfNeeded();
@@ -129,7 +130,7 @@ await section("3", async () => {
   await page.waitForURL(/\/results/, { timeout: 30000 });
   await page.waitForLoadState("networkidle");
   const note = await page.getByTestId("regression-model-note").first().innerText();
-  check("3b. saving from Edit stores weighted Deming, and the results page says jackknife", storedModel(pb.id) === "weighted_deming" && /Regression model: Weighted Deming/.test(note) && /jackknife/.test(note), `${storedModel(pb.id)} | ${note}`);
+  check("3b. saving from Edit stores weighted Deming, and the results page says jackknife", storedModel(pb.id) === "weighted_deming" && /Regression model: Weighted Deming/.test(note) && /jackknife \(leave-one-out, full-fit weights\)/.test(note), `${storedModel(pb.id)} | ${note}`);
   // Back to Passing-Bablok for the PDF check.
   await page.goto(`${BASE}/labs/${labId}/study/${pb.id}/edit`, { waitUntil: "networkidle" });
   await page.getByTestId("select-regression-model").click();
@@ -151,7 +152,7 @@ await section("4", async () => {
   const p1 = pages[0], rest = pages.slice(1).join(" ");
   check("4. the PDF: Passing-Bablok slope and the director review on page 1; the model, interval, rank method and residual plot after it",
     /Passing-Bablok Slope/.test(p1) && /LABORATORY DIRECTOR OR DESIGNEE REVIEW/i.test(p1) && /Regression model: Passing-Bablok, chosen for this study/.test(rest)
-      && /1\.1274 \(0\.920-1\.456\)/.test(rest) && /rank method/.test(rest) && /Residuals from the Passing-Bablok line/.test(rest), p1.slice(0, 300));
+      && /0\.8033 \(0\.550-1\.450\)/.test(rest) && /which includes 1\.000, so no proportional difference/.test(p1) && /rank method/.test(rest) && /Residuals from the Passing-Bablok line/.test(rest), p1.slice(0, 300));
   await page.context().close();
 });
 

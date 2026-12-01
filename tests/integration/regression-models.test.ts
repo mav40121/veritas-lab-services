@@ -82,27 +82,27 @@ async function main() {
     stored(Number(cvc.j?.id)) === "weighted_deming" && cvcRes.correlation?.regressionModel === "weighted_deming" && !!chosenRegression(cvcRes.correlation, "Analyzer B").row
       && JSON.stringify(cvcRes.calVer) === JSON.stringify(MAIN_E71A8BFA_RESULTS.calVerCorrelation.calVer));
 
-  // ── 3. Passing-Bablok on Real Statistics' published example (Figure 1 data; Figure 2's printed line and limits) ──
-  const RS_X = [347, 249, 369, 286, 329, 410, 267, 295, 500, 286, 271, 506, 117, 329, 132, 274, 277, 198];
-  const RS_Y = [371, 283, 373, 341, 353, 454, 214, 230, 510, 295, 286, 453, 114, 328, 109, 203, 305, 154];
+  // ── 3. Passing-Bablok on NIST Dataplot's published example (PASSING BABLOK FIT, Program 1: data, line and 95% limits) ──
+  const NIST_X = [7.0, 8.3, 10.5, 9.0, 5.1, 8.2, 10.2, 10.3];
+  const NIST_Y = [7.9, 8.2, 9.6, 9.0, 6.5, 7.3, 10.2, 10.6];
   const rs = await save(OWNER, A, {
-    testName: "Made-up RS example", instrument: "Existing, New", analyst: "IT", date: "2026-11-30", studyType: "method_comparison",
+    testName: "Made-up NIST example", instrument: "Existing, New", analyst: "IT", date: "2026-11-30", studyType: "method_comparison",
     cliaAllowableError: 0.3, teaIsPercentage: 1, teaUnit: "%", instruments: JSON.stringify(["Existing", "New"]),
-    dataPoints: JSON.stringify(RS_X.map((x, i) => ({ level: i + 1, expectedValue: null, instrumentValues: { Existing: x, New: RS_Y[i] } }))), regressionModel: "passing_bablok",
+    dataPoints: JSON.stringify(NIST_X.map((x, i) => ({ level: i + 1, expectedValue: null, instrumentValues: { Existing: x, New: NIST_Y[i] } }))), regressionModel: "passing_bablok",
   });
   const rsId = Number(rs.j?.id);
   const rsRes: any = computeStudyResults(await readBack(A, rsId));
   const pb = chosenRegression(rsRes, "New").row;
   const near = (v: number | undefined, p: number, d: number) => typeof v === "number" && Math.abs(v - p) <= 0.5 * 10 ** -d + 1e-12;
-  check("3. read back, it reports b 1.127358 (0.919786 to 1.456376) and a -33.6179 (-134.362 to 32.77005), as Real Statistics prints",
-    stored(rsId) === "passing_bablok" && near(pb?.slope, 1.127358, 6) && near(pb?.slopeLo, 0.919786, 6) && near(pb?.slopeHi, 1.456376, 6)
-      && near(pb?.intercept, -33.6179, 4) && near(pb?.interceptLo, -134.362, 3) && near(pb?.interceptHi, 32.77005, 5), JSON.stringify(pb));
+  check("3. read back, it reports slope 0.80332 (0.55000 to 1.45000) and intercept 1.88811 (-4.19250 to 3.93750), as NIST Dataplot prints",
+    stored(rsId) === "passing_bablok" && near(pb?.slope, 0.80332, 5) && near(pb?.slopeLo, 0.55, 5) && near(pb?.slopeHi, 1.45, 5)
+      && near(pb?.intercept, 1.88811, 5) && near(pb?.interceptLo, -4.1925, 5) && near(pb?.interceptHi, 3.9375, 5), JSON.stringify(pb));
 
   // ── 4. The choice locks when the study is signed ──
   const sup = await call(SUPPORT, "POST", `/api/labs/${A}/studies/${rsId}/finalize`, { typed_name: "Vera Support", password: "x", decision: "accepted" }, A);
   check("4a. Veritas support can't sign the study, so it can't lock a model in", sup.s === 403 && (sqlite.prepare("SELECT lifecycle_state FROM studies WHERE id = ?").get(rsId) as any).lifecycle_state !== "finalized", `${sup.s} ${sup.text.slice(0, 160)}`);
   sqlite.prepare("UPDATE studies SET lifecycle_state = 'finalized', finalized_at = ?, finalized_by_user_id = ? WHERE id = ?").run(new Date().toISOString(), OWNER.id, rsId);
-  const locked = await edit(OWNER, A, rsId, { testName: "Made-up RS example", studyType: "method_comparison", instruments: JSON.stringify(["Existing", "New"]), dataPoints: "[]", instrument: "Existing, New", analyst: "IT", date: "2026-11-30", cliaAllowableError: 0.3, regressionModel: "ols" });
+  const locked = await edit(OWNER, A, rsId, { testName: "Made-up NIST example", studyType: "method_comparison", instruments: JSON.stringify(["Existing", "New"]), dataPoints: "[]", instrument: "Existing, New", analyst: "IT", date: "2026-11-30", cliaAllowableError: 0.3, regressionModel: "ols" });
   check("4b. signed: an edit to the model is refused (409) and the model stays", locked.s === 409 && stored(rsId) === "passing_bablok", `${locked.s}`);
   const amend = await call(OWNER, "POST", `/api/labs/${A}/studies/${rsId}/amend`, {}, A);
   check("4c. an amendment of the signed study carries its model over", amend.s === 200 && stored(Number(amend.j?.id)) === "passing_bablok", `${amend.s}`);
@@ -125,21 +125,27 @@ async function main() {
 
   // ── 6. The report ──
   const pdfOf = (row: any) => { const s = row; const r: any = computeStudyResults(s); return { s, r }; };
+  // The regression table's rows on the continuation page (owner's call 2026-12-01: Prop. Bias carries no pass or fail colour).
+  const regRows = (html: string) => html.match(/<td>(?:Passing-Bablok|Weighted Deming|Deming|OLS)<\/td>[\s\S]*?<\/tr>/g) || [];
   {
     const { s, r } = pdfOf(await readBack(A, legacyIds.twoAnalyzers));
     const html = buildMethodCompHTML(s, r);
     const sig = html.indexOf("Laboratory Director or Designee Review");
-    check("6a. a study saved before prints Deming as it did, names the model, and adds its residual plot after the review block",
+    check("6a. a study saved before prints Deming as it did (narrative wording too), names the model, and adds its residual plot after the review block",
       html.includes("Deming Regression: Analyzer B vs. Analyzer A") && html.includes("Deming Slope") && html.includes("95% Confidence Intervals shown in parentheses (OLS only)")
+        && html.includes("The Deming regression slope of") && html.includes("(ideal: 1.000) indicates") && !html.includes("95% confidence interval of")
         && html.includes("Regression model: Deming.") && !html.includes("Passing-Bablok") && sig > 0 && html.indexOf("Residuals from the Deming line") > sig);
   }
   {
     const { s, r } = pdfOf(await readBack(A, rsId));
     const html = buildMethodCompHTML(s, r);
     const sig = html.indexOf("Laboratory Director or Designee Review");
-    check("6b. Passing-Bablok prints its name on page 1's key statistics and narrative, and its line, limits, rank method and cusum test after the review block",
-      html.includes("Passing-Bablok Slope") && html.includes("Passing-Bablok regression slope of 1.127") && html.includes("Passing-Bablok Regression: New vs. Existing")
-        && html.includes("1.1274 (0.920-1.456)") && html.includes("Regression model: Passing-Bablok, chosen for this study") && html.includes("rank method")
+    check("6b. Passing-Bablok prints its name on page 1's key statistics, a narrative read from its 95% intervals, and its line, limits, rank method and cusum test after the review block",
+      html.includes("Passing-Bablok Slope") && html.includes("Passing-Bablok Regression: New vs. Existing")
+        && html.includes("The Passing-Bablok regression slope of 0.803 has a 95% confidence interval of 0.550 to 1.450, which includes 1.000, so no proportional difference between the methods is shown at the 95% level.")
+        && html.includes("The intercept of 1.888 has a 95% confidence interval of") && html.includes("which includes 0, so no constant difference between the methods is shown at the 95% level.")
+        && !html.includes("(ideal: 1.000)") && regRows(html).length === 2 && regRows(html).every((row) => !/class="text-right (pass|fail)"/.test(row))
+        && html.includes("0.8033 (0.550-1.450)") && html.includes("Regression model: Passing-Bablok, chosen for this study") && html.includes("rank method")
         && html.includes("Cusum test for linearity") && sig > 0 && html.indexOf("Residuals from the Passing-Bablok line") > sig && html.indexOf("Regression model: Passing-Bablok") > sig);
   }
   {

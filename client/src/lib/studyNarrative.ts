@@ -19,6 +19,8 @@ import {
   type SemiQuantResults,
   type PrecisionResults,
   narrativeRegression,
+  intervalSentences,
+  correlationAgreementSentence,
 } from "./calculations";
 
 // CLAUDE.md, Regulatory language: every narrative ends with this line, and a
@@ -166,8 +168,15 @@ export function generateNarrative(results: StudyResults, study: Study): string {
     const biasInterp = biasWithin
       ? `within the adopted method comparison acceptance criterion of ${teaLabel}`
       : `exceeds the adopted method comparison acceptance criterion of ${teaLabel} and requires investigation`;
+    // B14e (owner's call 2026-12-01): a study saved with a model reads its line's 95% intervals and the reworded
+    // correlation sentence. A study saved before keeps its wording until the owner decides.
+    const ci = chosen ? intervalSentences(firstReg, lineName) : null;
+    const correlationSentence = chosen
+      ? correlationAgreementSentence(rVal, rVal.toFixed(3), `the two methods for ${study.testName}`)
+      : `The Pearson correlation coefficient of ${rVal.toFixed(3)} indicates ${correlationInterp} agreement between the two methods for ${study.testName}.`;
+    const slopeSentences = ci ? `${ci.slope} ${ci.intercept}` : `The ${lineName} regression slope of ${slopeVal.toFixed(3)} (ideal: 1.000) indicates ${slopeInterp}.`;
     if (mc.overallPass) {
-      narrative = `The Pearson correlation coefficient of ${rVal.toFixed(3)} indicates ${correlationInterp} agreement between the two methods for ${study.testName}. The ${lineName} regression slope of ${slopeVal.toFixed(3)} (ideal: 1.000) indicates ${slopeInterp}. The mean bias of ${biasStr} is ${biasInterp}. The Bland-Altman analysis confirms no clinically significant systematic difference between methods. ${CLOSING_SENTENCE}`;
+      narrative = `${correlationSentence} ${slopeSentences} The mean bias of ${biasStr} is ${biasInterp}. The Bland-Altman analysis confirms no clinically significant systematic difference between methods. ${CLOSING_SENTENCE}`;
     } else {
       narrative = `The method comparison for ${study.testName} did not meet the adopted acceptance criterion. The correlation of ${rVal.toFixed(3)} and a mean bias of ${biasStr} (adopted limit: ${teaLabel}; §493 PT TEa for this analyte; adopted under 42 CFR §493.1281(a)) indicate unacceptable agreement between methods. ${CLOSING_SENTENCE}`;
     }

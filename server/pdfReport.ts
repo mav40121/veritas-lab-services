@@ -42,7 +42,7 @@ import { lodFactorWorking } from "@shared/lodFactor";
 const presetSuffix = (study: Study): string => { const l = printedPresetLabel(study, CLIA_PRESETS); return l ? ` (${l})` : ""; };
 import { CLIA_TEA_TABLE_ECFR_DATE } from "../client/src/lib/cliaTeaData";
 // B14e: the chosen regression line, residuals and precision profile come from the module the results page uses.
-import { chosenRegression, narrativeRegression, methodCompResidualPoints, linearityResidualPoints, precisionProfile, type PrecisionProfile } from "../client/src/lib/calculations";
+import { chosenRegression, narrativeRegression, intervalSentences, correlationAgreementSentence, methodCompResidualPoints, linearityResidualPoints, precisionProfile, type PrecisionProfile } from "../client/src/lib/calculations";
 import { REGRESSION_MODEL_LABEL, REGRESSION_CI_METHOD, type RegressionModel } from "@shared/regressionModel";
 import { evaluateManualDiff } from "./rumke";
 import { evaluateHeparinRange, normalizeHeparinInput, heparinRangeNarrative, heparinRangeChartSVG } from "@shared/heparinRange";
@@ -1730,6 +1730,12 @@ function narrativeHTML(
       const rows = (results.levelResults || []).filter((lr: any) => lr.instruments?.[n]);
       nPairs = Math.max(nPairs, rows.length);
       if (rows.some((lr: any) => lr.instruments[n].passFail !== "Pass")) failing.push(seriesNickname(n));
+      // B14e: a study saved with a model gives its line's 95% interval beside the slope, and the reworded level.
+      if (results.regressionModel) {
+        const level = r >= 0.99 ? "excellent" : r >= 0.975 ? "acceptable" : "borderline; review it carefully";
+        const ci = typeof dem?.slopeLo === "number" && typeof dem?.slopeHi === "number" ? ` (95% CI ${sf(dem.slopeLo, 3)} to ${sf(dem.slopeHi, 3)})` : "";
+        return `${seriesNickname(n)}: R ${sf(r, 3)} (${level}), ${lineName} slope ${sf(dem?.slope ?? 1, 3)}${ci}, mean bias ${bias}`;
+      }
       return `${seriesNickname(n)}: R ${sf(r, 3)} (${interp}), ${lineName} slope ${sf(dem?.slope ?? 1, 3)}, mean bias ${bias}`;
     });
     const decisionRuleSentence = `Decision rule: with N=${nPairs} paired specimens per comparison, every specimen must fall within the acceptance criterion for that comparison to pass. Any single specimen exceeding the criterion fails the comparison and triggers investigation.`;
@@ -1780,8 +1786,13 @@ function narrativeHTML(
     const equivalenceSentence = `This study evaluates clinical equivalence per the ${mcAdj} Allowable Total Error, not statistical equivalence: two methods can be statistically different yet clinically equivalent when their bias is well within the criterion, and statistically indistinguishable yet clinically unacceptable when bias approaches it.`;
 
     if (results.overallPass) {
-      narrative = `The Pearson correlation coefficient of ${sf(rVal, 3)} indicates ${correlationInterp} agreement between methods for ${analyteName}. `;
-      narrative += `The ${lineName} regression slope of ${sf(slopeVal, 3)} (ideal: 1.000) indicates ${slopeInterp}. `;
+      // B14e (owner's call 2026-12-01): a study saved with a model reads its line's 95% intervals and the reworded
+      // correlation sentence (client/src/lib/calculations.ts, as the results page); one saved before keeps its wording.
+      const ci = chosenLine ? intervalSentences(firstReg, lineName) : null;
+      narrative = chosenLine
+        ? `${correlationAgreementSentence(rVal, sf(rVal, 3), `methods for ${analyteName}`)} `
+        : `The Pearson correlation coefficient of ${sf(rVal, 3)} indicates ${correlationInterp} agreement between methods for ${analyteName}. `;
+      narrative += ci ? `${ci.slope} ${ci.intercept} ` : `The ${lineName} regression slope of ${sf(slopeVal, 3)} (ideal: 1.000) indicates ${slopeInterp}. `;
       narrative += `The mean bias is ${biasDescr} (supporting statistic; not the verdict criterion). `;
       narrative += `The Bland-Altman analysis confirms no clinically significant systematic difference between the primary and comparison methods. `;
       narrative += `${equivalenceSentence} ${decisionRuleSentence} `;
@@ -2497,14 +2508,15 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
         const shortName = reg.regressionType ? String(reg.regressionType) : name.includes("Deming") ? "Deming" : "OLS";
         const slopeStr = reg.slopeLo !== undefined ? `${sf(reg.slope, 4)} (${sf(reg.slopeLo, 3)}-${sf(reg.slopeHi, 3)})` : sf(reg.slope, 4);
         const intStr = reg.interceptLo !== undefined ? `${sf(reg.intercept, 4)} (${sf(reg.interceptLo, 3)}-${sf(reg.interceptHi, 3)})` : sf(reg.intercept, 4);
-        const biasClass = Math.abs(reg.proportionalBias ?? 0) <= study.cliaAllowableError ? "pass" : "fail";
+        // B14e (owner's call 2026-12-01): proportional bias prints plain. Its colour judged slope - 1 against the TEa,
+        // which isn't an acceptance rule, so it read as good or bad where the study says neither.
         return `<tr>
           <td>${shortName}</td>
           <td class="text-right">${reg.n ?? 0}</td>
           <td class="text-right">${slopeStr}</td>
           <td class="text-right">${intStr}</td>
           <td class="text-right">${sf(reg.see, 4)}</td>
-          <td class="text-right ${biasClass}">${sf((reg.proportionalBias ?? 0) * 100, 2)}%</td>
+          <td class="text-right">${sf((reg.proportionalBias ?? 0) * 100, 2)}%</td>
           <td class="text-right">${sf(Math.sqrt(reg.r2 ?? 0), 4)}</td>
           <td class="text-right">${sf(reg.r2, 4)}</td>
         </tr>`;

@@ -1200,11 +1200,7 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
                         : reg.intercept.toFixed(4)}
                     </td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.see.toFixed(4)}</td>
-                    <td className="text-right py-2 pr-3 font-mono">
-                      <span className={Math.abs(reg.proportionalBias) < study.cliaAllowableError ? "text-green-400" : "text-red-400"}>
-                        {(reg.proportionalBias * 100).toFixed(2)}%
-                      </span>
-                    </td>
+                    <td className="text-right py-2 pr-3 font-mono">{(reg.proportionalBias * 100).toFixed(2)}%</td>
                     <td className="text-right py-2 pr-3 font-mono">{Math.sqrt(reg.r2).toFixed(4)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.r2.toFixed(4)}</td>
                   </tr>

@@ -441,22 +441,26 @@ function medianOf(v: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-const Z_975 = 1.959963984540054; // standard normal 0.975 quantile, for the 95% rank interval
+// Standard normal quantiles for the rank interval at each confidence VeritaCheck can ask for (95% on screen and in the
+// PDF; 90% and 99% only so the receipt can check every limit NIST Dataplot prints).
+const Z_FOR_CONFIDENCE = { 0.9: 1.6448536269514722, 0.95: 1.959963984540054, 0.99: 2.5758293035489004 } as const;
 export const PB_CUSUM_CRITICAL_5 = 1.36; // Kolmogorov-Smirnov 5% critical value the cusum test uses
 
 /**
- * Passing-Bablok regression (Passing and Bablok 1983) with its rank-method 95% intervals and the cusum linearity test,
- * as NCSS (chapter 313) and NIST Dataplot PASSING BABLOK FIT state them:
+ * Passing-Bablok regression (Passing and Bablok 1983) with its rank-method intervals and the cusum linearity test:
  *   S(ij) = (y_i - y_j) / (x_i - x_j) for i < j; a pair with the same x and the same y (0/0) is left out; the same x
  *   with a different y is +infinity when y_i > y_j and -infinity when y_i < y_j; a slope of exactly -1 is left out;
- *   K counts the slopes below -1 and the median of the sorted slopes is shifted K places up.
- *   Intercept: the median of y - b*x.
- *   Slope interval: ranks M1 + K and M2 + K, M1 = round((N - C) / 2), M2 = N - M1 + 1,
- *   C = z(0.975) * sqrt(n(n - 1)(2n + 5) / 18). Intercept interval: median(y - bU*x) to median(y - bL*x).
+ *   K counts the slopes below -1 and the median of the sorted slopes is shifted K places up (NCSS chapter 313, NIST
+ *   Dataplot PASSING BABLOK FIT). Intercept: the median of y - b*x.
+ *   Slope interval (owner's call, 2026-12-01: match the limits NIST Dataplot prints): with
+ *   C = z * sqrt(n(n - 1)(2n + 5) / 18) and M1 = round((N - C) / 2), the slopes at ranks M1 + 1 + K and N - M1 + K.
+ *   That reproduces every 90, 95 and 99% limit NIST prints for its Programs 1 and 2; the rule text on the same page
+ *   (ranks M1 + K and N - M1 + 1 + K) gives an interval one rank wider on each side. Intercept interval:
+ *   median(y - bU*x) to median(y - bL*x).
  *   Cusum: residuals above the line score sqrt(L/l), below -sqrt(l/L) (l above, L below), sorted by
  *   D = (y + x/b - a) / sqrt(1 + 1/b^2); H = max |cumulative sum| / sqrt(L + 1).
  */
-export function passingBablokRegression(x: number[], y: number[]): FitOrRefusal<PassingBablokFit> {
+export function passingBablokRegression(x: number[], y: number[], opts: { confidence?: 0.9 | 0.95 | 0.99 } = {}): FitOrRefusal<PassingBablokFit> {
   const n = x.length;
   if (n < 5) return { refused: `Passing-Bablok needs at least 5 samples to give a 95% confidence interval; this comparison has ${n}.` };
   if (allIdentical(x, y)) return { refused: IDENTICAL_REFUSAL };
@@ -482,11 +486,10 @@ export function passingBablokRegression(x: number[], y: number[]): FitOrRefusal<
     return { refused: "Passing-Bablok needs results that rise together on both analyzers. These fall as the primary rises (a negative or flat relationship), so no Passing-Bablok line is given." };
   }
   const intercept = medianOf(y.map((yi, i) => yi - slope * x[i]));
-  const c = Z_975 * Math.sqrt((n * (n - 1) * (2 * n + 5)) / 18);
+  const c = Z_FOR_CONFIDENCE[opts.confidence ?? 0.95] * Math.sqrt((n * (n - 1) * (2 * n + 5)) / 18);
   const m1 = Math.round((N - c) / 2);
-  const m2 = N - m1 + 1;
-  const lo = m1 + k, hi = m2 + k;
-  if (m1 < 1 || lo < 1 || hi > N || !Number.isFinite(at(lo)) || !Number.isFinite(at(hi))) {
+  const lo = m1 + 1 + k, hi = N - m1 + k;
+  if (lo < 1 || hi > N || lo > hi || !Number.isFinite(at(lo)) || !Number.isFinite(at(hi))) {
     return { refused: `Passing-Bablok needs more samples to give a 95% confidence interval; this comparison has ${n}.` };
   }
   const slopeLo = at(lo), slopeHi = at(hi);
@@ -758,6 +761,31 @@ export function narrativeRegression(results: Parameters<typeof chosenRegression>
   const c = chosenRegression(results, compName);
   if (c.row) return { name: NARRATIVE_MODEL_NAME[c.model], row: c.row };
   return { name: NARRATIVE_MODEL_NAME.ols, row: (results?.regression || {})[`${compName} vs. Primary (OLS)`] };
+}
+
+/**
+ * The narrative's slope and intercept sentences for a line with 95% intervals (OLS, weighted Deming, Passing-Bablok),
+ * read from the intervals (owner's call, 2026-12-01): an interval that includes 1 (slope) or 0 (intercept) shows no
+ * proportional (constant) difference at the 95% level; only one that excludes it describes a difference. Null for a line
+ * with no interval (Deming), whose narrative keeps its old wording. The results page and the PDF both print these.
+ */
+export function intervalSentences(row: RegressionResult | undefined, name: string): { slope: string; intercept: string } | null {
+  if (!row || [row.slopeLo, row.slopeHi, row.interceptLo, row.interceptHi].some((v) => typeof v !== "number" || !Number.isFinite(v))) return null;
+  const f = (v: number) => v.toFixed(3);
+  const slopeCi = `${f(row.slopeLo!)} to ${f(row.slopeHi!)}`, interceptCi = `${f(row.interceptLo!)} to ${f(row.interceptHi!)}`;
+  const slope = row.slopeLo! <= 1 && 1 <= row.slopeHi!
+    ? `The ${name} regression slope of ${f(row.slope)} has a 95% confidence interval of ${slopeCi}, which includes 1.000, so no proportional difference between the methods is shown at the 95% level.`
+    : `The ${name} regression slope of ${f(row.slope)} has a 95% confidence interval of ${slopeCi}, which excludes 1.000: the comparison method reads about ${(Math.abs(row.slope - 1) * 100).toFixed(1)}% ${row.slope > 1 ? "higher" : "lower"} than the primary, in proportion to concentration.`;
+  const intercept = row.interceptLo! <= 0 && 0 <= row.interceptHi!
+    ? `The intercept of ${f(row.intercept)} has a 95% confidence interval of ${interceptCi}, which includes 0, so no constant difference between the methods is shown at the 95% level.`
+    : `The intercept of ${f(row.intercept)} has a 95% confidence interval of ${interceptCi}, which excludes 0: a constant difference of about ${row.intercept > 0 ? "+" : ""}${f(row.intercept)} in the results' units.`;
+  return { slope, intercept };
+}
+
+/** The narrative's words for the correlation, for a study saved with a model (owner's wording, 2026-12-01). */
+export function correlationAgreementSentence(r: number, rText: string, subject: string): string {
+  const level = r >= 0.99 ? "excellent" : r >= 0.975 ? "acceptable" : "borderline";
+  return `The Pearson correlation coefficient of ${rText} indicates ${level} agreement between ${subject}${level === "borderline" ? "; review it carefully" : ""}.`;
 }
 
 /** Each comparison sample's difference from the chosen line, against the primary's result, for the residual plot. */
