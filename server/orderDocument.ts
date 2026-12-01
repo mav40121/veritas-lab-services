@@ -34,7 +34,7 @@ export interface ReorderItem {
   department?: string | null;
   storage_location?: string | null;
   quantity_on_hand: number;
-  reorder_point: number;       // computed: burn_rate * (lead + safety)
+  reorder_point: number;       // computed: burn_rate * (lead + safety), or the typed minimum (shared/stockLevels.ts)
   order_to_qty: number;        // computed: TARGET inventory level = burn × desired_days
   days_remaining: number | null;
   unit?: string | null;
@@ -233,7 +233,7 @@ function headerHTML(ctx: ReorderLabContext, totalItems: number, totalVendors: nu
     </div>
   </div>
   <div class="report-title">VeritaStock&trade; Reorder Document</div>
-  <div class="report-subtitle">Items at or below reorder point (lead time + safety stock days of supply)</div>
+  <div class="report-subtitle">Items at or below reorder point (the typed minimum where one is set, otherwise lead time + safety stock days of supply)</div>
   ${filterBanner}
   <hr class="divider">`;
 }
@@ -515,7 +515,7 @@ export async function generateReorderListExcel(items: ReorderItem[], ctx: Reorde
   const blank = () => { about.getRow(row).height = 8; row += 1; };
 
   section("About this product");
-  body("This workbook is a snapshot of inventory items currently at or below their reorder point, grouped by vendor for purchasing. Reorder point per item is computed as burn rate multiplied by the sum of lead time and safety stock days; items appear here when on-hand quantity has fallen to or below that threshold. The Suggested Order column gives the quantity that, when delivered, will bring the item up to the desired days-of-stock target.");
+  body("This workbook is a snapshot of inventory items currently at or below their reorder point, grouped by vendor for purchasing. Reorder point per item is computed as burn rate multiplied by the sum of lead time and safety stock days; items appear here when on-hand quantity has fallen to or below that threshold. The Suggested Order column gives the quantity that, when delivered, will bring the item up to the desired days-of-stock target. Where a minimum and maximum have been typed for an item, the minimum is its reorder point and the Suggested Order brings it up to the maximum.");
   blank();
   section("How to use this workbook");
   body(`Each vendor has its own tab. Within a tab, rows are inventory items currently flagged for reorder. The Confirmed Qty and Notes columns are unlocked for purchasing to fill in; every other column is locked to preserve the underlying calculation. After the ${STOCK_DEPLOYMENT ? "materials manager" : "lab director"} signs the PDF version of this document, the workbook can be edited and sent to vendors as the formal order.`);

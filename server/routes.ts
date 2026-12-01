@@ -39,6 +39,7 @@ import { parseRunDetails, serializeRunDetails } from "@shared/studyRunDetails";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { refRangeEntered } from "@shared/refRangeEntered";
 import { classifyCriterion, criterionOf } from "@shared/studyCriterion";
+import { stockLevels } from "@shared/stockLevels";
 import { sanitizeTypeDetails, parseTypeDetails, FINDING_SOURCE_TYPES } from "@shared/findingTypes";
 import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, type MonitoringPlan } from "@shared/effectivenessMeasure";
 import { PT_ROOT_CAUSE_CATEGORIES } from "@shared/ptFailure";
@@ -9312,13 +9313,16 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
               rowsByKey.set(key, row);
             }
             const onHandUsage = it.quantity_on_hand || 0;
-            const reorder = it.reorder_point ?? 0;
+            // B18 (owner's call 2026-12-01): the reorder level is the one every other reader uses, shared/stockLevels.ts:
+            // the typed minimum where set, otherwise the calculated par; low is at or below it, as on the item list. It
+            // used to read the stored reorder_point column, default 5 and written by no screen, so it flagged the wrong items.
+            const reorder = stockLevels(it).reorderPoint;
             row.by_location[loc.id] = {
               item_id: it.id,
               quantity_on_hand: onHandUsage,
               count_on_hand: countOnHand(onHandUsage, it.units_per_count_unit),
-              reorder_point: reorder,
-              low: onHandUsage < reorder,
+              reorder_point: Math.round(reorder),
+              low: onHandUsage <= reorder,
             };
             row.total_usage += onHandUsage;
           }

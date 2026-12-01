@@ -34,7 +34,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Camera, Check, AlertCircle, X, Tag, ImagePlus } from "lucide-react";
+import { Camera, Check, AlertCircle, X, Tag, ImagePlus, Plus } from "lucide-react";
+import type { Gs1Data } from "@shared/gs1";
+import { insertGsOnCtrlBracket, describeGs1 } from "@/lib/gs1Input";
 
 const SCANNER_ELEMENT_ID = "vls-barcode-scanner";
 const FILE_SCAN_ELEMENT_ID = "vls-file-scan-container";
@@ -67,6 +69,7 @@ interface InventoryLite {
   vendor?: string | null;
   storage_location?: string | null;
   barcode_value?: string | null;
+  gtin?: string | null;
 }
 
 interface ScanResultCard {
@@ -92,6 +95,10 @@ interface Props {
   activeLabId?: number | null;
   onScanComplete?: () => void;          // called after each successful scan in mode="scan", so parent can refresh list
   onBindComplete?: (value: string) => void; // called in mode="bind" with the captured barcode value
+  // B18: a manufacturer's GS1 barcode whose GTIN no item has. A person who edits items may attach the GTIN to an item
+  // (canEditItems) or add a new item from it (onCreateFromScan); nothing is matched for them.
+  canEditItems?: boolean;
+  onCreateFromScan?: (scan: { gtin: string; lot: string | null; expiry: string | null }) => void;
 }
 
 export default function BarcodeScannerModal({
@@ -104,8 +111,12 @@ export default function BarcodeScannerModal({
   activeLabId,
   onScanComplete,
   onBindComplete,
+  canEditItems = false,
+  onCreateFromScan,
 }: Props) {
   const { toast } = useToast();
+  // B18: the GS1 reading of an unknown scan (its GTIN is on no item here); drives the attach-GTIN panel.
+  const [unknownGs1, setUnknownGs1] = useState<Gs1Data | null>(null);
 
   const scannerRef = useRef<any>(null);
   const lastScanRef = useRef<{ value: string; at: number }>({ value: "", at: 0 });
@@ -172,6 +183,27 @@ export default function BarcodeScannerModal({
           body: JSON.stringify({ barcode_value: decoded, action }),
         });
         if (res.status === 404) {
+          const miss = await res.json().catch(() => ({} as any));
+          // B18: a manufacturer's GS1 barcode that breaks a GS1 rule is reported, never bound as a barcode value.
+          if (miss?.gs1_error) {
+            setResults((prev) => [
+              { id: `gs1err-${now}`, status: "error", itemName: null, barcodeValue: decoded, qtyBefore: null, qtyAfter: null, needsReorder: false,
+                message: `Couldn't read this manufacturer barcode: ${miss.gs1_error}`, scanEventId: null, at: now },
+              ...prev,
+            ]);
+            return;
+          }
+          // B18: a GS1 barcode whose GTIN no item has. The person chooses the item (or adds one); nothing is matched for them.
+          if (miss?.gs1?.gtin) {
+            setUnknownGs1(miss.gs1 as Gs1Data);
+            setUnknownBarcode(decoded);
+            setResults((prev) => [
+              { id: `${decoded}-${now}`, status: "unknown", itemName: null, barcodeValue: decoded, qtyBefore: null, qtyAfter: null, needsReorder: false,
+                message: `No item has GTIN ${miss.gs1.gtin} yet. Choose the item it belongs to.`, scanEventId: null, at: now },
+              ...prev,
+            ]);
+            return;
+          }
           // Unknown barcode. Pause the camera (via pausedRef set by
           // the unknownBarcode state) and show the bind panel.
           setUnknownBarcode(decoded);
@@ -221,9 +253,10 @@ export default function BarcodeScannerModal({
             qtyBefore: data.quantity_before ?? null,
             qtyAfter: data.quantity_after ?? null,
             needsReorder: !!data.needs_reorder,
-            message: data.needs_reorder
-              ? `Now at or below reorder point (par ${data.reorder_point ?? "?"})`
-              : null,
+            message: [
+              data.gs1 ? `Matched by ${describeGs1(data.gs1)}` : null,
+              data.needs_reorder ? `Now at or below reorder point (par ${data.reorder_point ?? "?"})` : null,
+            ].filter(Boolean).join(". ") || null,
             scanEventId: data.scan_event_id ?? null,
             at: now,
           },
@@ -283,8 +316,10 @@ export default function BarcodeScannerModal({
         //   3) Continuous autofocus + 1920x1080 ideal + fps 25 in
         //      videoConstraints inside the configuration arg (not the
         //      camera selector arg).
+        // B18: GS1 DataMatrix too, the 2D code on manufacturers' boxes (UDI). html5-qrcode decodes it in this same library,
+        // both through ZXing and the browser's own BarcodeDetector; no new library.
         const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID, {
-          formatsToSupport: [Html5QrcodeSupportedFormats.CODE_128],
+          formatsToSupport: [Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.DATA_MATRIX],
           experimentalFeatures: { useBarCodeDetectorIfSupported: true },
           verbose: false,
         } as any);
@@ -392,7 +427,7 @@ export default function BarcodeScannerModal({
                 width: { ideal: 1920 },
                 height: { ideal: 1080 },
               },
-              formatsToSupport: [Html5QrcodeSupportedFormats.CODE_128],
+              formatsToSupport: [Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.DATA_MATRIX],
             } as any,
             (decoded: string) => { void handleScan(decoded); },
             () => {}
@@ -434,10 +469,39 @@ export default function BarcodeScannerModal({
     }
   };
 
+  // B18: attach a scanned GTIN to the item the person chose. Item setup, so the server needs inventory edit for it.
+  const attachGtin = async (item: InventoryLite) => {
+    const gtin = unknownGs1?.gtin;
+    if (!gtin) return;
+    if (!activeLabId) { toast({ title: "Could not attach the GTIN", description: "Choose a location first.", variant: "destructive" }); return; }
+    try {
+      const res = await fetch(`${apiBase}/api/labs/${activeLabId}/inventory/${item.id}/gtin`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ gtin }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast({ title: "Could not attach the GTIN", description: err.error || `HTTP ${res.status}`, variant: "destructive" });
+        return;
+      }
+      toast({ title: `GTIN ${gtin} attached to ${item.item_name}`, description: "Scan again to record the action." });
+      setUnknownGs1(null);
+      setUnknownBarcode(null);
+      setBindQuery("");
+      lastScanRef.current = { value: "", at: 0 };
+      onScanComplete?.();
+    } catch (e: any) {
+      toast({ title: "Could not attach the GTIN", description: e?.message || "Network error", variant: "destructive" });
+    }
+  };
+
   const filteredBindCandidates = (() => {
     if (!unknownBarcode) return [] as InventoryLite[];
     const q = bindQuery.trim().toLowerCase();
-    const pool = inventory.filter((it) => !it.barcode_value || it.barcode_value.trim() === "");
+    const pool = unknownGs1
+      ? inventory.filter((it) => !it.gtin)
+      : inventory.filter((it) => !it.barcode_value || it.barcode_value.trim() === "");
     if (!q) return pool.slice(0, 20);
     return pool
       .filter((it) =>
@@ -452,6 +516,7 @@ export default function BarcodeScannerModal({
   const close = () => {
     setResults([]);
     setUnknownBarcode(null);
+    setUnknownGs1(null);
     setBindQuery("");
     onClose();
   };
@@ -482,7 +547,7 @@ export default function BarcodeScannerModal({
               </SelectContent>
             </Select>
             <div className="ml-auto text-xs text-muted-foreground">
-              {results.length === 0 ? "Aim at a Code 128 label or type below" : `${results.length} scan${results.length === 1 ? "" : "s"} this session`}
+              {results.length === 0 ? "Aim at a label or a manufacturer's 2D code, or type below" : `${results.length} scan${results.length === 1 ? "" : "s"} this session`}
             </div>
           </div>
         )}
@@ -509,9 +574,10 @@ export default function BarcodeScannerModal({
             autoCapitalize="characters"
             autoCorrect="off"
             spellCheck={false}
-            placeholder="Type barcode (e.g. VLS-90008332) and press enter"
+            placeholder="Type or scan a barcode (e.g. VLS-90008332) and press enter"
             value={typedBarcode}
             onChange={(e) => setTypedBarcode(e.target.value)}
+            onKeyDown={(e) => { insertGsOnCtrlBracket(e, setTypedBarcode); }}
             className="h-9 flex-1 font-mono text-sm"
             data-testid="scan-typed-input"
           />
@@ -603,45 +669,78 @@ export default function BarcodeScannerModal({
           <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 bg-amber-50 dark:bg-amber-950/30">
             <div className="flex items-start gap-2">
               <Tag size={18} className="text-amber-700 mt-0.5" />
-              <div className="text-sm">
-                <div className="font-semibold">Unknown barcode: <span className="font-mono">{unknownBarcode}</span></div>
-                <div className="text-muted-foreground">Pick the inventory item this barcode belongs to. The item will be bound and you can re-scan to record the action.</div>
-              </div>
-            </div>
-            <Input
-              placeholder="Search item name, catalog, vendor, location"
-              value={bindQuery}
-              onChange={(e) => setBindQuery(e.target.value)}
-              data-testid="scan-bind-search"
-              autoFocus
-            />
-            <div className="border rounded divide-y bg-white dark:bg-background">
-              {filteredBindCandidates.length === 0 ? (
-                <div className="p-3 text-sm text-muted-foreground">
-                  No unbound items match. (Items that already have a barcode are hidden here.)
+              {unknownGs1 ? (
+                <div className="text-sm" data-testid="scan-unknown-gtin">
+                  <div className="font-semibold">No item has GTIN <span className="font-mono">{unknownGs1.gtin}</span></div>
+                  <div className="text-muted-foreground">
+                    {describeGs1(unknownGs1)}.{" "}
+                    {canEditItems
+                      ? "Choose the item this product is and its GTIN is saved, so the next scan finds it. Or add it as a new item."
+                      : "A person who edits inventory can attach this GTIN to its item."}
+                  </div>
                 </div>
               ) : (
-                filteredBindCandidates.map((it) => (
-                  <button
-                    key={it.id}
-                    type="button"
-                    onClick={() => bindToItem(it)}
-                    className="w-full text-left p-2 hover:bg-muted flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="font-medium">{it.item_name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {[it.vendor, it.catalog_number, it.storage_location].filter(Boolean).join(" · ") || "no metadata"}
-                      </div>
-                    </div>
-                    <span className="text-xs text-teal-700">Bind</span>
-                  </button>
-                ))
+                <div className="text-sm">
+                  <div className="font-semibold">Unknown barcode: <span className="font-mono">{unknownBarcode}</span></div>
+                  <div className="text-muted-foreground">Pick the inventory item this barcode belongs to. The item will be bound and you can re-scan to record the action.</div>
+                </div>
               )}
             </div>
-            <div className="flex gap-2 justify-end">
-              <Button size="sm" variant="outline" onClick={() => { setUnknownBarcode(null); setBindQuery(""); }}>
-                <X size={14} className="mr-1" /> Cancel bind
+            {(!unknownGs1 || canEditItems) && (
+              <>
+                <Input
+                  placeholder="Search item name, catalog, vendor, location"
+                  value={bindQuery}
+                  onChange={(e) => setBindQuery(e.target.value)}
+                  data-testid="scan-bind-search"
+                  autoFocus
+                />
+                <div className="border rounded divide-y bg-white dark:bg-background">
+                  {filteredBindCandidates.length === 0 ? (
+                    <div className="p-3 text-sm text-muted-foreground">
+                      {unknownGs1
+                        ? "No item without a GTIN matches. (An item that already has a GTIN is changed on its edit form.)"
+                        : "No unbound items match. (Items that already have a barcode are hidden here.)"}
+                    </div>
+                  ) : (
+                    filteredBindCandidates.map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => (unknownGs1 ? attachGtin(it) : bindToItem(it))}
+                        className="w-full text-left p-2 hover:bg-muted flex items-center justify-between gap-3"
+                        data-testid={`scan-bind-choose-${it.id}`}
+                      >
+                        <div>
+                          <div className="font-medium">{it.item_name}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {[it.vendor, it.catalog_number, it.storage_location].filter(Boolean).join(" · ") || "no metadata"}
+                          </div>
+                        </div>
+                        <span className="text-xs text-teal-700 dark:text-teal-300">{unknownGs1 ? "Attach GTIN" : "Bind"}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
+            <div className="flex gap-2 justify-end flex-wrap">
+              {unknownGs1?.gtin && canEditItems && onCreateFromScan && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const scan = { gtin: unknownGs1.gtin!, lot: unknownGs1.lot, expiry: unknownGs1.expiry };
+                    close();
+                    onCreateFromScan(scan);
+                  }}
+                  data-testid="scan-add-item-from-gtin"
+                >
+                  <Plus size={14} className="mr-1" /> Add as a new item
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={() => { setUnknownBarcode(null); setUnknownGs1(null); setBindQuery(""); }}>
+                <X size={14} className="mr-1" /> {unknownGs1 ? "Cancel" : "Cancel bind"}
               </Button>
             </div>
           </div>

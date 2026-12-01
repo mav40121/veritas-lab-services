@@ -9,10 +9,12 @@ import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ArrowLeft, Search, PackageCheck, QrCode, History, X, AlertTriangle, Clock, FileText } from "lucide-react";
+import { ArrowLeft, Search, PackageCheck, QrCode, History, X, AlertTriangle, Clock, FileText, ScanLine } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import { unitLabel } from "@shared/units";
+import type { Gs1Data } from "@shared/gs1";
+import { insertGsOnCtrlBracket, readScan, describeGs1 } from "@/lib/gs1Input";
 
 // Open-PO row: an item with quantity on order not yet received.
 interface OpenItem {
@@ -25,6 +27,7 @@ interface OpenItem {
   on_order_placed_date: string | null;
   on_order_expected_date: string | null;
   barcode_value: string | null;
+  gtin?: string | null; // B18: the manufacturer's GTIN, matched from a GS1 barcode
 }
 
 interface Receipt {
@@ -83,6 +86,13 @@ export default function VeritaStockReceivingPage() {
   const activeLabId = useActiveLabId();
 
   const [items, setItems] = useState<OpenItem[]>([]);
+  // B18: every item at this location (a GS1 scan may name one with nothing on order), the open order a scan matched, and a
+  // scanned GTIN no item has yet (the person chooses the item; nothing is matched for them).
+  const [allItems, setAllItems] = useState<OpenItem[]>([]);
+  const [scanMatch, setScanMatch] = useState<{ itemId: number; data: Gs1Data } | null>(null);
+  const [scanNote, setScanNote] = useState<string | null>(null);
+  const [unknownScan, setUnknownScan] = useState<Gs1Data | null>(null);
+  const [pickQuery, setPickQuery] = useState("");
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [flags, setFlags] = useState<LeadFlag[]>([]);
   const [applyingId, setApplyingId] = useState<number | null>(null);
@@ -113,6 +123,7 @@ export default function VeritaStockReceivingPage() {
     try {
       const invRes = await fetch(inventoryListUrl, { headers: authHeaders() });
       const inv = invRes.ok ? await invRes.json() : [];
+      setAllItems(inv as any[]);
       setItems((inv as any[]).filter((i) => (i.on_order_qty || 0) > 0));
       if (receiptsUrl) {
         const rRes = await fetch(receiptsUrl, { headers: authHeaders() });
@@ -151,7 +162,63 @@ export default function VeritaStockReceivingPage() {
 
   useEffect(() => { if (isLoggedIn) load(); }, [isLoggedIn, load]);
 
+  // B18: a manufacturer's GS1 barcode, from a keyboard-style scanner (Enter ends it) or the camera. Its GTIN finds the item;
+  // the open order is shown alone with the lot and expiry filled in. An unknown GTIN asks the person to choose the item.
+  const applyScanMatch = (item: OpenItem, data: Gs1Data) => {
+    setUnknownScan(null);
+    if (!((item.on_order_qty || 0) > 0)) {
+      setScanMatch(null);
+      setScanNote(`${describeGs1(data)} is ${item.item_name}, which has nothing on order. Set an On Order quantity on the item to receive it here.`);
+      return;
+    }
+    setScanNote(null);
+    setScanMatch({ itemId: item.id, data });
+    if (data.lot) setReceiveLot((p) => ({ ...p, [item.id]: data.lot! }));
+    if (data.expiry) setReceiveExp((p) => ({ ...p, [item.id]: data.expiry! }));
+  };
+  const handleScanText = (text: string) => {
+    const r = readScan(text);
+    if (r.kind === "plain") { setSearch(r.text); return; }
+    setSearch("");
+    if (r.kind === "error") { toast({ title: "Couldn't read that barcode", description: r.reason, variant: "destructive" }); return; }
+    if (!r.data.gtin) { toast({ title: "That barcode has no GTIN to match", description: describeGs1(r.data) || undefined, variant: "destructive" }); return; }
+    const match = allItems.find((i) => i.gtin === r.data.gtin);
+    if (match) { applyScanMatch(match, r.data); return; }
+    setScanMatch(null); setScanNote(null); setPickQuery(""); setUnknownScan(r.data);
+  };
+  // The person says which item an unknown GTIN is. Someone who edits inventory attaches the GTIN to it (the next scan finds
+  // it); anyone else receives against it this once.
+  const chooseForGtin = async (item: OpenItem) => {
+    const data = unknownScan;
+    if (!data?.gtin) return;
+    if (!readOnly && activeLabId) {
+      const res = await fetch(`${API_BASE}/api/labs/${activeLabId}/inventory/${item.id}/gtin`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ gtin: data.gtin }),
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        toast({ title: "Could not attach the GTIN", description: e.error || `HTTP ${res.status}`, variant: "destructive" });
+        return;
+      }
+      toast({ title: `GTIN ${data.gtin} attached to ${item.item_name}`, description: "The next scan of this product finds it." });
+      await load();
+    } else {
+      toast({ title: `Receiving as ${item.item_name}`, description: "The GTIN isn't saved on the item. A person who edits inventory can attach it." });
+    }
+    applyScanMatch({ ...item, gtin: data.gtin }, data);
+  };
+  const pickList = useMemo(() => {
+    const q = pickQuery.trim().toLowerCase();
+    return allItems
+      .filter((i) => !i.gtin)
+      .filter((i) => !q || i.item_name.toLowerCase().includes(q) || (i.catalog_number || "").toLowerCase().includes(q) || (i.vendor || "").toLowerCase().includes(q))
+      .slice(0, 20);
+  }, [allItems, pickQuery]);
+
   const filtered = useMemo(() => {
+    if (scanMatch) return items.filter((i) => i.id === scanMatch.itemId);
     const q = search.trim().toLowerCase();
     if (!q) return items;
     return items.filter((i) =>
@@ -160,7 +227,7 @@ export default function VeritaStockReceivingPage() {
       (i.catalog_number || "").toLowerCase().includes(q) ||
       (i.barcode_value || "").toLowerCase().includes(q),
     );
-  }, [items, search]);
+  }, [items, search, scanMatch]);
 
   const handleReceive = async (item: OpenItem) => {
     const raw = receiveQ[item.id];
@@ -224,7 +291,11 @@ export default function VeritaStockReceivingPage() {
               className="pl-8 w-64"
               placeholder="Scan or search item, vendor, barcode"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setScanMatch(null); setScanNote(null); }}
+              onKeyDown={(e) => {
+                if (insertGsOnCtrlBracket(e, setSearch)) return;
+                if (e.key === "Enter") { e.preventDefault(); handleScanText(search); }
+              }}
               autoFocus
               data-testid="receiving-search"
             />
@@ -237,6 +308,54 @@ export default function VeritaStockReceivingPage() {
           </Button>
         </div>
       </div>
+
+      {/* B18: what a manufacturer's barcode scan found. */}
+      {scanMatch && (
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2 rounded-lg border border-teal-300 bg-teal-50 p-3 text-sm dark:border-teal-800 dark:bg-teal-950/40" data-testid="receiving-scan-match">
+          <div className="flex items-start gap-2">
+            <ScanLine size={16} className="mt-0.5 shrink-0 text-teal-700 dark:text-teal-300" />
+            <div>
+              <div className="font-medium">Scanned {describeGs1(scanMatch.data)}</div>
+              <div className="text-muted-foreground">Showing its open order{scanMatch.data.lot || scanMatch.data.expiry ? " with the lot and expiry filled in from the barcode. Check them against the box." : "."}</div>
+            </div>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => setScanMatch(null)} data-testid="receiving-scan-clear"><X size={14} className="mr-1" />Show all orders</Button>
+        </div>
+      )}
+      {scanNote && (
+        <div className="mb-3 flex items-start justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" data-testid="receiving-scan-note">
+          <span>{scanNote}</span>
+          <button className="shrink-0" onClick={() => setScanNote(null)} aria-label="Dismiss"><X size={14} /></button>
+        </div>
+      )}
+      {unknownScan && (
+        <div className="mb-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40" data-testid="receiving-unknown-gtin">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-semibold text-amber-900 dark:text-amber-200">No item has GTIN {unknownScan.gtin} yet</div>
+              <div className="text-amber-900/90 dark:text-amber-200/90">
+                Choose the item this box is{readOnly ? "" : " and the GTIN is saved on it"}, or add the item on the inventory page first. {describeGs1(unknownScan)}.
+              </div>
+            </div>
+            <button className="shrink-0 text-muted-foreground" onClick={() => setUnknownScan(null)} aria-label="Cancel"><X size={14} /></button>
+          </div>
+          <Input placeholder="Search item name, catalog, vendor" value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} className="h-8" data-testid="receiving-unknown-search" />
+          <div className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
+            {pickList.length === 0 ? (
+              <div className="p-2 text-xs text-muted-foreground">No item without a GTIN matches. An item that already has a GTIN is changed on its edit form.</div>
+            ) : pickList.map((it) => (
+              <button key={it.id} type="button" onClick={() => chooseForGtin(it)} className="flex w-full items-center justify-between gap-3 p-2 text-left hover:bg-muted" data-testid={`receiving-choose-${it.id}`}>
+                <span>
+                  <span className="font-medium">{it.item_name}</span>
+                  <span className="block text-xs text-muted-foreground">{[it.vendor, it.catalog_number].filter(Boolean).join(", ") || "No vendor or catalog number"}{(it.on_order_qty || 0) > 0 ? "" : ". Nothing on order"}</span>
+                </span>
+                <span className="shrink-0 text-xs text-teal-800 dark:text-teal-300">{readOnly ? "Receive as this" : "This item"}</span>
+              </button>
+            ))}
+          </div>
+          <Link href={stockReturnUrl} className="text-xs underline underline-offset-2">Add the item on the inventory page</Link>
+        </div>
+      )}
 
       {/* Open purchase orders */}
       <Card>
@@ -451,7 +570,7 @@ export default function VeritaStockReceivingPage() {
         authHeaders={authHeaders}
         inventory={items.map((i) => ({ id: i.id, item_name: i.item_name, barcode_value: i.barcode_value }))}
         activeLabId={activeLabId}
-        onBindComplete={(value) => { setSearch(value); setScanOpen(false); }}
+        onBindComplete={(value) => { handleScanText(value); setScanOpen(false); }}
       />
     </div>
   );
