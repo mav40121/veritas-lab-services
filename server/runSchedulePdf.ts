@@ -48,7 +48,7 @@ export function buildRunScheduleHtml(s: RunSchedule, ctx: RunSchedulePdfContext)
     .band .clia { font-size: 9pt; opacity: 0.95; }
     h1 { font-size: 15pt; margin: 14px 0 2px; color: #0A3A3D; }
     .meta { color: #4A4943; font-size: 9pt; margin-bottom: 10px; }
-    h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: 0.04em; color: ${TEAL}; margin: 14px 0 6px; }
+    h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: 0.04em; color: ${TEAL}; margin: 14px 0 6px; break-after: avoid; page-break-after: avoid; }
     table { border-collapse: collapse; width: 100%; }
     th { background: ${TEAL}; color: #fff; text-align: left; font-weight: 700; padding: 4px 8px; font-size: 9pt; }
     td { padding: 3px 8px; border-bottom: 1px solid #D0D0D0; font-size: 9pt; }
