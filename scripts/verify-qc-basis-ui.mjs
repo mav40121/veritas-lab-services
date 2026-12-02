@@ -32,7 +32,7 @@ async function makeLab(tag, nRuns) {
   sdb.close();
   const lot = await call("POST", `/api/labs/${labId}/qc/control-lots`, {
     analyte: "PSA (FREND B)", level: "Level 1", lot_number: "6361A26001", manufacturer: "NanoEntek",
-    mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99,
+    mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99,
   }, token);
   const lotId = lot?.lot?.id ?? lot?.id;
   const offs = [-0.12, 0.05, 0.1, -0.04, 0.0, -0.09, 0.13, 0.02, -0.06, 0.08, -0.11, 0.04, 0.07, -0.03, -0.08, 0.11, 0.01, -0.05, 0.09, -0.1, 0.03];

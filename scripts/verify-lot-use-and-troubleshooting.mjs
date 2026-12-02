@@ -113,7 +113,7 @@ const r12 = await post(`${B}/qc/control-lots/${qcLot.id}`, { status: "retired", 
 check("12. an out-of-use date before the lot was opened is refused", r12.status === 400, String(r12.status));
 const l13 = (await lots()).find((l) => l.id === qcLot.id);
 check("13. re-activating the lot clears the out-of-use date", l13?.status === "active" && (l13?.out_of_use_date ?? null) === null, JSON.stringify(l13 || null));
-const r14 = await post(`${B}/qc/control-lots/${qcLot.id}/changeover`, { lot_number: `QA-CO-${Date.now()}`, mfr_mean: 100, mfr_sd: 2, opened_date: "2026-10-12" });
+const r14 = await post(`${B}/qc/control-lots/${qcLot.id}/changeover`, { lot_number: `QA-CO-${Date.now()}`, mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 2, opened_date: "2026-10-12" });
 const l14 = (await lots()).find((l) => l.id === qcLot.id);
 check("14. a changeover stamps the prior lot out of use on the new lot's opened date", r14.status === 200 && l14?.status === "retired" && l14?.out_of_use_date === "2026-10-12", `${r14.status} ${JSON.stringify(l14 || null)}`);
 

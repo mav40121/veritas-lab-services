@@ -54,6 +54,8 @@ import { judgedUnderLabels, ruleSetForRescore, acrossLevelViolations } from "./q
 import { resolveBasis, computeBasis, basisConfig, sampleStats, type QcBasis } from "./qcBasis";
 import { importsOf, registerQcFileImportRoutes } from "./qcFileImport";
 import { registerQcSigmaRoutes } from "./qcSigma";
+import { registerQcLotValueSheetRoutes, valueSheetForNewLot } from "./qcLotValueSheet";
+import { cleanValueSheet, VALUE_SHEET_MAX } from "@shared/qcValueSheet";
 import { fileImportClaimsOf, recordStudyFileImports, registerStudyImportRoutes } from "./studyFileImport";
 import { buildWasteReport, generateWasteReportPDF, generateWasteReportExcel, type WasteEventRow, type WasteReportContext } from "./wasteReport";
 import { entireLabFlag, sanitizeSpecialties, expandEntireLabRoles, cms209Gaps, withoutPlaceholderRoles } from "./cms209Roles";
@@ -4556,9 +4558,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // set when provided (COALESCE keeps the existing value otherwise). It NEVER
   // touches qc_results or the observed mean+SD that Westgard runs on. ADMIN_SECRET.
   //   Body: { secret, labId, lotNumber, analyteContains, level, mfrMean, mfrSd,
-  //           mfrRangeLow?, mfrRangeHigh?, mfrSdInterval?, expirationDate? }
+  //           mfrRangeLow?, mfrRangeHigh?, mfrSdInterval?, expirationDate?, mfrValueSource? }
+  // QCVS: mfrValueSource is the value sheet printed on the insert; left out, the stored one stays. The lab corrects its own lots
+  // through POST /api/labs/:labId/qc/control-lots/:id/manufacturer-values (server/qcLotValueSheet.ts).
   app.post("/api/admin/qc/set-lot-mfr-values", (req: any, res) => {
-    const { secret, labId, lotNumber, analyteContains, level, mfrMean, mfrSd, mfrRangeLow, mfrRangeHigh, mfrSdInterval, expirationDate } = req.body || {};
+    const { secret, labId, lotNumber, analyteContains, level, mfrMean, mfrSd, mfrRangeLow, mfrRangeHigh, mfrSdInterval, expirationDate, mfrValueSource } = req.body || {};
     if (secret !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
     if (!labId || !lotNumber || !analyteContains || !level) {
       return res.status(400).json({ error: "labId, lotNumber, analyteContains, level required" });
@@ -4574,9 +4578,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.status(400).json({ error: "mfrRangeLow / mfrRangeHigh / mfrSdInterval must be numbers when provided" });
     }
     const exp = expirationDate === undefined || expirationDate === null || expirationDate === "" ? null : String(expirationDate);
+    const sheet = cleanValueSheet(mfrValueSource);
+    if (sheet !== null && sheet.length > VALUE_SHEET_MAX) return res.status(400).json({ error: `mfrValueSource is too long (${VALUE_SHEET_MAX} characters at most)` });
     const sqlite = (db as any).$client;
     const now = new Date().toISOString();
-    const cols = "id, analyte, level, lot_number, mfr_mean, mfr_sd, mfr_range_low, mfr_range_high, mfr_sd_interval, expiration_date";
+    const cols = "id, analyte, level, lot_number, mfr_mean, mfr_sd, mfr_range_low, mfr_range_high, mfr_sd_interval, expiration_date, mfr_value_source";
     const findSql = `SELECT ${cols} FROM qc_control_lots WHERE lab_id = ? AND lot_number = ? AND analyte LIKE ? AND level = ?`;
     const findArgs = [Number(labId), String(lotNumber), `%${analyteContains}%`, String(level)];
     const before = sqlite.prepare(findSql).all(...findArgs) as any[];
@@ -4586,9 +4592,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       sqlite.exec("BEGIN");
       const stmt = sqlite.prepare(
-        "UPDATE qc_control_lots SET mfr_mean = ?, mfr_sd = ?, mfr_range_low = COALESCE(?, mfr_range_low), mfr_range_high = COALESCE(?, mfr_range_high), mfr_sd_interval = COALESCE(?, mfr_sd_interval), expiration_date = COALESCE(?, expiration_date), updated_at = ? WHERE id = ?"
+        "UPDATE qc_control_lots SET mfr_mean = ?, mfr_sd = ?, mfr_range_low = COALESCE(?, mfr_range_low), mfr_range_high = COALESCE(?, mfr_range_high), mfr_sd_interval = COALESCE(?, mfr_sd_interval), expiration_date = COALESCE(?, expiration_date), mfr_value_source = COALESCE(?, mfr_value_source), updated_at = ? WHERE id = ?"
       );
-      for (const m of before) stmt.run(meanN, sdN, lowN, highN, intervalN, exp, now, m.id);
+      for (const m of before) stmt.run(meanN, sdN, lowN, highN, intervalN, exp, sheet, now, m.id);
       sqlite.exec("COMMIT");
     } catch (err: any) {
       try { sqlite.exec("ROLLBACK"); } catch {}
@@ -4596,7 +4602,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.status(500).json({ error: err.message || "update failed" });
     }
     const after = sqlite.prepare(findSql).all(...findArgs);
-    console.log(`[qc/set-lot-mfr-values] lab=${labId} lot=${lotNumber} analyte~${analyteContains} ${level}: updated ${before.length} lot(s) mean=${meanN} sd=${sdN} range=[${lowN},${highN}] exp=${exp || "(unchanged)"}`);
+    console.log(`[qc/set-lot-mfr-values] lab=${labId} lot=${lotNumber} analyte~${analyteContains} ${level}: updated ${before.length} lot(s) mean=${meanN} sd=${sdN} range=[${lowN},${highN}] exp=${exp || "(unchanged)"} sheet=${sheet ? "(set)" : "(unchanged)"}`);
     res.json({ ok: true, matched: before.length, before, after });
   });
 
@@ -4948,7 +4954,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   app.get("/api/labs/:labId/qc/lots", authMiddleware, labScopeMiddleware, (req: any, res) => {
     const sqlite = (db as any).$client;
     const lots = sqlite.prepare(
-      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, expiration_date, opened_date, out_of_use_date, status, prior_lot_id, created_at, updated_at FROM qc_control_lots WHERE lab_id = ? ORDER BY (status = 'active') DESC, analyte ASC, lot_number ASC"
+      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source, expiration_date, opened_date, out_of_use_date, status, prior_lot_id, created_at, updated_at FROM qc_control_lots WHERE lab_id = ? ORDER BY (status = 'active') DESC, analyte ASC, lot_number ASC"
     ).all(req.scope.labId) as any[];
     // basis = the mean/SD that judges the lot's next run (server/qcBasis.ts);
     // the chart draws it so the chart and the Westgard flags always agree.
@@ -4959,7 +4965,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // Replaces the old admin-only POST /api/admin/qc-seed onboarding path so
   // lab staff can onboard their own analytes without needing operator help.
   //
-  // Required: analyte, lot_number, mfr_mean, mfr_sd.
+  // Required: analyte, lot_number, mfr_mean, mfr_sd, mfr_value_source (QCVS: the
+  // value sheet printed on the insert; 400 VALUE_SHEET_REQUIRED).
   // Optional: level (low/mid/high, default mid), manufacturer, mfr_sd_interval
   // (2 or 3, default 2), mfr_range_low, mfr_range_high, expiration_date,
   // opened_date.
@@ -4971,7 +4978,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       analyte, level, lot_number, manufacturer,
       mfr_mean, mfr_sd, mfr_sd_interval,
       mfr_range_low, mfr_range_high,
-      expiration_date, opened_date,
+      expiration_date, opened_date, mfr_value_source,
     } = req.body || {};
 
     if (!analyte || typeof analyte !== "string" || !analyte.trim()) {
@@ -5007,13 +5014,16 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (rangeHigh != null && !Number.isFinite(rangeHigh)) {
       return res.status(400).json({ error: "mfr_range_high must be a number if provided" });
     }
+    // QCVS: which manufacturer value sheet the numbers came from, as printed on the insert (server/qcLotValueSheet.ts).
+    const valueSheet = valueSheetForNewLot(mfr_value_source);
+    if (!valueSheet.ok) return res.status(valueSheet.status).json(valueSheet.body);
 
     const sqlite = (db as any).$client;
     const now = new Date().toISOString();
 
     try {
       const ins = sqlite.prepare(
-        "INSERT INTO qc_control_lots (lab_id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, expiration_date, opened_date, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)"
+        "INSERT INTO qc_control_lots (lab_id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source, expiration_date, opened_date, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)"
       ).run(
         req.scope.labId,
         String(analyte).trim(),
@@ -5025,12 +5035,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         sdInt,
         rangeLow,
         rangeHigh,
+        valueSheet.value,
         expiration_date || null,
         opened_date || null,
         now, now,
       );
       const newLot = sqlite.prepare(
-        "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, expiration_date, opened_date, status, created_at, updated_at FROM qc_control_lots WHERE id = ?"
+        "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source, expiration_date, opened_date, status, created_at, updated_at FROM qc_control_lots WHERE id = ?"
       ).get(Number(ins.lastInsertRowid));
       return res.json({ ok: true, lot: newLot });
     } catch (err: any) {
@@ -5047,7 +5058,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // PATCH /api/labs/:labId/qc/control-lots/:id — change lot status. Used by
   // the "Retire" / "Hold" / "Re-activate" buttons. Status is the only field
   // mutable via this endpoint; mean/SD edits would invalidate the historical
-  // Westgard chart and are intentionally not supported in this phase.
+  // Westgard chart and are intentionally not supported in this phase. The lab
+  // corrects the manufacturer's values with a reason and a value sheet through
+  // POST .../qc/control-lots/:id/manufacturer-values (server/qcLotValueSheet.ts).
   app.patch("/api/labs/:labId/qc/control-lots/:id", authMiddleware, labScopeMiddleware, (req: any, res) => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {
@@ -5096,7 +5109,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     ).run(s, outOfUse, held, nowIso, id);
 
     const updated = sqlite.prepare(
-      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, expiration_date, opened_date, out_of_use_date, status, prior_lot_id, created_at, updated_at FROM qc_control_lots WHERE id = ?"
+      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source, expiration_date, opened_date, out_of_use_date, status, prior_lot_id, created_at, updated_at FROM qc_control_lots WHERE id = ?"
     ).get(id);
     return res.json({ ok: true, lot: updated });
   });
@@ -5111,7 +5124,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // a new control lot, not a changeover). Both writes run in one transaction so
   // a failure never leaves two active lots or an orphaned link.
   //
-  // Body: lot_number*, mfr_mean*, mfr_sd*, mfr_sd_interval?, manufacturer?,
+  // Body: lot_number*, mfr_mean*, mfr_sd*, mfr_value_source* (QCVS), mfr_sd_interval?, manufacturer?,
   //       mfr_range_low?, mfr_range_high?, expiration_date?, opened_date?,
   //       retire_prior? (default true).
   // Returns 409 on the (lab_id, analyte, lot_number) UNIQUE violation.
@@ -5183,7 +5196,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
     const {
       lot_number, level, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval,
-      mfr_range_low, mfr_range_high, expiration_date, opened_date, retire_prior,
+      mfr_range_low, mfr_range_high, expiration_date, opened_date, retire_prior, mfr_value_source,
     } = req.body || {};
 
     if (!lot_number || typeof lot_number !== "string" || !lot_number.trim()) {
@@ -5219,19 +5232,22 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       return res.status(400).json({ error: "level label must be 24 characters or fewer" });
     }
     const newLevel = relabel || prior.level;
+    // QCVS: the new lot's value sheet, as printed on its insert (server/qcLotValueSheet.ts).
+    const valueSheet = valueSheetForNewLot(mfr_value_source);
+    if (!valueSheet.ok) return res.status(valueSheet.status).json(valueSheet.body);
     const now = new Date().toISOString();
 
     try {
       const run = sqlite.transaction(() => {
         const ins = sqlite.prepare(
-          "INSERT INTO qc_control_lots (lab_id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, expiration_date, opened_date, status, prior_lot_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)"
+          "INSERT INTO qc_control_lots (lab_id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source, expiration_date, opened_date, status, prior_lot_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)"
         ).run(
           req.scope.labId,
           prior.analyte,
           newLevel,
           String(lot_number).trim(),
           manufacturer ? String(manufacturer).trim() : (prior.manufacturer || null),
-          meanN, sdN, sdInt, rangeLow, rangeHigh,
+          meanN, sdN, sdInt, rangeLow, rangeHigh, valueSheet.value,
           expiration_date || null, opened_date || null,
           priorId, now, now,
         );
@@ -5244,7 +5260,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         return newId;
       });
       const newId = run();
-      const cols = "id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, expiration_date, opened_date, out_of_use_date, status, prior_lot_id, created_at, updated_at";
+      const cols = "id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source, expiration_date, opened_date, out_of_use_date, status, prior_lot_id, created_at, updated_at";
       const newLot = sqlite.prepare(`SELECT ${cols} FROM qc_control_lots WHERE id = ?`).get(newId);
       const updatedPrior = sqlite.prepare(`SELECT ${cols} FROM qc_control_lots WHERE id = ?`).get(priorId);
       return res.json({ ok: true, lot: newLot, prior: updatedPrior });
@@ -5329,6 +5345,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // Runs read from an analyzer, middleware or LIS file, and the sigma metric (B12, 2026-11-24).
   registerQcFileImportRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, resolveLabMapInstrument });
   registerQcSigmaRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess });
+  // A lot's manufacturer value sheet, and the lab's own correction of its manufacturer values (QCVS, 2026-12-02).
+  registerQcLotValueSheetRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess });
   // VeritaCheck file import: a lab's remembered columns per import kind (B14c; server/studyFileImport.ts).
   registerStudyImportRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit });
 
@@ -5693,7 +5711,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
     const sqlite = (db as any).$client;
     const lot = sqlite.prepare(
-      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high FROM qc_control_lots WHERE id = ? AND lab_id = ?"
+      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source FROM qc_control_lots WHERE id = ? AND lab_id = ?"
     ).get(controlLotId, req.scope.labId) as any;
     if (!lot) return res.status(404).json({ error: "Control lot not found in this lab" });
     const lab = sqlite.prepare("SELECT id, lab_name, clia_number FROM labs WHERE id = ?").get(req.scope.labId) as any;
@@ -5727,7 +5745,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const lab = sqlite.prepare("SELECT id, lab_name, clia_number FROM labs WHERE id = ?").get(req.scope.labId) as any;
     if (!lab) return res.status(404).json({ error: "Lab not found" });
     const lots = sqlite.prepare(
-      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high FROM qc_control_lots WHERE lab_id = ? AND status = 'active' ORDER BY analyte, level, lot_number"
+      "SELECT id, analyte, level, lot_number, manufacturer, mfr_mean, mfr_sd, mfr_sd_interval, mfr_range_low, mfr_range_high, mfr_value_source FROM qc_control_lots WHERE lab_id = ? AND status = 'active' ORDER BY analyte, level, lot_number"
     ).all(req.scope.labId) as any[];
     if (lots.length === 0) return res.status(404).json({ error: "No active control lots in this lab" });
     try {

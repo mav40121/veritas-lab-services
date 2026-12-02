@@ -7,6 +7,7 @@
 import { resolveBasis } from "./qcBasis";
 import { addedAfterReview, signedMonths } from "./qcRuns";
 import { judgedUnderLabels, rulesInForceLines } from "./qcRuleSets";
+import { lotValueCorrections } from "./qcLotValueSheet";
 import type { MonthlyReviewPayload, MonthlyReviewResult } from "./pdfQCMonthly";
 
 // BUG-066 (2026-10-16): the reviewer printed on the monthly review is the person who SIGNED the review
@@ -60,7 +61,9 @@ export function buildMonthlyReviewPayload(sqlite: any, labId: number, lot: any, 
   ).get(labId, lot.id, year, month) as any;
   return {
     lab: { id: lab.id, lab_name: lab.lab_name, clia_number: lab.clia_number },
-    lot: { id: lot.id, analyte: lot.analyte, level: lot.level, lot_number: lot.lot_number, manufacturer: lot.manufacturer, mfr_mean: lot.mfr_mean, mfr_sd: lot.mfr_sd, mfr_sd_interval: lot.mfr_sd_interval, mfr_range_low: lot.mfr_range_low ?? null, mfr_range_high: lot.mfr_range_high ?? null },
+    lot: { id: lot.id, analyte: lot.analyte, level: lot.level, lot_number: lot.lot_number, manufacturer: lot.manufacturer, mfr_mean: lot.mfr_mean, mfr_sd: lot.mfr_sd, mfr_sd_interval: lot.mfr_sd_interval, mfr_range_low: lot.mfr_range_low ?? null, mfr_range_high: lot.mfr_range_high ?? null, mfr_value_source: lot.mfr_value_source ?? null },
+    // QCVS: each correction of the lot's manufacturer values made in the month, with its date, who and why (server/qcLotValueSheet.ts).
+    valueCorrections: lotValueCorrections(sqlite, lot.id, monthStart, lastDay),
     // The chart and the narrative use the same basis the Westgard rules judge
     // the lot's runs against (server/qcBasis.ts).
     basis: (() => { const b = resolveBasis(sqlite, labId, lot.id); return b ? { mean: b.mean, sd: b.sd, source: b.source, label: b.label } : null; })(),

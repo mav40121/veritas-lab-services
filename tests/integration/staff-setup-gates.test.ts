@@ -75,7 +75,7 @@ async function main() {
   check("setup: owner + three members on one lab", labId > 0 && [OWNER, WRITER, STAFF, MEMBER].every((u) => u.id > 0 && !!u.token), JSON.stringify({ labId }));
 
   const L = `/api/labs/${labId}`;
-  const lot = await j(await call("POST", `${L}/qc/control-lots`, { analyte: "PSA", level: "Level 1", lot_number: "L1", mfr_mean: 1.29, mfr_sd: 0.35 }, OWNER.token));
+  const lot = await j(await call("POST", `${L}/qc/control-lots`, { analyte: "PSA", level: "Level 1", lot_number: "L1", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 1.29, mfr_sd: 0.35 }, OWNER.token));
   const lotId = Number(lot?.lot?.id ?? lot?.id);
   const firstRun = await j(await call("POST", `${L}/qc/results`, { control_lot_id: lotId, result_value: 1.1, result_date: "2026-06-01" }, OWNER.token));
   const runId = Number(firstRun.result_id);

@@ -46,7 +46,7 @@ async function main() {
     const L = `/api/labs/${labId}`, now = new Date().toISOString();
     const map = Number(sqlite.prepare("INSERT INTO veritamap_maps (user_id, lab_id, name, instruments, created_at, updated_at) VALUES (?, ?, 'Core lab', '[]', ?, ?)").run(userId, labId, now, now).lastInsertRowid);
     const an = Number(sqlite.prepare("INSERT INTO veritamap_instruments (map_id, instrument_name, nickname, role, category, created_at) VALUES (?, 'Made-up 500', 'Analyzer A', 'Primary', 'Chemistry', ?)").run(map, now).lastInsertRowid);
-    const lot = (await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Low", lot_number: "V1", mfr_mean: 100, mfr_sd: 2 }, token)).body.lot.id;
+    const lot = (await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Low", lot_number: "V1", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 2 }, token)).body.lot.id;
     const run = async (value: number, date: string, instrument = "Analyzer A") => (await call("POST", `${L}/qc/results`, { control_lot_id: lot, result_value: value, result_date: date, ...(instrument === "Analyzer A" ? { map_instrument_id: an } : { instrument }) }, token)).body.result_id as number;
     const stands = await run(101, "2026-09-01"), bad = await run(120, "2026-09-02"), badCa = await run(119, "2026-09-03"), only = await run(99, "2026-09-04", "Bench");
     const standsToo = await run(99.5, "2026-09-05"), reject = await run(118, "2026-09-06");

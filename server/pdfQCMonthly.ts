@@ -8,6 +8,7 @@
 
 import puppeteer from "puppeteer";
 import { stampPdfAuthor } from "./pdfMeta";
+import { valueSheetLine } from "../shared/qcValueSheet";
 
 export interface MonthlyReviewLot {
   id: number;
@@ -20,6 +21,17 @@ export interface MonthlyReviewLot {
   mfr_sd_interval: number;
   mfr_range_low?: number | null;
   mfr_range_high?: number | null;
+  // The manufacturer value sheet the numbers came from, as printed on the insert (QCVS; server/qcLotValueSheet.ts). Empty: not recorded.
+  mfr_value_source?: string | null;
+}
+
+// A correction of the lot's manufacturer values made in the period (QCVS; server/qcLotValueSheet.ts lotValueCorrections): the lab's day,
+// who made it, what changed and why. Runs stored before it keep their flags.
+export interface MonthlyValueCorrection {
+  day: string;
+  by: string;
+  reason: string;
+  changes: string[];
 }
 
 // The mean/SD the lot's runs are judged against (server/qcBasis.ts): the lab's
@@ -56,6 +68,8 @@ export interface MonthlyReviewPayload {
   results: MonthlyReviewResult[];
   // The lab's QC rules in force for this analyte in the period, one line per set (server/qcRuleSets.ts rulesInForceLines).
   rulesInForce?: string[];
+  // Corrections of the lot's manufacturer values made in the period, oldest first (QCVS).
+  valueCorrections?: MonthlyValueCorrection[];
   baselineMean: number | null; // null if no accepted history; falls back to mfr_mean
   baselineSD: number | null;
   reviewerName: string;
@@ -192,7 +206,9 @@ export function buildMonthlyReviewHTML(p: MonthlyReviewPayload): string {
   const sd = p.basis ? p.basis.sd : p.lot.mfr_sd;
   const basisLabel = p.basis ? p.basis.label : `Manufacturer mean ${p.lot.mfr_mean}, SD ${p.lot.mfr_sd}`;
   const lo = p.lot.mfr_range_low, hi = p.lot.mfr_range_high;
-  const mfrNote = ` Manufacturer's published mean ${p.lot.mfr_mean}${lo != null && hi != null ? `, range ${lo} to ${hi}` : ""} (shown on the chart for reference).`;
+  // QCVS: the value sheet the manufacturer's numbers came from, beside them.
+  const sheet = valueSheetLine(p.lot.mfr_value_source);
+  const mfrNote = ` Manufacturer's published mean ${p.lot.mfr_mean}${lo != null && hi != null ? `, range ${lo} to ${hi}` : ""} (${sheet.charAt(0).toLowerCase()}${sheet.slice(1)}; shown on the chart for reference).`;
   const observedNote = (p.baselineMean !== null && p.baselineSD !== null)
     ? ` All accepted runs on the lot to date: mean ${p.baselineMean.toFixed(3)}, SD ${p.baselineSD.toFixed(3)}.`
     : "";
@@ -306,6 +322,14 @@ export function buildMonthlyReviewHTML(p: MonthlyReviewPayload): string {
   const rulesBox = p.rulesInForce && p.rulesInForce.length
     ? `<div class="rules-box"><div class="t">RULES IN FORCE</div>${p.rulesInForce.map((l) => `<div>${escapeHtml(l)}</div>`).join("")}</div>`
     : "";
+  // QCVS: a correction of the lot's manufacturer values made in the month, with its date, who and why. Runs stored before it keep
+  // their flags, so the box says which values judged which runs.
+  const corrections = p.valueCorrections ?? [];
+  const correctionsBox = corrections.length
+    ? `<div class="rules-box" data-qcvs="corrections"><div class="t">MANUFACTURER VALUES CORRECTED THIS MONTH</div>${corrections.map((c) =>
+        `<div style="margin-top:2pt"><b>${escapeHtml(c.day)}, ${escapeHtml(c.by)}:</b> ${escapeHtml(c.changes.join("; "))}.<br/>Reason: ${escapeHtml(c.reason)}</div>`).join("")}
+       <div style="margin-top:3pt;color:#555">Runs entered after a correction are judged on the new values; runs stored before it keep the flags they were given.</div></div>`
+    : "";
   // Under the runs table: W and R, and the run each across-levels flag pairs with.
   const acrossNotes: string[] = [];
   for (const r of [...p.results].reverse()) {
@@ -362,10 +386,12 @@ export function buildMonthlyReviewHTML(p: MonthlyReviewPayload): string {
     <div class="meta">
       <b>${escapeHtml(p.lab.lab_name)}</b>${p.lab.clia_number ? ` &middot; CLIA ${escapeHtml(p.lab.clia_number)}` : ` &middot; CLIA: Not on file - enter in account settings`}<br/>
       Analyte <b>${escapeHtml(p.lot.analyte)}</b> &middot; Lot ${escapeHtml(p.lot.lot_number)} (${escapeHtml(p.lot.level)} level) &middot; ${escapeHtml(p.lot.manufacturer || "Manufacturer not on file")}<br/>
+      Manufacturer mean ${escapeHtml(p.lot.mfr_mean)}, SD ${escapeHtml(p.lot.mfr_sd)}${lo != null || hi != null ? `, range ${escapeHtml(lo ?? "-")} to ${escapeHtml(hi ?? "-")}` : ""} &middot; <span data-qcvs="value-sheet">${escapeHtml(sheet)}</span><br/>
       Period: <b>${periodLabel}</b>
     </div>
     <div class="narrative">${narrative}</div>
     ${rulesBox}
+    ${correctionsBox}
     ${ackBox}
 
     <h2>Levey-Jennings Chart (SDI from baseline mean)</h2>

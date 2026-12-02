@@ -48,7 +48,7 @@ async function main() {
     const L = `/api/labs/${labId}`;
     const tech = await person("tech", "Terry Tech");
     sqlite.prepare("INSERT INTO lab_members (lab_id, user_id, role, status, is_primary_lab, accepted_at, created_at, updated_at) VALUES (?,?, 'staff','active',1,?,?,?)").run(labId, tech.userId, now, now, now);
-    const lot = (await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Low", lot_number: "A1", mfr_mean: 100, mfr_sd: 2 }, owner.token)).body.lot.id;
+    const lot = (await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Low", lot_number: "A1", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 2 }, owner.token)).body.lot.id;
 
     // 1. A typed run
     const r = await call("POST", `${L}/qc/results`, { control_lot_id: lot, result_value: 108.5, result_date: "2026-09-01", run_time: "07:15", instrument: "Analyzer A", comment: "first of the day" }, tech.token);

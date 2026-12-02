@@ -43,7 +43,7 @@ const mdReg = (await call("POST", "/api/auth/register", { email: mdEmail, passwo
 const md = (await call("POST", "/api/auth/login", { email: mdEmail, password: PW })).body;
 const T = owner.token, L = `/api/labs/${lab}`;
 // The owner (a writer) adds a lot and files this month's review, as the reviewer would.
-const lotRes = await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: "GL-1-4471", mfr_mean: 100, mfr_sd: 2, manufacturer: "Made-up Controls" }, T);
+const lotRes = await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: "GL-1-4471", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 2, manufacturer: "Made-up Controls" }, T);
 const lotId = lotRes.body?.lot?.id;
 const now = new Date();
 const year = now.getFullYear(), month = now.getMonth() + 1;

@@ -54,7 +54,7 @@ check("lab list shows the client lab as Veritas support (admin role, no membersh
   const me2 = await call("GET", "/api/labs/me", undefined, vls.token);
   check("demo labs stay out of the Client labs list", !(me2.body || []).some((m) => m.labId === demoLabId) && (me2.body || []).some((m) => m.labId === labId), `demoLab=${demoLabId}`);
 }
-const lot = await call("POST", `/api/labs/${labId}/qc/control-lots`, { analyte: "PSA (FREND B)", level: "Level 1", lot_number: `VLS-${stamp}`, mfr_mean: 1.29, mfr_sd: 0.35 }, vls.token);
+const lot = await call("POST", `/api/labs/${labId}/qc/control-lots`, { analyte: "PSA (FREND B)", level: "Level 1", lot_number: `VLS-${stamp}`, mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 1.29, mfr_sd: 0.35 }, vls.token);
 check("setup allowed: Veritas support adds a QC control lot", lot.status === 200 || lot.status === 201, `status=${lot.status}`);
 check("outsider still refused on the same lab", (await call("GET", `/api/labs/${labId}/qc/lots`, undefined, other.token)).status === 403);
 
