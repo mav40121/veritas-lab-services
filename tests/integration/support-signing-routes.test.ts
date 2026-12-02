@@ -71,7 +71,7 @@ async function main() {
     check(`2. support can't ${what}`, s.s === 403 && /veritas/i.test(String(s.j?.error || "")), `${s.s} ${String(s.j?.error || "").slice(0, 90)}`);
     check(`3. the owner is not refused by that list to ${what}`, !/veritas support|veritas user/i.test(String(o.j?.error || "")), `${o.s} ${String(o.j?.error || "").slice(0, 90)}`);
   }
-  const lot = await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: `SSR-${stamp}`, mfr_mean: 100, mfr_sd: 2 }, support.token, labId);
+  const lot = await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: `SSR-${stamp}`, mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 2 }, support.token, labId);
   check("3. support still sets the lab up", lot.s === 200 || lot.s === 201, String(lot.s));
   void db;
 

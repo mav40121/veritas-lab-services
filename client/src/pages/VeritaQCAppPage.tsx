@@ -24,6 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ModuleHowToCard } from "@/components/ModuleHowToCard";
 import { RunOrigin } from "@/components/qcimport/importShared";
 import { useStaffOwnScope } from "@/hooks/useStaffLogin";
+import { CORRECTION_EFFECT, CORRECTION_REASON_MAX, VALUE_SHEET_LABEL, VALUE_SHEET_MAX, valueSheetLine } from "@shared/qcValueSheet";
 
 interface ControlLot {
   id: number;
@@ -36,6 +37,8 @@ interface ControlLot {
   mfr_sd_interval: number;
   mfr_range_low: number | null;
   mfr_range_high: number | null;
+  // QCVS: the manufacturer value sheet the numbers came from, as printed on the insert. Empty: not recorded.
+  mfr_value_source?: string | null;
   expiration_date: string | null;
   opened_date: string | null;
   // Date the lot was taken out of use (stamped on retire or changeover; St. Charles REQ-067).
@@ -48,6 +51,24 @@ interface ControlLot {
   // The chart and the Westgard rules both use it.
   basis?: QcBasis | null;
 }
+
+// A lot's manufacturer values, as GET/POST .../qc/control-lots/:id/manufacturer-values give them (QCVS; server/qcLotValueSheet.ts).
+interface MfrValuesRow {
+  id: number;
+  analyte: string;
+  level: string;
+  lot_number: string;
+  status: string;
+  mfr_mean: number | null;
+  mfr_sd: number | null;
+  mfr_sd_interval: number | null;
+  mfr_range_low: number | null;
+  mfr_range_high: number | null;
+  mfr_value_source: string | null;
+}
+interface CorrectionData { lot: MfrValuesRow; other_lots: MfrValuesRow[]; can_correct: boolean; effect: string }
+const rangeText = (lo: number | null | undefined, hi: number | null | undefined) =>
+  lo == null && hi == null ? "not recorded" : `${lo ?? "-"} to ${hi ?? "-"}`;
 
 interface QcBasis {
   mean: number;
@@ -184,6 +205,12 @@ function todayIsoDate(): string {
   return labTodayIso();
 }
 
+// An optional number typed in a box (a manufacturer range end): null when blank, NaN when it isn't a number.
+function optionalNumber(s: string): number | null {
+  const t = s.trim();
+  return t === "" ? null : Number(t);
+}
+
 // Inline Levey-Jennings chart for the selected control lot. Plots each logged
 // result as its SDI (value minus the lot's evaluation mean, over its SD) against
 // the classic Westgard zones: green within 2 SD, amber 2 to 3 SD, red beyond
@@ -194,7 +221,8 @@ function todayIsoDate(): string {
 // on-screen companion to the month-end PDF chart.
 function LeveyJenningsChart({ mean, sd, results, basisLabel, mfr }: {
   mean: number; sd: number; results: ResultRow[]; basisLabel?: string;
-  mfr?: { mean: number | null; low: number | null; high: number | null };
+  // valueSheet: the manufacturer value sheet these numbers came from (QCVS), shown beside them.
+  mfr?: { mean: number | null; low: number | null; high: number | null; valueSheet?: string | null };
 }) {
   if (!(sd > 0) || results.length === 0) {
     return <div className="text-sm text-muted-foreground py-8 text-center">Log a QC result to see the Levey-Jennings chart.</div>;
@@ -273,6 +301,9 @@ function LeveyJenningsChart({ mean, sd, results, basisLabel, mfr }: {
           <div className="text-muted-foreground mt-0.5">
             Manufacturer mean {fmtStat(Number(mfr.mean))}{mfr.low != null && mfr.high != null ? `, range ${fmtStat(Number(mfr.low))} to ${fmtStat(Number(mfr.high))}` : ""}
           </div>
+        )}
+        {mfr && (
+          <div className="text-muted-foreground mt-0.5" data-testid="qc-chart-value-sheet">{valueSheetLine(mfr.valueSheet)}</div>
         )}
       </div>
     </div>
@@ -446,6 +477,10 @@ export default function VeritaQCAppPage() {
   const [newSdInterval, setNewSdInterval] = useState<"2" | "3">("2");
   const [newExpiration, setNewExpiration] = useState("");
   const [newOpened, setNewOpened] = useState("");
+  // QCVS: the manufacturer's range and the value sheet the numbers came from (required), copied from the insert in the box.
+  const [newRangeLow, setNewRangeLow] = useState("");
+  const [newRangeHigh, setNewRangeHigh] = useState("");
+  const [newValueSheet, setNewValueSheet] = useState("");
   const [addLotSubmitting, setAddLotSubmitting] = useState(false);
   const [retireSubmitting, setRetireSubmitting] = useState(false);
   const [outOfUseDate, setOutOfUseDate] = useState(todayIsoDate());
@@ -470,7 +505,25 @@ export default function VeritaQCAppPage() {
   const [coExpiration, setCoExpiration] = useState("");
   const [coOpened, setCoOpened] = useState(todayIsoDate());
   const [coRetirePrior, setCoRetirePrior] = useState(true);
+  const [coRangeLow, setCoRangeLow] = useState("");
+  const [coRangeHigh, setCoRangeHigh] = useState("");
+  const [coValueSheet, setCoValueSheet] = useState("");
   const [coSubmitting, setCoSubmitting] = useState(false);
+
+  // QCVS: the lab corrects a lot's manufacturer values in place, with the value sheet and a reason, and may put the same values on the
+  // lab's other active lots with the same lot number and level (another analyzer running the same control) in the same step.
+  const [corrOpen, setCorrOpen] = useState(false);
+  const [corrData, setCorrData] = useState<CorrectionData | null>(null);
+  const [corrLoading, setCorrLoading] = useState(false);
+  const [corrMean, setCorrMean] = useState("");
+  const [corrSd, setCorrSd] = useState("");
+  const [corrInterval, setCorrInterval] = useState<"2" | "3">("2");
+  const [corrLow, setCorrLow] = useState("");
+  const [corrHigh, setCorrHigh] = useState("");
+  const [corrSheet, setCorrSheet] = useState("");
+  const [corrReason, setCorrReason] = useState("");
+  const [corrApply, setCorrApply] = useState<number[]>([]);
+  const [corrSubmitting, setCorrSubmitting] = useState(false);
 
   async function loadLots() {
     if (!activeLabId) return;
@@ -788,6 +841,9 @@ export default function VeritaQCAppPage() {
     setNewSdInterval("2");
     setNewExpiration("");
     setNewOpened("");
+    setNewRangeLow("");
+    setNewRangeHigh("");
+    setNewValueSheet("");
   }
 
   async function handleAddLot() {
@@ -806,6 +862,15 @@ export default function VeritaQCAppPage() {
       toast({ title: "Manufacturer SD must be a positive number", variant: "destructive" });
       return;
     }
+    const lowN = optionalNumber(newRangeLow), highN = optionalNumber(newRangeHigh);
+    if (Number.isNaN(lowN) || Number.isNaN(highN)) {
+      toast({ title: "The manufacturer range must be numbers, or left blank", variant: "destructive" });
+      return;
+    }
+    if (!newValueSheet.trim()) {
+      toast({ title: "Enter the value sheet: the revision or date printed on the insert", variant: "destructive" });
+      return;
+    }
     setAddLotSubmitting(true);
     try {
       const res = await fetch(`${API_BASE}/api/labs/${activeLabId}/qc/control-lots`, {
@@ -819,6 +884,9 @@ export default function VeritaQCAppPage() {
           mfr_mean: meanN,
           mfr_sd: sdN,
           mfr_sd_interval: Number(newSdInterval),
+          mfr_range_low: lowN,
+          mfr_range_high: highN,
+          mfr_value_source: newValueSheet.trim(),
           expiration_date: newExpiration || null,
           opened_date: newOpened || null,
         }),
@@ -888,6 +956,9 @@ export default function VeritaQCAppPage() {
     setCoExpiration("");
     setCoOpened(todayIsoDate());
     setCoRetirePrior(true);
+    setCoRangeLow("");
+    setCoRangeHigh("");
+    setCoValueSheet("");
   }
 
   // Open the changeover dialog pre-filled with metadata carried from the prior
@@ -920,6 +991,15 @@ export default function VeritaQCAppPage() {
       toast({ title: "Manufacturer SD must be a positive number", variant: "destructive" });
       return;
     }
+    const lowN = optionalNumber(coRangeLow), highN = optionalNumber(coRangeHigh);
+    if (Number.isNaN(lowN) || Number.isNaN(highN)) {
+      toast({ title: "The manufacturer range must be numbers, or left blank", variant: "destructive" });
+      return;
+    }
+    if (!coValueSheet.trim()) {
+      toast({ title: "Enter the value sheet: the revision or date printed on the insert", variant: "destructive" });
+      return;
+    }
     setCoSubmitting(true);
     try {
       const res = await fetch(
@@ -934,6 +1014,9 @@ export default function VeritaQCAppPage() {
             mfr_mean: meanN,
             mfr_sd: sdN,
             mfr_sd_interval: Number(coSdInterval),
+            mfr_range_low: lowN,
+            mfr_range_high: highN,
+            mfr_value_source: coValueSheet.trim(),
             expiration_date: coExpiration || null,
             opened_date: coOpened || null,
             retire_prior: coRetirePrior,
@@ -966,6 +1049,75 @@ export default function VeritaQCAppPage() {
       toast({ title: err.message || "Could not start new lot", variant: "destructive" });
     } finally {
       setCoSubmitting(false);
+    }
+  }
+
+  // QCVS: open the correction with the lot's values as they are now, read fresh, and the lab's other lots running the same control.
+  // The value sheet starts empty so it is copied from the insert in the box.
+  async function openCorrection() {
+    if (!activeLabId || !selectedLotId) return;
+    setCorrData(null);
+    setCorrSheet("");
+    setCorrReason("");
+    setCorrApply([]);
+    setCorrOpen(true);
+    setCorrLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/labs/${activeLabId}/qc/control-lots/${selectedLotId}/manufacturer-values`, { headers: authHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const d = data as CorrectionData;
+      setCorrData(d);
+      setCorrMean(d.lot.mfr_mean == null ? "" : String(d.lot.mfr_mean));
+      setCorrSd(d.lot.mfr_sd == null ? "" : String(d.lot.mfr_sd));
+      setCorrInterval(String(d.lot.mfr_sd_interval) === "3" ? "3" : "2");
+      setCorrLow(d.lot.mfr_range_low == null ? "" : String(d.lot.mfr_range_low));
+      setCorrHigh(d.lot.mfr_range_high == null ? "" : String(d.lot.mfr_range_high));
+    } catch (err: any) {
+      toast({ title: "Could not open the lot's values", description: err.message || String(err), variant: "destructive" });
+      setCorrOpen(false);
+    } finally {
+      setCorrLoading(false);
+    }
+  }
+
+  async function handleCorrection() {
+    if (!activeLabId || !corrData) return;
+    const meanN = Number(corrMean), sdN = Number(corrSd);
+    const lowN = optionalNumber(corrLow), highN = optionalNumber(corrHigh);
+    if (!corrMean.trim() || !Number.isFinite(meanN)) { toast({ title: "Manufacturer mean must be a number", variant: "destructive" }); return; }
+    if (!Number.isFinite(sdN) || sdN <= 0) { toast({ title: "Manufacturer SD must be a positive number", variant: "destructive" }); return; }
+    if (Number.isNaN(lowN) || Number.isNaN(highN)) { toast({ title: "The manufacturer range must be numbers, or left blank", variant: "destructive" }); return; }
+    if (!corrSheet.trim()) { toast({ title: "Enter the value sheet: the revision or date printed on the insert", variant: "destructive" }); return; }
+    if (!corrReason.trim()) { toast({ title: "Give the reason for the correction", variant: "destructive" }); return; }
+    setCorrSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/labs/${activeLabId}/qc/control-lots/${corrData.lot.id}/manufacturer-values`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mfr_mean: meanN, mfr_sd: sdN, mfr_sd_interval: Number(corrInterval), mfr_range_low: lowN, mfr_range_high: highN,
+          mfr_value_source: corrSheet.trim(), reason: corrReason.trim(), apply_to_lot_ids: corrApply,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast({ title: "Could not correct the values", description: data.error || `HTTP ${res.status}`, variant: "destructive" });
+        return;
+      }
+      const n = (data.applied || []).length;
+      toast({
+        title: `Corrected lot ${data.lot.lot_number}${n ? ` and ${n} other lot${n === 1 ? "" : "s"}` : ""}`,
+        description: data.effect || CORRECTION_EFFECT,
+      });
+      setCorrOpen(false);
+      setCorrData(null);
+      await loadLots();
+      if (spanAllLots && selectedLot) loadLineResults(selectedLot.analyte, selectedLot.level);
+    } catch (err: any) {
+      toast({ title: "Could not correct the values", description: err.message || String(err), variant: "destructive" });
+    } finally {
+      setCorrSubmitting(false);
     }
   }
 
@@ -1237,6 +1389,7 @@ export default function VeritaQCAppPage() {
                               {lot.status !== "active" ? ` · ${lot.status}` : ""}
                               {lot.opened_date ? ` · opened ${lot.opened_date}` : ""}
                               {lot.out_of_use_date ? ` · out of use ${lot.out_of_use_date}` : ""}
+                              {` · ${valueSheetLine(lot.mfr_value_source)}`}
                             </SelectItem>
                           ))}
                         </SelectGroup>
@@ -1261,6 +1414,11 @@ export default function VeritaQCAppPage() {
                     <div><span className="font-medium text-foreground">Mfr mean:</span> {selectedLot.mfr_mean}</div>
                     <div><span className="font-medium text-foreground">Mfr SD:</span> {selectedLot.mfr_sd}</div>
                     <div><span className="font-medium text-foreground">SD interval:</span> &plusmn;{selectedLot.mfr_sd_interval}</div>
+                    <div><span className="font-medium text-foreground">Mfr range:</span> {rangeText(selectedLot.mfr_range_low, selectedLot.mfr_range_high)}</div>
+                    <div className="col-span-2 sm:col-span-4 break-words" data-testid="qc-lot-value-sheet">
+                      <span className="font-medium text-foreground">Value sheet:</span>{" "}
+                      {selectedLot.mfr_value_source?.trim() || "not recorded"}
+                    </div>
                     <div className="col-span-2 sm:col-span-4" data-testid="qc-lot-in-use">
                       <span className="font-medium text-foreground">In use:</span>{" "}
                       {selectedLot.opened_date ? `opened ${selectedLot.opened_date}` : "opened date not recorded"}
@@ -1284,6 +1442,18 @@ export default function VeritaQCAppPage() {
                         title="Start a replacement lot on this control line"
                       >
                         Start new lot
+                      </Button>
+                    )}
+                    {selectedLot.status !== "retired" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={openCorrection}
+                        disabled={isReadOnly || corrSubmitting}
+                        title="Correct this lot's manufacturer mean, SD and range from the value sheet on the insert"
+                        data-testid="qc-correct-values"
+                      >
+                        Correct manufacturer values
                       </Button>
                     )}
                     {selectedLot.status === "active" ? (
@@ -1529,7 +1699,7 @@ export default function VeritaQCAppPage() {
                   mean={selectedLot.basis?.mean ?? selectedLot.mfr_mean}
                   sd={selectedLot.basis?.sd ?? selectedLot.mfr_sd}
                   basisLabel={selectedLot.basis?.label}
-                  mfr={{ mean: selectedLot.mfr_mean, low: selectedLot.mfr_range_low, high: selectedLot.mfr_range_high }}
+                  mfr={{ mean: selectedLot.mfr_mean, low: selectedLot.mfr_range_low, high: selectedLot.mfr_range_high, valueSheet: selectedLot.mfr_value_source }}
                   results={results.filter(r => !r.voided_at).slice(0, Math.max(1, Math.min(200, parseInt(chartPoints, 10) || 30)))} />
               )}
             </CardContent>
@@ -1817,7 +1987,7 @@ export default function VeritaQCAppPage() {
           monthly PDF + Westgard evaluator can use but don't gate Phase 1
           functionality. */}
       <Dialog open={addLotOpen} onOpenChange={setAddLotOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add control lot</DialogTitle>
             <DialogDescription>
@@ -1911,6 +2081,26 @@ export default function VeritaQCAppPage() {
               />
             </div>
             <div>
+              <Label htmlFor="new-range-low">Mfr range low</Label>
+              <Input id="new-range-low" type="text" inputMode="decimal" value={newRangeLow} onChange={(e) => setNewRangeLow(e.target.value)} placeholder="e.g. 92.4" />
+            </div>
+            <div>
+              <Label htmlFor="new-range-high">Mfr range high</Label>
+              <Input id="new-range-high" type="text" inputMode="decimal" value={newRangeHigh} onChange={(e) => setNewRangeHigh(e.target.value)} placeholder="e.g. 112.6" />
+            </div>
+            <div className="sm:col-span-2">
+              <Label htmlFor="new-value-sheet">{VALUE_SHEET_LABEL} <span className="text-red-600">*</span></Label>
+              <Input
+                id="new-value-sheet"
+                value={newValueSheet}
+                onChange={(e) => setNewValueSheet(e.target.value)}
+                placeholder="e.g. REV 06.24.2026, or Revised 2026-03"
+                maxLength={VALUE_SHEET_MAX}
+                data-testid="qc-new-value-sheet"
+              />
+              <p className="text-xs text-muted-foreground mt-1">Copy it from the insert in the box. A maker can revise the values for the same lot, so this says which sheet the numbers above came from.</p>
+            </div>
+            <div>
               <Label htmlFor="new-sd-interval">SD interval</Label>
               <Select value={newSdInterval} onValueChange={(v) => setNewSdInterval(v as "2" | "3")}>
                 <SelectTrigger id="new-sd-interval"><SelectValue /></SelectTrigger>
@@ -1954,7 +2144,8 @@ export default function VeritaQCAppPage() {
                 !newAnalyte.trim() ||
                 !newLotNumber.trim() ||
                 !newMfrMean ||
-                !newMfrSd
+                !newMfrSd ||
+                !newValueSheet.trim()
               }
             >
               {addLotSubmitting ? "Saving..." : "Add control lot"}
@@ -1967,7 +2158,7 @@ export default function VeritaQCAppPage() {
           line. analyte + level are fixed (carried from the prior lot); the new
           mean/SD are the incoming material's assigned values, entered fresh. */}
       <Dialog open={changeoverOpen} onOpenChange={(o) => { if (!o) resetChangeoverForm(); setChangeoverOpen(o); }}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Start new lot</DialogTitle>
             <DialogDescription>
@@ -2001,6 +2192,18 @@ export default function VeritaQCAppPage() {
             <div>
               <Label htmlFor="co-sd">New mfr SD <span className="text-red-600">*</span></Label>
               <Input id="co-sd" type="text" inputMode="decimal" value={coSd} onChange={(e) => setCoSd(e.target.value)} placeholder="e.g. 0.3" />
+            </div>
+            <div>
+              <Label htmlFor="co-range-low">New mfr range low</Label>
+              <Input id="co-range-low" type="text" inputMode="decimal" value={coRangeLow} onChange={(e) => setCoRangeLow(e.target.value)} placeholder="e.g. 3.5" />
+            </div>
+            <div>
+              <Label htmlFor="co-range-high">New mfr range high</Label>
+              <Input id="co-range-high" type="text" inputMode="decimal" value={coRangeHigh} onChange={(e) => setCoRangeHigh(e.target.value)} placeholder="e.g. 4.7" />
+            </div>
+            <div className="sm:col-span-2">
+              <Label htmlFor="co-value-sheet">{VALUE_SHEET_LABEL} <span className="text-red-600">*</span></Label>
+              <Input id="co-value-sheet" value={coValueSheet} onChange={(e) => setCoValueSheet(e.target.value)} placeholder="e.g. REV 06.24.2026, or Revised 2026-03" maxLength={VALUE_SHEET_MAX} data-testid="qc-co-value-sheet" />
             </div>
             <div>
               <Label htmlFor="co-sd-interval">SD interval</Label>
@@ -2040,11 +2243,106 @@ export default function VeritaQCAppPage() {
             </Button>
             <Button
               onClick={handleChangeover}
-              disabled={coSubmitting || !coLotNumber.trim() || !coMean || !coSd}
+              disabled={coSubmitting || !coLotNumber.trim() || !coMean || !coSd || !coValueSheet.trim()}
             >
               {coSubmitting ? "Starting..." : "Start new lot"}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* QCVS: correct a lot's manufacturer values in place, from the value sheet on the insert, with a reason. The lab's other
+          active lots with the same lot number and level can take the same values in the same step, each with its own audit row. */}
+      <Dialog open={corrOpen} onOpenChange={(o) => { if (!o) setCorrData(null); setCorrOpen(o); }}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" data-testid="qc-correct-dialog">
+          <DialogHeader>
+            <DialogTitle>Correct manufacturer values</DialogTitle>
+            <DialogDescription>
+              {corrData
+                ? <>Lot <span className="font-medium text-foreground">{corrData.lot.lot_number}</span> &middot; {corrData.lot.analyte} &middot; {corrData.lot.level}. Enter the values as printed on the value sheet in the box.</>
+                : "Loading the lot's values..."}
+            </DialogDescription>
+          </DialogHeader>
+          {corrLoading || !corrData ? (
+            <p className="text-sm text-muted-foreground">Loading...</p>
+          ) : (
+            <>
+              <div className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground" data-testid="qc-correct-now">
+                On file now: mean {corrData.lot.mfr_mean ?? "-"}, SD {corrData.lot.mfr_sd ?? "-"}, &plusmn;{corrData.lot.mfr_sd_interval ?? "-"} SD, range {rangeText(corrData.lot.mfr_range_low, corrData.lot.mfr_range_high)}. {valueSheetLine(corrData.lot.mfr_value_source)}.
+              </div>
+              <p className="text-sm font-medium text-foreground" data-testid="qc-correct-effect">{corrData.effect || CORRECTION_EFFECT}</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="corr-mean">Mfr mean <span className="text-red-600">*</span></Label>
+                  <Input id="corr-mean" type="text" inputMode="decimal" value={corrMean} onChange={(e) => setCorrMean(e.target.value)} />
+                </div>
+                <div>
+                  <Label htmlFor="corr-sd">Mfr SD <span className="text-red-600">*</span></Label>
+                  <Input id="corr-sd" type="text" inputMode="decimal" value={corrSd} onChange={(e) => setCorrSd(e.target.value)} />
+                </div>
+                <div>
+                  <Label htmlFor="corr-low">Mfr range low</Label>
+                  <Input id="corr-low" type="text" inputMode="decimal" value={corrLow} onChange={(e) => setCorrLow(e.target.value)} />
+                </div>
+                <div>
+                  <Label htmlFor="corr-high">Mfr range high</Label>
+                  <Input id="corr-high" type="text" inputMode="decimal" value={corrHigh} onChange={(e) => setCorrHigh(e.target.value)} />
+                </div>
+                <div>
+                  <Label htmlFor="corr-interval">SD interval</Label>
+                  <Select value={corrInterval} onValueChange={(v) => setCorrInterval(v as "2" | "3")}>
+                    <SelectTrigger id="corr-interval"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="2">&plusmn;2 SD</SelectItem>
+                      <SelectItem value="3">&plusmn;3 SD</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="sm:col-span-2">
+                  <Label htmlFor="corr-value-sheet">{VALUE_SHEET_LABEL} <span className="text-red-600">*</span></Label>
+                  <Input id="corr-value-sheet" value={corrSheet} onChange={(e) => setCorrSheet(e.target.value)} placeholder="e.g. REV 06.24.2026, or Revised 2026-03" maxLength={VALUE_SHEET_MAX} data-testid="qc-correct-value-sheet" />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label htmlFor="corr-reason">Reason for the correction <span className="text-red-600">*</span></Label>
+                  <Textarea id="corr-reason" value={corrReason} onChange={(e) => setCorrReason(e.target.value)} rows={2} maxLength={CORRECTION_REASON_MAX} placeholder="e.g. The insert in the box is the June revision; the lot held the March values." data-testid="qc-correct-reason" />
+                  <p className="text-xs text-muted-foreground mt-1">{corrReason.length} of {CORRECTION_REASON_MAX} characters</p>
+                </div>
+              </div>
+              {corrData.other_lots.length > 0 && (
+                <div className="rounded-md border px-3 py-2" data-testid="qc-correct-other-lots">
+                  <p className="text-sm font-medium text-foreground">Other lots running this control</p>
+                  <p className="text-xs text-muted-foreground mb-2">The lab's other active lots with lot number {corrData.lot.lot_number} and level {corrData.lot.level}. Tick any that take the same values; each gets its own record of this correction.</p>
+                  <div className="space-y-2">
+                    {corrData.other_lots.map((o) => (
+                      <label key={o.id} className="flex items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={corrApply.includes(o.id)}
+                          onChange={(e) => setCorrApply((cur) => e.target.checked ? [...cur, o.id] : cur.filter((x) => x !== o.id))}
+                          data-testid={`qc-correct-apply-${o.id}`}
+                        />
+                        <span className="min-w-0 break-words">
+                          <span className="font-medium text-foreground">{o.analyte}</span> &middot; {o.level} &middot; lot {o.lot_number}
+                          <span className="block text-xs text-muted-foreground">Now mean {o.mfr_mean ?? "-"}, SD {o.mfr_sd ?? "-"}, range {rangeText(o.mfr_range_low, o.mfr_range_high)}. {valueSheetLine(o.mfr_value_source)}.</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => { setCorrOpen(false); setCorrData(null); }} disabled={corrSubmitting}>Cancel</Button>
+                <Button
+                  onClick={handleCorrection}
+                  disabled={corrSubmitting || !corrMean.trim() || !corrSd.trim() || !corrSheet.trim() || !corrReason.trim() || !corrData.can_correct}
+                  data-testid="qc-correct-save"
+                >
+                  {corrSubmitting ? "Saving..." : corrApply.length ? `Correct ${corrApply.length + 1} lots` : "Correct this lot"}
+                </Button>
+              </div>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

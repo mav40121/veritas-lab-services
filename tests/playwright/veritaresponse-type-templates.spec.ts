@@ -77,7 +77,7 @@ test("each VeritaResponse entry type opens on its own template", async ({ page, 
   await page.screenshot({ path: "test-results/vr-type-pt.png" });
 
   // QC escalation.
-  const lot = await api("/qc/control-lots", { analyte: "PW Potassium", level: "Level 2", lot_number: "PWT-2", mfr_mean: 5, mfr_sd: 0.1 });
+  const lot = await api("/qc/control-lots", { analyte: "PW Potassium", level: "Level 2", lot_number: "PWT-2", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 5, mfr_sd: 0.1 });
   const run = await api("/qc/results", { control_lot_id: lot.lot.id, result_value: 5.4, result_date: "2026-10-20", instrument: "Analyzer A" });
   const ca = await api("/qc/corrective-actions", { qc_result_id: run.result_id, action_taken: "Reran Level 2 with a new vial" });
   const esc = await api(`/qc/corrective-actions/${ca.corrective_action_id}/escalate-to-response`, {});

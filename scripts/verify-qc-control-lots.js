@@ -69,7 +69,7 @@ const createRes = await fetch(`${API}/api/labs/${LAB}/qc/control-lots`, {
     analyte: TEST_ANALYTE,
     lot_number: TEST_LOT,
     mfr_mean: 100,
-    mfr_sd: 3.5,
+    mfr_sd: 3.5, mfr_value_source: "Made-up insert REV 06.2026",
   }),
 });
 check('status 200', createRes.status === 200, `got ${createRes.status}`);
@@ -94,7 +94,7 @@ const dupRes = await fetch(`${API}/api/labs/${LAB}/qc/control-lots`, {
     analyte: TEST_ANALYTE,
     lot_number: TEST_LOT,
     mfr_mean: 99,
-    mfr_sd: 2.0,
+    mfr_sd: 2.0, mfr_value_source: "Made-up insert REV 06.2026",
   }),
 });
 check('status 409', dupRes.status === 409, `got ${dupRes.status}`);

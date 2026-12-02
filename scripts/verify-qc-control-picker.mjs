@@ -30,7 +30,7 @@ sdb.prepare("UPDATE labs SET has_completed_onboarding = 1 WHERE id = ?").run(lab
 sdb.close();
 const LINES = [["PSA (FREND A)", "Level 1", 1.29, 0.35], ["PSA (FREND B)", "Level 1", 1.29, 0.35], ["Testosterone (FREND A)", "Level 1", 240, 30]];
 for (const [analyte, level, mean, sd] of LINES) {
-  const r = await call("POST", `/api/labs/${labId}/qc/control-lots`, { analyte, level, lot_number: "6361A26001", manufacturer: "NanoEntek", mfr_mean: mean, mfr_sd: sd }, token);
+  const r = await call("POST", `/api/labs/${labId}/qc/control-lots`, { analyte, level, lot_number: "6361A26001", manufacturer: "NanoEntek", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: mean, mfr_sd: sd }, token);
   check(`lot created: ${analyte} ${level}`, !!(r?.lot?.id ?? r?.id), JSON.stringify(r).slice(0, 160));
 }
 

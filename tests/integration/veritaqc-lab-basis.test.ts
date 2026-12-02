@@ -54,7 +54,7 @@ async function main() {
   const L = `/api/labs/${labId}/qc`;
   const lotRes = await j(await call("POST", `${L}/control-lots`, {
     analyte: "PSA (FREND B)", level: "Level 1", lot_number: "6361A26001", manufacturer: "NanoEntek",
-    mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99,
+    mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99,
   }, token));
   const lotId = Number(lotRes?.lot?.id ?? lotRes?.id);
   check("setup: lab and control lot created through the routes", labId > 0 && lotId > 0, JSON.stringify({ labId, lotId }));
@@ -156,7 +156,7 @@ async function main() {
   const pol = await j(await call("POST", "/api/admin/qc/rule-settings", { secret: ADMIN, labId, establishingRules: "range" }));
   const lot2 = await j(await call("POST", `${L}/control-lots`, {
     analyte: "PSA (FREND A)", level: "Level 1", lot_number: "6361A26001", manufacturer: "NanoEntek",
-    mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99,
+    mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99,
   }, token));
   const lot2Id = Number(lot2?.lot?.id ?? lot2?.id);
   const p2: any[] = [];

@@ -82,7 +82,7 @@ const lab = (await call("POST", "/api/admin/provision-demo-lab", { secret: ADMIN
 }
 const T = reg.body.token, L = `/api/labs/${lab}`;
 check("0. QA owner (the lab's medical director) and lab", !!lab && !!T);
-const mkLot = async (analyte, level, mean, sd) => (await call("POST", `${L}/qc/control-lots`, { analyte, level, lot_number: `${analyte.slice(0, 2).toUpperCase()}-${level.slice(-1)}-4471`, mfr_mean: mean, mfr_sd: sd, manufacturer: "Made-up Controls" }, T)).body.lot.id;
+const mkLot = async (analyte, level, mean, sd) => (await call("POST", `${L}/qc/control-lots`, { analyte, level, lot_number: `${analyte.slice(0, 2).toUpperCase()}-${level.slice(-1)}-4471`, mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: mean, mfr_sd: sd, manufacturer: "Made-up Controls" }, T)).body.lot.id;
 const na1 = await mkLot("Sodium", "Level 1", 140, 1);
 const na2 = await mkLot("Sodium", "Level 2", 140, 1);
 await mkLot("Glucose", "Level 1", 100, 2);

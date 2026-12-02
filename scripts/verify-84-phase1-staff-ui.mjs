@@ -22,7 +22,7 @@ const ownerEmail = `p1-owner-${stamp}@example.com`, staffEmail = `p1-staff-${sta
 const owner = await call("POST", "/api/auth/register", { email: ownerEmail, password: "Testpass123", name: "P1 Owner", hipaa_acknowledged: true });
 const staff = await call("POST", "/api/auth/register", { email: staffEmail, password: "Testpass123", name: "Elizabeth Staff", hipaa_acknowledged: true });
 const labId = (await call("POST", "/api/admin/provision-demo-lab", { secret: ADMIN, ownerEmail, labName: "P1 Lab", plan: "hospital" })).labId;
-await call("POST", `/api/labs/${labId}/qc/control-lots`, { analyte: "PSA (FREND B)", level: "Level 1", lot_number: "6361A26001", mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99 }, owner.token);
+await call("POST", `/api/labs/${labId}/qc/control-lots`, { analyte: "PSA (FREND B)", level: "Level 1", lot_number: "6361A26001", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 1.29, mfr_sd: 0.35, mfr_range_low: 0.59, mfr_range_high: 1.99 }, owner.token);
 await call("POST", `/api/labs/${labId}/equipment`, { instrument_name: "FREND B" }, owner.token);
 const sdb = new Database(process.env.SCRATCH_DB);
 const now = new Date().toISOString();

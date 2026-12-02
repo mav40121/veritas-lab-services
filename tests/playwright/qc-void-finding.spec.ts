@@ -33,7 +33,7 @@ test("voiding a QC run flags its worked finding, and the finding shows the QC ru
     return body;
   };
 
-  const lot = await api("/qc/control-lots", { analyte: "PW Glucose", level: "Level 1", lot_number: "PWV-1", mfr_mean: 100, mfr_sd: 3 });
+  const lot = await api("/qc/control-lots", { analyte: "PW Glucose", level: "Level 1", lot_number: "PWV-1", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 3 });
   const run = await api("/qc/results", { control_lot_id: lot.lot.id, result_value: 109, result_date: "2026-10-20", instrument: "Analyzer A" });
   const ca = await api("/qc/corrective-actions", { qc_result_id: run.result_id, action_taken: "Reran control, in range" });
   const esc = await api(`/qc/corrective-actions/${ca.corrective_action_id}/escalate-to-response`, {});

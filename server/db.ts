@@ -8544,6 +8544,9 @@ try { (sqlite.prepare(`PRAGMA table_info(founding_lab_applications)`).all() as a
   // SQLite cannot add a FK via ALTER; the column carries the reference and the
   // FK is declared in the CREATE TABLE for fresh boots.
   ensure("qc_control_lots", "prior_lot_id",        "ALTER TABLE qc_control_lots ADD COLUMN prior_lot_id INTEGER");
+  // The manufacturer value sheet the mfr_* numbers came from, as printed on the insert (QCVS, 2026-12-02; server/qcLotValueSheet.ts).
+  // A maker can revise the assigned values for the same lot; empty on a lot saved before reads "not recorded".
+  ensure("qc_control_lots", "mfr_value_source",    "ALTER TABLE qc_control_lots ADD COLUMN mfr_value_source TEXT");
 
   ensure("qc_results", "instrument",              "ALTER TABLE qc_results ADD COLUMN instrument TEXT");
   ensure("qc_results", "run_time",                "ALTER TABLE qc_results ADD COLUMN run_time TEXT");

@@ -57,7 +57,7 @@ const staffToken = await person("staff", "Sam Stafford", true), viewToken = awai
 const mapId = Number(sql("INSERT INTO veritamap_maps (user_id, lab_id, name, instruments, created_at, updated_at) VALUES (?, ?, 'Core lab', '[]', ?, ?)", ownerId, labId, now, now).lastInsertRowid);
 const anA = Number(sql("INSERT INTO veritamap_instruments (map_id, instrument_name, nickname, role, category, created_at) VALUES (?, 'Made-up 500', 'Analyzer A', 'Primary', 'Chemistry', ?)", mapId, now).lastInsertRowid);
 Number(sql("INSERT INTO veritamap_instruments (map_id, instrument_name, nickname, role, category, created_at) VALUES (?, 'Made-up 500', 'Analyzer B', 'Backup', 'Chemistry', ?)", mapId, now).lastInsertRowid);
-const lot = async (analyte, level, lot_number, mfr_mean, mfr_sd) => (await call("POST", `${L}/qc/control-lots`, { analyte, level, lot_number, mfr_mean, mfr_sd }, token)).body.lot.id;
+const lot = async (analyte, level, lot_number, mfr_mean, mfr_sd) => (await call("POST", `${L}/qc/control-lots`, { analyte, level, lot_number, mfr_mean, mfr_sd, mfr_value_source: "Made-up insert REV 06.2026" }, token)).body.lot.id;
 const glu = await lot("Glucose", "Low", "45921", 100, 2), gluHi = await lot("Glucose", "High", "45922", 300, 6), na = await lot("Sodium", "Low", "45921", 140, 2);
 // A run typed the ordinary way in September, whose month is then reviewed
 await call("POST", `${L}/qc/results`, { control_lot_id: gluHi, result_value: 303, result_date: "2026-09-10", run_time: "08:00", map_instrument_id: anA }, token);

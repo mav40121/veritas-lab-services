@@ -57,9 +57,9 @@ const now = new Date();
 const year = now.getFullYear(), month = now.getMonth() + 1;
 const monthName = now.toLocaleString("en-US", { month: "long" });
 // The owner (a writer) adds a lot and files this month's review, as the reviewer would; the same in the hospital owner's lab.
-const lotId = (await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: "GL-1-4471", mfr_mean: 100, mfr_sd: 2, manufacturer: "Made-up Controls" }, T)).body?.lot?.id;
+const lotId = (await call("POST", `${L}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: "GL-1-4471", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 2, manufacturer: "Made-up Controls" }, T)).body?.lot?.id;
 const filed = await call("POST", `${L}/qc/period-reviews`, { control_lot_id: lotId, period_year: year, period_month: month, attestation_acknowledged: true, review_notes: "Made-up month, no rejections" }, T);
-const lot2Id = (await call("POST", `/api/labs/${lab2}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: "GL-2-1180", mfr_mean: 100, mfr_sd: 2, manufacturer: "Made-up Controls" }, hospReg.token)).body?.lot?.id;
+const lot2Id = (await call("POST", `/api/labs/${lab2}/qc/control-lots`, { analyte: "Glucose", level: "Level 1", lot_number: "GL-2-1180", mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: 100, mfr_sd: 2, manufacturer: "Made-up Controls" }, hospReg.token)).body?.lot?.id;
 const filed2 = await call("POST", `/api/labs/${lab2}/qc/period-reviews`, { control_lot_id: lot2Id, period_year: year, period_month: month, attestation_acknowledged: true }, hospReg.token);
 let findingId, finding2Id;
 {

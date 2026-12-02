@@ -123,7 +123,7 @@ async function main() {
     sqlite.prepare("UPDATE labs SET is_demo = 0 WHERE id IN (?, ?)").run(A.labId, B.labId);
     const L = `/api/labs/${A.labId}`;
     const lot = async (analyte: string, level: string, mean: number, sd: number) =>
-      Number((await call("POST", `${L}/qc/control-lots`, { analyte, level, lot_number: `${analyte}-${level}-${Date.now()}`, mfr_mean: mean, mfr_sd: sd }, A.token)).body.lot?.id);
+      Number((await call("POST", `${L}/qc/control-lots`, { analyte, level, lot_number: `${analyte}-${level}-${Date.now()}`, mfr_value_source: "Made-up insert REV 06.2026", mfr_mean: mean, mfr_sd: sd }, A.token)).body.lot?.id);
     const run = (lotId: number, value: number, date: string, extra: Record<string, unknown> = {}) =>
       call("POST", `${L}/qc/results`, { control_lot_id: lotId, result_value: value, result_date: date, instrument: "CH-500", ...extra }, A.token);
     const stored = (id: number) => sqlite.prepare("SELECT rule_code, severity, detail, related_result_ids FROM qc_rule_violations WHERE qc_result_id = ? AND superseded_at IS NULL ORDER BY id").all(id) as any[];
