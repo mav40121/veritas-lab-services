@@ -8,7 +8,7 @@ import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneyp
 // Contextual, page-specific email-gated content upgrade (lead-capture
 // experiment, handoff 2026-07-29). Reuses the existing /api/newsletter/subscribe
 // pipeline with a distinct `source` per page so each is measurable, delivers the
-// PDF immediately (plus the existing welcome email), and fires a GA4
+// PDF immediately (no email is sent on signup since 2026-12-01), and fires a GA4
 // `lead_capture` event. Deliberately NOT a forced modal; a clean inline offer.
 interface ContentUpgradeProps {
   source: string;       // distinct per page, e.g. "upgrade-tea-table"
@@ -67,7 +67,6 @@ export function ContentUpgrade({
         <p className="text-sm text-muted-foreground mt-1">
           If it did not begin,{" "}
           <a href={assetUrl} download={assetName} className="text-primary underline">click here to download the {assetLabel}</a>.
-          We also emailed you a short welcome with a couple more free resources.
         </p>
       </div>
     );

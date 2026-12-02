@@ -11,11 +11,14 @@
 //   4. Gmail: j.o.h.n+x@gmail.com after john@gmail.com is already_subscribed with no second row or email;
 //      googlemail.com counts as gmail.com both ways; a dotted row already on file isn't rewritten
 //   5. a non-Gmail address with dots or a "+" is its own address
-//   6. a normal signup stores its row (as typed, lowercased) and sends one welcome email; an unsubscribed address
-//      can still subscribe again
+//   6. a normal signup stores its row (as typed, lowercased) and sends nothing; an unsubscribed address can still
+//      subscribe again, and is sent nothing
 //   7. a new spelling of a Gmail mailbox that has only unsubscribed rows stores and sends nothing; the exact address
 //      still subscribes again
-// Outgoing mail is captured at the network edge (requests to api.resend.com); nothing is sent.
+//   8. no email on signup (Michael 2026-12-01, option 1: bots typed strangers' addresses into the forms): no signup in
+//      this run makes a call to api.resend.com or any other outbound fetch. Before 2026-12-01 every real signup here
+//      expected exactly one welcome email.
+// Every outbound fetch from the server is captured at the network edge and answered locally; nothing leaves the machine.
 // Run: npm run test:newsletter-bot-guard
 
 import http from "node:http";
@@ -30,15 +33,15 @@ function check(name: string, cond: boolean, detail = "") {
   if (!cond) failures++;
 }
 
-const sent: any[] = [];
+// Every fetch the server makes (the test itself calls realFetch) is recorded and answered here, never sent.
+const sent: Array<{ url: string; to?: string }> = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === "string" ? input : input?.url || String(input);
-  if (url.startsWith("https://api.resend.com")) {
-    try { sent.push(JSON.parse(String(init?.body || "{}"))); } catch { sent.push({ raw: init?.body }); }
-    return new Response(JSON.stringify({ id: `test-${sent.length}` }), { status: 200, headers: { "Content-Type": "application/json" } });
-  }
-  return realFetch(input, init);
+  let to: string | undefined;
+  try { to = JSON.parse(String(init?.body || "{}")).to; } catch { /* not JSON */ }
+  sent.push({ url, to });
+  return new Response(JSON.stringify({ id: `test-${sent.length}` }), { status: 200, headers: { "Content-Type": "application/json" } });
 }) as any;
 
 async function main() {
@@ -77,18 +80,19 @@ async function main() {
 
   try {
     // 6 first, so the honeypot can be compared with a real signup's answer.
-    // 6. a normal signup stores its row and sends one welcome email
+    // 6. a normal signup stores its row and sends nothing
     const normal = `it-bot-guard-${stamp}@veritas-it-mail.com`;
+    const sent6 = sent.length;
     const n = await subscribe({ email: `  IT-Bot-Guard-${stamp}@Veritas-IT-Mail.com `, source: "homepage", website: "" }, nextIp());
     await settle();
     check("6. a normal signup answers 200 subscribed", n.status === 200 && JSON.stringify(n.body) === SUBSCRIBED, `${n.status} ${JSON.stringify(n.body)}`);
     const nRow = sqlite.prepare("SELECT email, source, active FROM newsletter_subscribers WHERE email = ?").get(normal) as any;
     check("6. it is stored as typed (lowercased, trimmed) with its source, active", !!nRow && nRow.source === "homepage" && nRow.active === 1, JSON.stringify(nRow));
-    check("6. it gets exactly one welcome email", mailTo(normal) === 1, `${mailTo(normal)} emails`);
+    check("6. it gets no welcome email and makes no outbound call (main expected exactly one email here)", mailTo(normal) === 0 && sent.length === sent6, `${mailTo(normal)} emails, ${sent.length - sent6} calls`);
     const noField = `it-no-field-${stamp}@veritas-it-mail.com`;
     const nf = await subscribe({ email: noField, source: "book" }, nextIp());
     await settle();
-    check("6. a post with no website field at all (an older page) still subscribes", nf.status === 200 && rowsFor(noField) === 1 && mailTo(noField) === 1, `${nf.status}`);
+    check("6. a post with no website field at all (an older page) still subscribes, and is sent nothing", nf.status === 200 && rowsFor(noField) === 1 && mailTo(noField) === 0 && sent.length === sent6, `${nf.status}`);
 
     // 1. honeypot
     const hpIp = nextIp();
@@ -141,7 +145,7 @@ async function main() {
     const other = `other-ip-${stamp}@veritas-it-mail.com`;
     const o = await subscribe({ email: other, website: "" }, nextIp());
     await settle();
-    check("3. a different IP while the first is limited: 200 subscribed, stored, one email", o.status === 200 && o.body.message === "subscribed" && rowsFor(other) === 1 && mailTo(other) === 1, `${o.status}`);
+    check("3. a different IP while the first is limited: 200 subscribed, stored, no email", o.status === 200 && o.body.message === "subscribed" && rowsFor(other) === 1 && mailTo(other) === 0, `${o.status}`);
 
     // 4. Gmail
     const gIp = nextIp();
@@ -149,13 +153,13 @@ async function main() {
     const johnDots = `j.o.h.n${stamp}+x@gmail.com`;
     const g1 = await subscribe({ email: john, website: "" }, gIp);
     await settle();
-    check("4. john@gmail.com subscribes", g1.status === 200 && g1.body.message === "subscribed" && rowsFor(john) === 1 && mailTo(john) === 1, `${g1.status}`);
+    check("4. john@gmail.com subscribes, no email", g1.status === 200 && g1.body.message === "subscribed" && rowsFor(john) === 1 && mailTo(john) === 0, `${g1.status}`);
     const sent4 = sent.length;
     const g2 = await subscribe({ email: johnDots, website: "" }, gIp);
     await settle();
     check("4. j.o.h.n+x@gmail.com after it: already_subscribed", g2.status === 200 && g2.body.message === "already_subscribed", `${g2.status} ${JSON.stringify(g2.body)}`);
     check("4. no second row (by address or by key)", rowsFor(johnDots) === 0 && rowsForKey(john) === 1, `typed ${rowsFor(johnDots)}, key ${rowsForKey(john)}`);
-    check("4. no second welcome email", sent.length === sent4 && mailTo(john, johnDots) === 1, `${sent.length - sent4} calls`);
+    check("4. no email to either spelling", sent.length === sent4 && mailTo(john, johnDots) === 0, `${sent.length - sent4} calls`);
     const g3 = await subscribe({ email: `J.O.H.N${stamp}@GoogleMail.com`, website: "" }, gIp);
     await settle();
     check("4. J.O.H.N@GoogleMail.com: already_subscribed, no row, no email (googlemail.com counts as gmail.com)", g3.status === 200 && g3.body.message === "already_subscribed" && rowsForKey(john) === 1 && sent.length === sent4, `${g3.status} ${JSON.stringify(g3.body)}`);
@@ -184,7 +188,7 @@ async function main() {
     await subscribe({ email: jane, website: "" }, nIp);
     const j2 = await subscribe({ email: janeDots, website: "" }, nIp);
     await settle();
-    check("5. j.a.n.e@ another domain after jane@ it: subscribed as its own row with its own email", j2.status === 200 && j2.body.message === "subscribed" && rowsFor(jane) === 1 && rowsFor(janeDots) === 1 && mailTo(janeDots) === 1, `${j2.status} ${JSON.stringify(j2.body)}`);
+    check("5. j.a.n.e@ another domain after jane@ it: subscribed as its own row, no email", j2.status === 200 && j2.body.message === "subscribed" && rowsFor(jane) === 1 && rowsFor(janeDots) === 1 && mailTo(jane, janeDots) === 0, `${j2.status} ${JSON.stringify(j2.body)}`);
     check("5. key: another domain keeps its dots and +tag", newsletterDedupeKey("J.Doe+tag@Example-Lab.org") === "j.doe+tag@example-lab.org" && newsletterDedupeKey("j.doe@outlook.com") === "j.doe@outlook.com" && newsletterDedupeKey("x@gmail.co") === "x@gmail.co" && newsletterDedupeKey("x@notgmail.com") === "x@notgmail.com");
 
     // 6 (cont.). an unsubscribed address can subscribe again, once
@@ -193,7 +197,7 @@ async function main() {
     const b = await subscribe({ email: back, website: "" }, nextIp());
     await settle();
     const bRow = sqlite.prepare("SELECT active FROM newsletter_subscribers WHERE email = ?").get(back) as any;
-    check("6. an unsubscribed address subscribes again: same row, active, one welcome email", b.status === 200 && b.body.message === "subscribed" && rowsFor(back) === 1 && bRow?.active === 1 && mailTo(back) === 1, `${b.status} ${JSON.stringify(bRow)}`);
+    check("6. an unsubscribed address subscribes again: same row, active, no email (main expected one)", b.status === 200 && b.body.message === "subscribed" && rowsFor(back) === 1 && bRow?.active === 1 && mailTo(back) === 0, `${b.status} ${JSON.stringify(bRow)}`);
     // 7. a new spelling of a Gmail mailbox that has only unsubscribed rows: no row, no email; the exact address still comes back
     const gone = `g.o.n.e.${stamp}@gmail.com`;
     sqlite.prepare("INSERT INTO newsletter_subscribers (email, source, subscribed_at, unsubscribed_at, active) VALUES (?, 'homepage', ?, ?, 0)").run(gone, new Date().toISOString(), new Date().toISOString());
@@ -204,9 +208,14 @@ async function main() {
     const g7 = await subscribe({ email: gone, website: "" }, nextIp());
     await settle();
     const g7Row = sqlite.prepare("SELECT active FROM newsletter_subscribers WHERE email = ?").get(gone) as any;
-    check("7. the exact unsubscribed Gmail address subscribes again: same row, active, one email", g7.status === 200 && g7.body.message === "subscribed" && rowsForKey(gone) === 1 && g7Row?.active === 1 && mailTo(gone) === 1, `${g7.status} ${JSON.stringify(g7Row)}`);
+    check("7. the exact unsubscribed Gmail address subscribes again: same row, active, no email", g7.status === 200 && g7.body.message === "subscribed" && rowsForKey(gone) === 1 && g7Row?.active === 1 && mailTo(gone) === 0, `${g7.status} ${JSON.stringify(g7Row)}`);
     const bad = await subscribe({ email: 42, website: "" }, nextIp());
     check("6. a non-string email is a 400, not a crash", bad.status === 400, `${bad.status}`);
+
+    // 8. across every signup above (new, re-subscribed, Gmail, non-Gmail, guarded): nothing went out
+    await settle();
+    check("8. the whole run made zero calls to api.resend.com", sent.filter((m) => m.url.startsWith("https://api.resend.com")).length === 0, `${sent.length} calls`);
+    check("8. the whole run made zero outbound fetches of any kind", sent.length === 0, sent.map((m) => m.url).join(", "));
   } finally {
     server.close();
   }

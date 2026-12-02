@@ -4,7 +4,8 @@
 // /api/newsletter/subscribe carries a hidden "website" field (client/src/components/NewsletterHoneypot.tsx); the server
 // answers a filled one like a real signup and stores and sends nothing (server/newsletterGuards.ts). For each form this
 // checks that the field is there, that a person can't see it, tab to it, or hear it, that a normal fill-and-submit sends
-// it empty and still shows the form's own success state.
+// it empty and still shows the form's own success state, which promises no email (Michael 2026-12-01: no email on
+// signup; the newsletter forms read "You're on the list for The Lab Director's Briefing.").
 // Local build only: it skips unless PW_BASE is localhost or 127.0.0.1, so it never posts to production. It submits a
 // reserved test address (example.com), which the endpoint never stores or mails and the rate limit doesn't count.
 // Server-side behavior (honeypot, rate limit, Gmail key) is pinned by tests/integration/newsletter-bot-guard.test.ts.
@@ -20,15 +21,17 @@ type FormCase = {
   path: string;
   form: (page: Page) => Locator;
   success: (page: Page) => Locator;
+  says?: string;
 };
 
 const byButton = (page: Page, name: RegExp) =>
   page.locator("form").filter({ has: page.locator('input[name="website"]') }).filter({ has: page.getByRole("button", { name }) }).first();
 
+const ON_LIST = "You're on the list for The Lab Director's Briefing.";
 const FORMS: FormCase[] = [
-  { name: "homepage newsletter (banner)", path: "/", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed.") },
-  { name: "Resources newsletter (card)", path: "/resources", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed.") },
-  { name: "article newsletter (inline)", path: "/resources/clia-tea-what-lab-directors-dont-know", form: (p) => byButton(p, /^subscribe$/i), success: (p) => p.getByText("You're subscribed.") },
+  { name: "homepage newsletter (banner)", path: "/", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed."), says: ON_LIST },
+  { name: "Resources newsletter (card)", path: "/resources", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed."), says: ON_LIST },
+  { name: "article newsletter (inline)", path: "/resources/clia-tea-what-lab-directors-dont-know", form: (p) => byButton(p, /^subscribe$/i), success: (p) => p.getByText("You're subscribed."), says: ON_LIST },
   { name: "TEa content upgrade", path: "/resources/clia-tea-lookup", form: (p) => p.getByTestId("content-upgrade-upgrade-tea-table").locator("form"), success: (p) => p.getByTestId("content-upgrade-done") },
   { name: "book waitlist", path: "/book", form: (p) => byButton(p, /^notify me$/i), success: (p) => p.getByText("You're on the list!").first() },
 ];
@@ -66,6 +69,8 @@ test.describe("Newsletter honeypot on every signup form", () => {
       const res = await resP;
       expect(res.status()).toBe(200);
       await expect(f.success(page)).toBeVisible({ timeout: 15000 });
+      if (f.says) await expect(page.getByText(f.says, { exact: true })).toBeVisible();
+      await expect(page.locator("body"), "no signup promises an email").not.toContainText(/welcome email|check your inbox|emailed you|past issues/i);
     });
   }
 });

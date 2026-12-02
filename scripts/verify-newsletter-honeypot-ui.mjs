@@ -8,9 +8,13 @@
 //      endpoint never stores or mails)
 //   b. a bot: the field filled through the DOM with a real-looking address gets the same success state and the same
 //      JSON as a real signup, and the scratch DB holds no row for it (read through the local admin list)
+//   c. no email on signup (Michael 2026-12-01, option 1): the person's success state promises no email. The three
+//      newsletter forms read "You're on the list for The Lab Director's Briefing."; the content upgrade downloads its
+//      PDF; no page says "welcome email", "check your inbox", "emailed you" or "past issues". A second signup of a
+//      stored address reads "You're already on the list." Homepage and content upgrade also in dark and at phone width.
 // Then: no sideways scroll on the phone-width homepage, a dark-mode shot, and the Playwright spec
-// tests/playwright/newsletter-honeypot.spec.ts against the same server. Nothing here leaves the machine: a reserved
-// address and a honeypot hit both return before the welcome email.
+// tests/playwright/newsletter-honeypot.spec.ts against the same server. Nothing here leaves the machine: the endpoint
+// sends no email for any signup since 2026-12-01.
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -31,11 +35,14 @@ const shot = async (target, file) => { const p = path.join(OUT, file); await tar
 
 const byButton = (page, name) =>
   page.locator("form").filter({ has: page.locator('input[name="website"]') }).filter({ has: page.getByRole("button", { name }) }).first();
+const ON_LIST = "You're on the list for The Lab Director's Briefing.";
+// Copy that promised an email before 2026-12-01; no signup screen may show it now.
+const EMAIL_PROMISE = /welcome email|check your inbox|emailed you|past issues/i;
 const FORMS = [
-  { key: "1-homepage-banner", path: "/", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed.") },
-  { key: "2-resources-card", path: "/resources", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed.") },
-  { key: "3-article-inline", path: "/resources/clia-tea-what-lab-directors-dont-know", form: (p) => byButton(p, /^subscribe$/i), success: (p) => p.getByText("You're subscribed.") },
-  { key: "4-tea-content-upgrade", path: "/resources/clia-tea-lookup", form: (p) => p.getByTestId("content-upgrade-upgrade-tea-table").locator("form"), success: (p) => p.getByTestId("content-upgrade-done") },
+  { key: "1-homepage-banner", path: "/", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed."), says: ON_LIST },
+  { key: "2-resources-card", path: "/resources", form: (p) => byButton(p, /^subscribe free$/i), success: (p) => p.getByText("You're subscribed."), says: ON_LIST },
+  { key: "3-article-inline", path: "/resources/clia-tea-what-lab-directors-dont-know", form: (p) => byButton(p, /^subscribe$/i), success: (p) => p.getByText("You're subscribed."), says: ON_LIST },
+  { key: "4-tea-content-upgrade", path: "/resources/clia-tea-lookup", form: (p) => p.getByTestId("content-upgrade-upgrade-tea-table").locator("form"), success: (p) => p.getByTestId("content-upgrade-done"), download: "2026-CLIA-TEa-Reference-Table.pdf" },
   { key: "5-book-waitlist", path: "/book", form: (p) => byButton(p, /^notify me$/i), success: (p) => p.getByText("You're on the list!").first() },
 ];
 const SUBSCRIBED = JSON.stringify({ success: true, message: "subscribed" });
@@ -50,6 +57,17 @@ async function submitAndCapture(page, form) {
   const body = JSON.parse((await reqP).postData() || "{}");
   const res = await resP;
   return { body, status: res.status(), json: JSON.stringify(await res.json().catch(() => ({}))) };
+}
+
+// c. the success state promises no email (2026-12-01): the new line on the newsletter forms, the file on the content upgrade
+async function noEmailPromise(page, f, label, dlP) {
+  const text = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+  check(`${label} no promise of an email anywhere on the page`, !EMAIL_PROMISE.test(text), (text.match(/.{0,60}(welcome email|check your inbox|emailed you|past issues).{0,40}/i) || [""])[0]);
+  if (f.says) check(`${label} the success line reads "${f.says}"`, await page.getByText(f.says, { exact: true }).isVisible());
+  if (dlP) {
+    const dl = await dlP;
+    check(`${label} the download starts as ${f.download}`, !!dl && dl.suggestedFilename() === f.download, dl ? dl.suggestedFilename() : "no download event");
+  }
 }
 
 for (const f of FORMS) {
@@ -79,10 +97,12 @@ for (const f of FORMS) {
     await shot(form.locator("xpath=.."), `${f.key}-a1-form.png`);
     const email = `pw-honeypot-ui-${stamp}-${f.key}@example.com`;
     await form.locator('input[type="email"]').fill(email);
+    const dlP = f.download ? page.waitForEvent("download", { timeout: 15000 }).catch(() => null) : null;
     const sub = await submitAndCapture(page, form);
     check(`${f.key} a. a person's submit sends website empty`, sub.body.email === email && sub.body.website === "", JSON.stringify(sub.body));
     await f.success(page).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
     check(`${f.key} a. the form's own success state shows`, sub.status === 200 && (await f.success(page).isVisible()), `${sub.status} ${sub.json}`);
+    await noEmailPromise(page, f, `${f.key} c.`, dlP);
     await shot(page, `${f.key}-a2-person-success.png`);
     check(`${f.key} a. no page errors`, errors.length === 0, errors.slice(0, 2).join(" | "));
     await ctx.close();
@@ -139,6 +159,57 @@ for (const f of FORMS) {
   await form.scrollIntoViewIfNeeded();
   await shot(form.locator("xpath=.."), "8-resources-card-dark.png");
   await ctx.close();
+}
+// c. homepage signup and content upgrade, dark and at phone width: the same success state, no email promised
+for (const [mode, opts] of [["dark", { viewport: { width: 1280, height: 900 }, colorScheme: "dark" }], ["phone", { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true }]]) {
+  for (const f of [FORMS[0], FORMS[3]]) {
+    const ctx = await browser.newContext({ ...opts, acceptDownloads: true });
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}${f.path}`, { waitUntil: "networkidle" });
+    if (mode === "dark") check(`${f.key} c. dark: the page is in dark mode`, await page.evaluate(() => document.documentElement.classList.contains("dark")));
+    const form = f.form(page);
+    await form.waitFor({ state: "visible", timeout: 20000 });
+    await form.scrollIntoViewIfNeeded();
+    await form.locator('input[type="email"]').fill(`pw-honeypot-ui-${stamp}-${mode}-${f.key}@example.com`);
+    const dlP = f.download ? page.waitForEvent("download", { timeout: 15000 }).catch(() => null) : null;
+    const sub = await submitAndCapture(page, form);
+    await f.success(page).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+    check(`${f.key} c. ${mode}: the success state shows`, sub.status === 200 && (await f.success(page).isVisible()), `${sub.status} ${sub.json}`);
+    await noEmailPromise(page, f, `${f.key} c. ${mode}:`, dlP);
+    if (mode === "phone") {
+      const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+      check(`${f.key} c. phone: no sideways scroll after signup`, sw <= 376, `scrollWidth ${sw}`);
+    }
+    await f.success(page).scrollIntoViewIfNeeded();
+    await shot(page, `${f.key}-c-${mode}-success.png`);
+    await ctx.close();
+  }
+}
+// c. a stored address signs up again from the homepage: "Already subscribed." and "You're already on the list." This
+// address is real-looking so the scratch DB keeps it; the endpoint sends nothing for it.
+{
+  const real = `nl1-ui-${stamp}@veritas-it-mail.com`;
+  const steps = [["first", "You're subscribed.", ON_LIST], ["second", "Already subscribed.", "You're already on the list."]];
+  for (const [n, head, line] of steps) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+    const form = byButton(page, /^subscribe free$/i);
+    await form.waitFor({ state: "visible", timeout: 20000 });
+    await form.scrollIntoViewIfNeeded();
+    await form.locator('input[type="email"]').fill(real);
+    const sub = await submitAndCapture(page, form);
+    await page.getByText(head).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+    check(`10. homepage, ${n} signup of a stored address: "${head}" and "${line}"`, sub.status === 200 && (await page.getByText(head).isVisible()) && (await page.getByText(line, { exact: true }).isVisible()), `${sub.status} ${sub.json}`);
+    const text = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+    check(`10. homepage, ${n} signup: no promise of an email`, !EMAIL_PROMISE.test(text));
+    await page.getByText(head).scrollIntoViewIfNeeded();
+    await shot(page, `10-homepage-${n}-signup.png`);
+    await ctx.close();
+  }
+  const r = await fetch(`${BASE}/api/admin/newsletter?secret=${encodeURIComponent(ADMIN)}`);
+  const rows = ((await r.json().catch(() => ({}))).subscribers || []).filter((s) => s.email === real);
+  check("10. the scratch DB holds one active row for it", r.ok && rows.length === 1 && rows[0].active === 1, JSON.stringify(rows));
 }
 await browser.close();
 

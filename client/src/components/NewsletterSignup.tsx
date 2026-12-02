@@ -51,7 +51,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
           <CheckCircle2 size={16} /> You're subscribed.
         </div>
         <p className="text-xs text-muted-foreground">
-          Welcome to The Lab Director's Briefing. Check your inbox for a welcome email with two free resources.
+          You're on the list for The Lab Director's Briefing.
         </p>
       </div>
     );
@@ -63,7 +63,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
         <div className="flex items-center gap-2 text-primary font-semibold text-sm mb-1">
           <CheckCircle2 size={16} /> Already subscribed.
         </div>
-        <p className="text-xs text-muted-foreground">You're already on the list. Check your inbox for past issues.</p>
+        <p className="text-xs text-muted-foreground">You're already on the list.</p>
       </div>
     );
   }
