@@ -729,7 +729,8 @@ async function main() {
     };
     // Decided, so these stay open. Schedule names (Michael Q186 = 1): staff normally see who's working. The lab's VeritaCheck study lists and coverage:
     // a study is the lab's record, and who ran it isn't a personnel matter. A new route doesn't go on this list without a decision like those.
-    const LEFT_ALONE = new Set(["/api/labs/:labId/schedule/staff", "/api/studies", "/api/labs/:labId/studies", "/api/labs/:labId/veritacheck/coverage"]);
+    // The assay report's analyte list (B14f) is that same study list by analyte: names and counts, no analyst, reach as the study PDF's.
+    const LEFT_ALONE = new Set(["/api/labs/:labId/schedule/staff", "/api/studies", "/api/labs/:labId/studies", "/api/labs/:labId/veritacheck/coverage", "/api/labs/:labId/veritacheck/assay-report/analytes"]);
     const gets: string[] = [];
     for (const layer of (app as any).router.stack) {
       const r = layer.route;

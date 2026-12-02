@@ -61,6 +61,8 @@ import { useLabRoute } from "@/hooks/useLabRoute";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 // B14a: the laboratory's acceptance criteria and their lock, on the form.
 import { LabCriterionPanel, type LabCriterionApply } from "@/components/LabCriterionPanel";
+import { RunSchedulePanel } from "@/components/RunSchedulePanel";
+import { FileStack } from "lucide-react";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
 // Retained for potential future use; VeritaCheck picker no longer renders this catalog.
@@ -2366,6 +2368,9 @@ return (
               <Link href={labRoute("/veritacheck/acceptance-criteria")} className="inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium gap-1.5 hover:bg-background/60 transition-colors" data-testid="tab-acceptance-criteria">
                 <Shield size={13} />Acceptance criteria
               </Link>
+              <Link href={labRoute("/veritacheck/assay-report")} className="inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium gap-1.5 hover:bg-background/60 transition-colors" data-testid="tab-assay-report">
+                <FileStack size={13} />Assay report
+              </Link>
             </div>
             <Link href="/study-guide" className="inline-flex max-w-full flex-wrap items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors">
               <BookOpen size={14} />
@@ -2777,6 +2782,9 @@ return (
                   </CardContent>
                 </Card>
               )}
+
+              {/* B14f: the day-by-day run schedule from the product's own counts, for the study types that run over days or runs. */}
+              <RunSchedulePanel studyType={studyType} precisionMode={precisionMode} precisionLevels={precisionLevels} assayType={assayType} sensMode={sensMode} testName={testName} labId={activeLabId} />
 
               <LabCriterionPanel
                 labId={editingLabId} isEditing={isEditing} studyType={studyType} assayType={assayType} testName={testName}
