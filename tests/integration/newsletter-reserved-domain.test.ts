@@ -9,6 +9,7 @@
 //      no email on signup; before that this case expected one welcome email); re-subscribing an unsubscribed exact
 //      address re-activates it and sends nothing
 //   3. look-alikes are not caught (example.com.au, notexample.com, example.co)
+// Every post here carries a valid form token signed 10 seconds back (NL2, 2026-12-01), as the real forms send one.
 // Every outbound fetch from the server is captured at the network edge and answered locally; nothing leaves the machine.
 // Run: npm run test:newsletter-reserved-domain
 
@@ -36,7 +37,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
 }) as any;
 
 async function main() {
-  const { isReservedTestAddress } = await import("../../server/newsletterGuards");
+  const { isReservedTestAddress, issueNewsletterFormToken } = await import("../../server/newsletterGuards");
   const { registerRoutes } = await import("../../server/routes");
   const { db } = await import("../../server/db");
   const sqlite = (db as any).$client;
@@ -49,7 +50,8 @@ async function main() {
   const base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
   const subscribe = async (email: string, source = "book") => {
     const r = await realFetch(base + "/api/newsletter/subscribe", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, source }),
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, source, formToken: issueNewsletterFormToken(Date.now() - 10_000) }),
     });
     return { status: r.status, body: (await r.json().catch(() => ({}))) as any };
   };

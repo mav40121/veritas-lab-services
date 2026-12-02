@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckCircle2, Mail, Loader2 } from "lucide-react";
 import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneypot";
+import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
 
 interface NewsletterSignupProps {
   variant?: "inline" | "card" | "banner";
@@ -14,6 +15,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
   const [name, setName] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error" | "exists">("idle");
   const [errorMsg, setErrorMsg] = useState("");
+  useNewsletterFormToken();
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -21,10 +23,11 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
     const website = honeypotValue(e.currentTarget);
     setStatus("loading");
     try {
+      const formToken = await newsletterFormToken();
       const res = await fetch("/api/newsletter/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), name: name.trim() || undefined, source, website }),
+        body: JSON.stringify({ email: email.trim(), name: name.trim() || undefined, source, website, formToken }),
       });
       const data = await res.json();
       if (!res.ok) {

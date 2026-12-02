@@ -5,6 +5,7 @@ import { BookOpen, CheckCircle2, FlaskConical, Users, Award, Mic, ChevronRight }
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneypot";
+import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
 
 const CHAPTERS = [
   "Understanding US Lab Law",
@@ -35,6 +36,7 @@ const CREDENTIALS = [
 
 function NotifyForm() {
   const { toast } = useToast();
+  useNewsletterFormToken();
   return (
     <div className="bg-primary/5 border border-primary/20 rounded-xl p-6 text-center">
       <div className="text-2xl mb-2">📬</div>
@@ -48,11 +50,11 @@ function NotifyForm() {
           const input = e.currentTarget.elements.namedItem("email") as HTMLInputElement;
           const email = input.value;
           const website = honeypotValue(e.currentTarget);
-          fetch("/api/newsletter/subscribe", {
+          newsletterFormToken().then((formToken) => fetch("/api/newsletter/subscribe", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, source: "book", website }),
-          }).catch(() => {});
+            body: JSON.stringify({ email, source: "book", website, formToken }),
+          })).catch(() => {});
           toast({
             title: "You're on the list!",
             description: "We'll notify you when Lab Management 101 launches.",

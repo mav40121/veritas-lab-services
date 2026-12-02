@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { CheckCircle2, Download, FileText } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
 import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneypot";
+import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
 
 // Contextual, page-specific email-gated content upgrade (lead-capture
 // experiment, handoff 2026-07-29). Reuses the existing /api/newsletter/subscribe
@@ -27,6 +28,7 @@ export function ContentUpgrade({
 }: ContentUpgradeProps) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
+  useNewsletterFormToken();
 
   const triggerDownload = () => {
     const a = document.createElement("a");
@@ -44,10 +46,11 @@ export function ContentUpgrade({
     const website = honeypotValue(e.currentTarget);
     setStatus("loading");
     try {
+      const formToken = await newsletterFormToken();
       const res = await fetch("/api/newsletter/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), source, website }),
+        body: JSON.stringify({ email: email.trim(), source, website, formToken }),
       });
       if (!res.ok) throw new Error("subscribe failed");
       trackEvent("lead_capture", { source });

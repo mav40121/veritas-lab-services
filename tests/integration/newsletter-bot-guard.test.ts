@@ -18,6 +18,8 @@
 //   8. no email on signup (Michael 2026-12-01, option 1: bots typed strangers' addresses into the forms): no signup in
 //      this run makes a call to api.resend.com or any other outbound fetch. Before 2026-12-01 every real signup here
 //      expected exactly one welcome email.
+// Every post here carries a valid form token signed 10 seconds back (NL2, 2026-12-01), as the real forms send one; the
+// token check itself is pinned by tests/integration/newsletter-form-token.test.ts.
 // Every outbound fetch from the server is captured at the network edge and answered locally; nothing leaves the machine.
 // Run: npm run test:newsletter-bot-guard
 
@@ -46,7 +48,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
 
 async function main() {
   const guards = await import("../../server/newsletterGuards");
-  const { newsletterDedupeKey, isHoneypotFilled, newsletterRateLimitOk, NEWSLETTER_SIGNUPS_PER_IP_PER_HOUR } = guards;
+  const { newsletterDedupeKey, isHoneypotFilled, newsletterRateLimitOk, NEWSLETTER_SIGNUPS_PER_IP_PER_HOUR, issueNewsletterFormToken } = guards;
   const { registerRoutes } = await import("../../server/routes");
   const { db } = await import("../../server/db");
   const sqlite = (db as any).$client;
@@ -63,7 +65,8 @@ async function main() {
   const nextIp = () => `198.51.100.${++ipN}`;
   const subscribe = async (body: Record<string, unknown>, ip: string) => {
     const r = await realFetch(base + "/api/newsletter/subscribe", {
-      method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": ip }, body: JSON.stringify(body),
+      method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": ip },
+      body: JSON.stringify({ formToken: issueNewsletterFormToken(Date.now() - 10_000), ...body }),
     });
     return { status: r.status, body: (await r.json().catch(() => ({}))) as any };
   };
@@ -92,7 +95,7 @@ async function main() {
     const noField = `it-no-field-${stamp}@veritas-it-mail.com`;
     const nf = await subscribe({ email: noField, source: "book" }, nextIp());
     await settle();
-    check("6. a post with no website field at all (an older page) still subscribes, and is sent nothing", nf.status === 200 && rowsFor(noField) === 1 && mailTo(noField) === 0 && sent.length === sent6, `${nf.status}`);
+    check("6. a post with no website field at all (but a form token) still subscribes, and is sent nothing", nf.status === 200 && rowsFor(noField) === 1 && mailTo(noField) === 0 && sent.length === sent6, `${nf.status}`);
 
     // 1. honeypot
     const hpIp = nextIp();
