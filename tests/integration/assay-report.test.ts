@@ -179,11 +179,15 @@ async function main() {
     const rev = (ps: string[]) => (ps.join(" ").match(/LABORATORY DIRECTOR OR DESIGNEE REVIEW/g) || []).length;
     check("2. no new signature line: the review blocks are the reports' own, and the summary has none", rev(pages) === rev(own1) + rev(own3) && rev(own1) >= 1 && !/LABORATORY DIRECTOR OR DESIGNEE REVIEW|Signature|Print Name|Accepted/.test(summary), `${rev(pages)} vs ${rev(own1)}+${rev(own3)}`);
     check("2. the summary says it adds no signature, and carries the footer", summary.includes("this summary repeats them and adds no signature") && summary.includes("VeritaAssure® | VeritaCheck® | Confidential, For Internal Lab Use Only"));
+    check(`2. the summary's footer counts the whole file: "Page 1 of ${pages.length}", not the summary alone ("Page 1 of 1")`,
+      summary.includes(`Page 1 of ${pages.length}`) && !summary.includes("Page 1 of 1 ") && !/Page 1 of 1$/.test(summary), summary.slice(-200));
+    check("2. ... and each study's report keeps its own page numbers, as VeritaCheck prints it", pages[1].includes(`Page 1 of ${own1.length}`), pages[1].slice(-200));
     const meta = execFileSync("python", ["-E", "-c", "import sys, fitz\nprint(fitz.open(sys.argv[1]).metadata.get('author'))", path.join(work, "B14f_Assay_Report_Glucose.pdf")]).toString("utf-8").trim();
     check("2. author metadata Perplexity Computer", meta === "Perplexity Computer", meta);
     const one = await call("GET", `${L}/pdf?analyte=Glucose&studyIds=${g2}`, undefined, A.token);
     const onePages = pdfPages(one.buf, "one.pdf");
     check("2. one study: its summary says 1 study and FAIL, then only its report", one.status === 200 && onePages[0].includes("1 study") && /Analyzer Two 11\/10\/2026 FAIL Not signed/.test(onePages[0]) && !onePages.join(" ").includes("11/02/2026"));
+    check(`2. one study: the summary's footer reads "Page 1 of ${onePages.length}"`, onePages[0].includes(`Page 1 of ${onePages.length}`), onePages[0].slice(-200));
 
     // ── 3. Refusals ──
     const cross = await call("GET", `${L}/pdf?analyte=Glucose&studyIds=${g1},${bG}`, undefined, A.token);

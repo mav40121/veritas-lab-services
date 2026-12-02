@@ -35,7 +35,16 @@ const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g,
 /** The most studies one report takes: each is a full report of its own. */
 export const ASSAY_REPORT_MAX = 50;
 export const ASSAY_REPORT_CLIA_MISSING = "CLIA: Not on file. Enter it in account settings.";
-const FOOTER_TEMPLATE = `<div style="width:100%;font-family:Calibri,Arial,sans-serif;font-size:7.5pt;color:#7A7974;padding:0 0.6in;display:flex;justify-content:space-between;"><span>VeritaAssure&reg; | VeritaCheck&reg; | Confidential, For Internal Lab Use Only</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`;
+/**
+ * The summary's footer. The summary is the file's first pages, so its page number is the file's; the "of" is the whole file's
+ * page count (summary plus every study's report), which the summary can't count on its own, so it is passed in. Each study's
+ * report that follows keeps its own "Page X of Y", as VeritaCheck prints it. With no count (the first render, which only
+ * measures the summary) it falls back to the summary's own total.
+ */
+export function assayFooterTemplate(filePages?: number): string {
+  const of = Number.isInteger(filePages) && (filePages as number) > 0 ? String(filePages) : `<span class="totalPages"></span>`;
+  return `<div style="width:100%;font-family:Calibri,Arial,sans-serif;font-size:7.5pt;color:#7A7974;padding:0 0.6in;display:flex;justify-content:space-between;"><span>VeritaAssure&reg; | VeritaCheck&reg; | Confidential, For Internal Lab Use Only</span><span>Page <span class="pageNumber"></span> of ${of}</span></div>`;
+}
 const TEAL = "#01696F";
 
 /** The name each study type goes by in the summary (the form's names, without the document each cites). */
@@ -165,13 +174,13 @@ export function buildAssaySummaryHtml(lines: AssayStudyLine[], ctx: AssaySummary
   </body></html>`;
 }
 
-async function renderSummary(html: string): Promise<Uint8Array> {
+async function renderSummary(html: string, filePages?: number): Promise<Uint8Array> {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
     await setPdfContent(page, html);
     return await page.pdf({
-      format: "Letter", printBackground: true, displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: FOOTER_TEMPLATE,
+      format: "Letter", printBackground: true, displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: assayFooterTemplate(filePages),
       margin: { top: "0.55in", right: "0.6in", bottom: "0.7in", left: "0.6in" },
     });
   } finally {
@@ -185,16 +194,27 @@ export async function buildAssayReportPdf(sqlite: Sqlite, labId: number, analyte
   const owner = lab?.owner_user_id ? sqlite.prepare("SELECT id, email, name, plan FROM users WHERE id = ?").get(lab.owner_user_id) : null;
   const ordered = rows.map((r) => ({ row: r, line: assayStudyLine(sqlite, r) })).sort((a, b) => byDate(a.line, b.line));
   const day = labToday();
-  const out = await PDFDocument.create();
-  const summary = await PDFDocument.load(await renderSummary(buildAssaySummaryHtml(ordered.map((o) => o.line), { analyte, labName: lab?.lab_name || null, cliaNumber: lab?.clia_number || null, printedDay: day })));
-  for (const p of await out.copyPages(summary, summary.getPageIndices())) out.addPage(p);
+  // The study reports first, so the summary's footer can count the whole file.
+  const studyDocs: PDFDocument[] = [];
   const studyPages: number[] = [];
   for (const { row } of ordered) {
     const { buffer } = await buildStudyPdf(sqlite, row, lab, owner);
     const doc = await PDFDocument.load(buffer);
+    studyDocs.push(doc);
     studyPages.push(doc.getPageCount());
-    for (const p of await out.copyPages(doc, doc.getPageIndices())) out.addPage(p);
   }
+  const studyTotal = studyPages.reduce((a, b) => a + b, 0);
+  const html = buildAssaySummaryHtml(ordered.map((o) => o.line), { analyte, labName: lab?.lab_name || null, cliaNumber: lab?.clia_number || null, printedDay: day });
+  // Measure the summary, then print it with the file's page count; print again in the unlikely case the count's own width moved a page.
+  let summaryCount = (await PDFDocument.load(await renderSummary(html))).getPageCount();
+  let summary = await PDFDocument.load(await renderSummary(html, summaryCount + studyTotal));
+  if (summary.getPageCount() !== summaryCount) {
+    summaryCount = summary.getPageCount();
+    summary = await PDFDocument.load(await renderSummary(html, summaryCount + studyTotal));
+  }
+  const out = await PDFDocument.create();
+  for (const p of await out.copyPages(summary, summary.getPageIndices())) out.addPage(p);
+  for (const doc of studyDocs) for (const p of await out.copyPages(doc, doc.getPageIndices())) out.addPage(p);
   out.setTitle(`Assay report: ${analyte}`);
   const buffer = await stampPdfAuthor(await out.save());
   const safe = analyte.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "Assay";
