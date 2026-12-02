@@ -5045,9 +5045,35 @@ export function withFileImportRecord(html: string, study: any): string {
   return at < 0 ? html + block : html.slice(0, at) + block + html.slice(at);
 }
 
-export async function generatePDFBuffer(study: Study, results: any, cliaNumber?: string, preferredStandards?: AccreditationBody[] | null, licenseCtx?: Partial<LicenseContext> | null): Promise<Buffer> {
+// B14d part 3: the study's change history (server/studyChangeHistory.ts), an appendix on its own page after everything
+// else, so page 1 and its review block are unchanged. Only a study the route read from its own lab carries one
+// (study._changeHistory); a study with none (the public sample, a body with no stored study) prints exactly as before.
+export function withChangeHistory(html: string, study: any): string {
+  const rows: any[] | undefined = study?._changeHistory;
+  if (!Array.isArray(rows)) return html;
+  const td = (v: unknown) => `<td style="vertical-align:top;padding:3px 5px;border-bottom:1px solid #E1E1E1;">${escHtml(String(v ?? ""))}</td>`;
+  const intro = study._changeHistorySigned
+    ? "Every recorded change to this study, oldest first: who, when, what changed, and the value before and after where the record holds them. This study is signed: the history runs to the signature, and lists any later amendment."
+    : "Every recorded change to this study, oldest first: who, when, what changed, and the value before and after where the record holds them. This study is not signed: the history runs to the time this report was printed.";
+  const block = `<div class="change-history" style="page-break-before:always;break-before:page;font-size:8.5px;color:#28251D;">`
+    + `<div class="section-label">Change History</div>`
+    + `<p style="margin:2px 0 6px 0;">${escHtml(intro)}</p>`
+    + `<table style="width:100%;border-collapse:collapse;font-size:8.5px;"><thead><tr>`
+    + ["When", "Who", "What changed", "Before", "After"].map((h) => `<th style="text-align:left;padding:3px 5px;">${h}</th>`).join("")
+    + `</tr></thead><tbody>`
+    + (rows.length ? rows.map((r) => `<tr>${td(r.when)}${td(r.who)}${td(r.what)}${td(r.before)}${td(r.after)}</tr>`).join("") : `<tr><td colspan="5" style="padding:3px 5px;">No change is recorded for this study.</td></tr>`)
+    + `</tbody></table></div>`;
+  const at = html.lastIndexOf("</body>");
+  return at < 0 ? html + block : html.slice(0, at) + block + html.slice(at);
+}
+
+/**
+ * A study report's HTML, exactly as the PDF prints it (B14d: the Word copy, server/studyDocx.ts, is built from the same
+ * HTML, so the two never differ in content). The license band and footer are added by the caller.
+ */
+export function studyReportHtml(study: Study, results: any, cliaNumber?: string, preferredStandards?: AccreditationBody[] | null): string {
   if (!study || typeof study !== "object") {
-    throw new Error("generatePDFBuffer: study must be a valid object, received " + typeof study);
+    throw new Error("studyReportHtml: study must be a valid object, received " + typeof study);
   }
   // Attach cliaNumber and preferredStandards to study object for internal builder use
   (study as any)._cliaNumber = cliaNumber || null;
@@ -5097,11 +5123,21 @@ export async function generatePDFBuffer(study: Study, results: any, cliaNumber?:
     : isSemiQuantResult
     ? buildSemiQuantHTML(study, results)
     : buildMethodCompHTML(study, results);
+  return withChangeHistory(withFileImportRecord(html, study), study);
+}
 
+/** The study PDF's running footer, for the Word copy's footer. */
+export const STUDY_PDF_FOOTER_TEMPLATE = FOOTER_TEMPLATE;
+
+export async function generatePDFBuffer(study: Study, results: any, cliaNumber?: string, preferredStandards?: AccreditationBody[] | null, licenseCtx?: Partial<LicenseContext> | null): Promise<Buffer> {
+  if (!study || typeof study !== "object") {
+    throw new Error("generatePDFBuffer: study must be a valid object, received " + typeof study);
+  }
+  const html = studyReportHtml(study, results, cliaNumber, preferredStandards);
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
-    const stamped = applyLicenseToPuppeteer(withFileImportRecord(html, study), FOOTER_TEMPLATE, licenseCtx);
+    const stamped = applyLicenseToPuppeteer(html, FOOTER_TEMPLATE, licenseCtx);
     await setPdfContent(page, stamped.html);
     const pdfBuffer = await page.pdf({
       format: "Letter",

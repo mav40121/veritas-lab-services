@@ -99,6 +99,7 @@ import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { useLabRoute } from "@/hooks/useLabRoute";
 import { downloadCsv } from "@/lib/csvExport";
 import { studyToCsv, defaultCsvFilename } from "@/lib/studyCsvAdapter";
+import { StudyExportButtons } from "@/components/StudyExportButtons";
 
 async function downloadPDF(study: Study, results: StudyResults) {
   const res = await fetch(`${API_BASE}/api/generate-pdf`, {
@@ -198,6 +199,7 @@ function StudyHeader({ study, results }: { study: Study; results: StudyResults }
           <FileSpreadsheet size={14} className="mr-1.5" />
           Export CSV
         </Button>
+        <StudyExportButtons study={study as any} disabled={!!(results as any).notEvaluable} />
         <Button
           onClick={handlePDF}
           disabled={pdfLoading || !!(results as any).notEvaluable}
@@ -2456,6 +2458,7 @@ function StudyResultsPage() {
             <Button asChild variant="outline" size="sm">
               <Link href={labRoute("/dashboard")}>Back to Dashboard</Link>
             </Button>
+            <StudyExportButtons study={study as any} size="sm" />
             <Button
               size="sm"
               disabled={manualDiffPdfLoading}
@@ -2562,6 +2565,7 @@ function StudyResultsPage() {
             <Button asChild variant="outline" size="sm">
               <Link href={labRoute("/dashboard")}>Back to Dashboard</Link>
             </Button>
+            <StudyExportButtons study={study as any} size="sm" />
             <Button
               size="sm"
               disabled={heparinPdfLoading}
@@ -2736,6 +2740,7 @@ function StudyResultsPage() {
               <FileSpreadsheet size={14} className="mr-1.5" />
               Export CSV
             </Button>
+            <StudyExportButtons study={study as any} size="sm" disabled={!sensitivityResults} />
             <Button
               size="sm"
               disabled={sensitivityPdfLoading || !sensitivityResults}

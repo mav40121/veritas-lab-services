@@ -15,6 +15,7 @@ import { labLocalDate } from "./dateLocal";
 import { ownMapInstrument } from "./verificationLinks";
 import { attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
 import { attachDeviationsForPdf } from "./studyProtocolDeviations";
+import { attachChangeHistoryForPdf } from "./studyChangeHistory";
 
 export function studyRowToClient(row: any): any {
   if (!row) return row;
@@ -147,6 +148,7 @@ export async function buildStudyPdf(sqlite: any, row: any, lab: any, owner: any)
   if (lab?.lab_name) study._labName = lab.lab_name;
   attachCriterionOverrideForPdf(sqlite, study, row?.lab_id ?? null);
   attachDeviationsForPdf(sqlite, study, row?.lab_id ?? null);
+  attachChangeHistoryForPdf(sqlite, study, row?.lab_id ?? null); // B14d part 3
   if (study.instrumentMeta) {
     const resolved = resolveInstrumentDisplay(sqlite, study.instrumentMeta, row);
     if (resolved) study._instrumentDisplay = resolved;

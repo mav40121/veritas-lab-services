@@ -45,6 +45,8 @@ import { sanitizeTypeDetails, parseTypeDetails, FINDING_SOURCE_TYPES } from "@sh
 import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, type MonitoringPlan } from "@shared/effectivenessMeasure";
 import { PT_ROOT_CAUSE_CATEGORIES } from "@shared/ptFailure";
 import { studyRowToClient, resolveInstrumentDisplay, studyPdfFilename } from "./studyPdf";
+import { registerStudyExportRoutes } from "./studyExports";
+import { attachChangeHistoryForPdf } from "./studyChangeHistory";
 import { foreignSlotCounts, ownMapInstrument, sameLabOrOwnerSql } from "./verificationLinks";
 import { lodFactorChangeList } from "./lodFactorChangeList";
 import { scanPhi } from "./phiScan";
@@ -13639,6 +13641,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     res.json(studyRowToClient(study));
   });
 
+  // B14d: the study as an Excel report with a live-formula calculation sheet (server/studyExports.ts); the same read access.
+  registerStudyExportRoutes(app, { authMiddleware, labScopeMiddleware, licenseCtxFromReq });
+
   // ── Per-study notes (2026-10-26) ─────────────────────────────────────────
   // The lab's own working notes on a study, same shape as the policy notes: any lab member who can open the
   // study reads them; writers add them; the author or a lab owner or admin removes one (soft delete, the
@@ -14608,6 +14613,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // B14a: a locked criterion set aside prints from the study's own row in the signed-in lab, never from the request body.
       attachCriterionOverrideForPdf((db as any).$client, study, resolvedLabId);
       attachDeviationsForPdf((db as any).$client, study, resolvedLabId); // B14a part 3: its protocol deviations, the same way
+      attachChangeHistoryForPdf((db as any).$client, study, resolvedLabId); // B14d part 3: its change history appendix, the same way
       // A public sample report names the demo fixture. No signed-in lab, so its CLIA comes from the fixture, and only for that exact pair.
       if (!cliaNumber && !cliaLabName) cliaNumber = fixtureCliaForSampleReport(study);
 
