@@ -76,6 +76,8 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
   // VeritaDC documents linked to a checklist item or a finding (server/inspectionLinks.ts) go with the lab, and a finding's
   // links with the finding.
   veritascan_item_policy_links: del(`lab_id ${IN("labs")}`),
+  // Files attached to a checklist item (server/veritascanItemFiles.ts) go with the lab, bytes and all; a removed one's row too.
+  veritascan_item_files: del(`lab_id ${IN("labs")}`),
   finding_policy_links: del(`lab_id ${IN("labs")} OR finding_id IN (SELECT id FROM findings WHERE ${LAB_OR_OWNER("user_id")})`),
   // VeritaResponse findings linked to a VeritaQA month go with the lab, and with the finding; a laboratory's place on an
   // organization's indicator goes with either.

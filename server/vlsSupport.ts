@@ -167,6 +167,9 @@ const ALWAYS: Record<string, string> = {
   // Assigning work emails a person in the lab's name; who does what is the lab's own decision (server/inspectionAssign.ts).
   "PUT /api/labs/:labId/findings/:id/assignee": "assign a finding to a person",
   "PUT /api/labs/:labId/veritascan/scans/:id/items/:itemId/assignee": "assign a VeritaScan item to a person",
+  // B21: attaching a file to a VeritaScan item carries the uploader's word that it holds no patient information; removing one is the lab's call.
+  "POST /api/labs/:labId/veritascan/checklist/items/:itemId/files": "attach a file to a VeritaScan item",
+  "POST /api/labs/:labId/veritascan/checklist/items/:itemId/files/:fileId/remove": "remove a VeritaScan item's file",
   // VeritaQA: a laboratory's results, what it concluded about them, its leadership review and which laboratory an indicator
   // belongs to are its own people's (server/veritaqaPi.ts, server/qualityFindings.ts).
   "POST /api/labs/:labId/veritaqa/pi/entries": "enter a laboratory's quality results",

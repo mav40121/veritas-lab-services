@@ -52,6 +52,7 @@ import {
   EyeOff,
   UserRound,
   Copy,
+  Paperclip,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -63,6 +64,8 @@ import { BulkSetDialog, CopyToLabDialog } from "@/components/ScanBulkDialogs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { LinkedDocDialog, docFlag, docLabel, type LinkedDoc } from "@/components/LinkedDcDocument";
 import { labDayOf } from "@/lib/labDate";
+import { downloadFile, ReasonDialog } from "@/components/equipment/equipmentShared";
+import { SCAN_FILE_ACCEPT, SCAN_FILE_ATTESTATION, SCAN_FILE_MAX_MB, SCAN_FILE_TYPES, type ScanItemFile } from "@shared/scanItemFiles";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -287,6 +290,9 @@ type DcLink = LinkedDoc & { link_id: number; checklist_item_id: number };
 interface EvidenceCtx {
   byItem: Record<number, CoverageRow[]>;
   dcByItem: Record<number, DcLink[]>;
+  // Files attached to an item (B21; server/veritascanItemFiles.ts). Veritas support doesn't attach or remove them.
+  filesByItem: Record<number, ScanItemFile[]>;
+  canAttach: boolean;
   labId: number | null;
   readOnly: boolean;
   invalidate: () => void;
@@ -486,15 +492,140 @@ function EvidencePicker({
   );
 }
 
+const fileSize = (n: number | null) => (n == null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+// Attach files to an item (B21; server/veritascanItemFiles.ts): one or more, each its own upload, after the person confirms the
+// file holds no patient information. A file that reads like patient information is still stored, with a warning to the person.
+function AttachFilesDialog({ itemId, labId, onClose, onAttached }: { itemId: number; labId: number; onClose: () => void; onAttached: () => void }) {
+  const { toast } = useToast();
+  const [files, setFiles] = useState<File[]>([]);
+  const [ack, setAck] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const tooBig = files.filter((f) => f.size > SCAN_FILE_MAX_MB * 1024 * 1024);
+  async function send() {
+    if (!files.length) { toast({ title: "Choose a file", variant: "destructive" }); return; }
+    if (!ack) { toast({ title: "Confirm the file contains no patient information", variant: "destructive" }); return; }
+    if (tooBig.length) { toast({ title: `The file is too large (the limit is ${SCAN_FILE_MAX_MB} MB).`, description: tooBig.map((f) => f.name).join(", "), variant: "destructive" }); return; }
+    setBusy(true);
+    const failed: string[] = [], warnings: string[] = [];
+    let sent = 0;
+    try {
+      for (const f of files) {
+        const fd = new FormData();
+        fd.append("hipaaAcknowledged", "true");
+        fd.append("file", f);
+        const res = await fetch(`${API_BASE}/api/labs/${labId}/veritascan/checklist/items/${itemId}/files`, { method: "POST", headers: authHeaders(), body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { failed.push(`${f.name}: ${data.error || "Could not attach the file"}`); continue; }
+        sent++;
+        if (data.phiWarning) warnings.push(`${f.name}: ${data.phiWarning}`);
+      }
+    } finally { setBusy(false); }
+    if (sent) onAttached();
+    if (failed.length) toast({ title: sent ? `${sent} attached, ${failed.length} not attached` : "Could not attach the file", description: failed.join(" "), variant: "destructive" });
+    if (warnings.length) toast({ title: "Check the file for patient information", description: warnings.join(" "), variant: "destructive" });
+    if (!failed.length && !warnings.length) toast({ title: sent === 1 ? "File attached" : `${sent} files attached` });
+    if (!failed.length) onClose();
+  }
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="attach-files-dialog">
+        <DialogHeader>
+          <DialogTitle>Attach files to this item</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">
+            Each file is stored with this checklist item in VeritaScan&#174; and shows on every scan of this lab and on Inspection Proof. For a controlled document with versions and approval, use VeritaDC&#8482; and link it instead.
+          </p>
+          <div>
+            <label className="text-xs font-medium" htmlFor={`attach-input-${itemId}`}>Files</label>
+            <Input id={`attach-input-${itemId}`} type="file" multiple accept={SCAN_FILE_ACCEPT} className="h-9 text-xs mt-1" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} data-testid="attach-files-input" />
+            <p className="text-[11px] text-muted-foreground mt-1">{SCAN_FILE_TYPES}, up to {SCAN_FILE_MAX_MB} MB each.</p>
+            {files.length > 0 && (
+              <ul className="mt-1.5 space-y-0.5 text-xs" data-testid="attach-files-chosen">
+                {files.map((f, i) => (
+                  <li key={i} className={`flex items-center gap-1.5 ${tooBig.includes(f) ? "text-destructive" : ""}`}>
+                    <Paperclip className="h-3 w-3 shrink-0" />
+                    <span className="break-all">{f.name}</span>
+                    <span className="text-muted-foreground shrink-0">{fileSize(f.size)}{tooBig.includes(f) ? ", too large" : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+            <Checkbox checked={ack} onCheckedChange={(v) => setAck(v === true)} className="mt-0.5" data-testid="attach-files-ack" />
+            <span>{SCAN_FILE_ATTESTATION}</span>
+          </label>
+        </div>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button onClick={send} disabled={busy || !files.length || !ack} data-testid="attach-files-send">
+            {busy ? "Uploading..." : files.length > 1 ? `Upload ${files.length} files` : "Upload"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// The files on an item: name, who added it and when; opens for anyone who reads the scan; an editor removes one with a reason.
+function ItemFiles({ itemId, ctx, files, canEdit }: { itemId: number; ctx: EvidenceCtx; files: ScanItemFile[]; canEdit: boolean }) {
+  const { toast } = useToast();
+  const [removing, setRemoving] = useState<ScanItemFile | null>(null);
+  if (!files.length) return null;
+  return (
+    <ul className="mt-1.5 space-y-1" data-testid={`item-files-${itemId}`}>
+      {files.map((f) => (
+        <li key={f.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" data-testid={`item-file-${f.id}`}>
+          <Paperclip className="h-3 w-3 text-muted-foreground shrink-0" />
+          <button
+            type="button"
+            className="text-primary underline break-all text-left inline-flex items-center gap-1"
+            onClick={async () => { const err = await downloadFile(`${API_BASE}/api/labs/${ctx.labId}/veritascan/checklist/items/${itemId}/files/${f.id}`, f.original_filename); if (err) toast({ title: err, variant: "destructive" }); }}
+            data-testid={`item-file-open-${f.id}`}
+          >
+            <Download className="h-3 w-3 shrink-0" />{f.original_filename}
+          </button>
+          <span className="text-muted-foreground">{[fileSize(f.file_size), f.uploaded_by_name ? `added by ${f.uploaded_by_name}` : "added", labDayOf(f.uploaded_at)].filter(Boolean).join(" · ")}</span>
+          {canEdit && (
+            <button type="button" className="text-muted-foreground hover:text-foreground underline" onClick={() => setRemoving(f)} data-testid={`item-file-remove-${f.id}`}>Remove</button>
+          )}
+        </li>
+      ))}
+      <ReasonDialog
+        open={!!removing}
+        title="Remove this file"
+        confirmLabel="Remove file"
+        destructive
+        description={`${removing?.original_filename ?? ""} stops showing on this item and on Inspection Proof. The audit trail keeps its name, who removed it and why.`}
+        label="Why is it being removed"
+        testId="item-file-remove-dialog"
+        onClose={() => setRemoving(null)}
+        onConfirm={async (reason) => {
+          const res = await fetch(`${API_BASE}/api/labs/${ctx.labId}/veritascan/checklist/items/${itemId}/files/${removing!.id}/remove`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ reason }) });
+          if (!res.ok) { toast({ title: await responseErrorText(res, "Could not remove the file"), variant: "destructive" }); return false; }
+          toast({ title: "File removed" });
+          ctx.invalidate();
+          return true;
+        }}
+      />
+    </ul>
+  );
+}
+
 // Per-item evidence chips + an add/remove affordance. Renders nothing on rows
 // with no evidence when the user cannot edit (read-only or legacy no-lab route),
 // so the walk stays uncluttered.
 function ItemEvidence({ itemId, ctx }: { itemId: number; ctx: EvidenceCtx }) {
   const { toast } = useToast();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
   const rows = ctx.byItem[itemId] || [];
   const dcRows = ctx.dcByItem[itemId] || [];
+  const files = ctx.filesByItem[itemId] || [];
   const canEdit = !ctx.readOnly && !!ctx.labId;
+  const canAttach = canEdit && ctx.canAttach;
   const unlinkDc = useMutation({
     mutationFn: async (row: DcLink) => {
       const res = await fetch(`${API_BASE}/api/labs/${ctx.labId}/veritascan/checklist/items/${itemId}/policy-links/${row.link_id}`, { method: "DELETE", headers: authHeaders() });
@@ -521,9 +652,10 @@ function ItemEvidence({ itemId, ctx }: { itemId: number; ctx: EvidenceCtx }) {
     onError: (err: Error) => toast({ title: "Could not remove evidence", description: err.message, variant: "destructive" }),
   });
 
-  if (rows.length === 0 && dcRows.length === 0 && !canEdit) return null;
+  if (rows.length === 0 && dcRows.length === 0 && files.length === 0 && !canEdit) return null;
 
   return (
+    <>
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
       <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground mr-0.5">
         <Link2 className="h-3 w-3" />
@@ -587,6 +719,17 @@ function ItemEvidence({ itemId, ctx }: { itemId: number; ctx: EvidenceCtx }) {
           {rows.length === 0 && dcRows.length === 0 ? "Link evidence" : "Add"}
         </button>
       )}
+      {canAttach && (
+        <button
+          type="button"
+          onClick={() => setAttachOpen(true)}
+          className="inline-flex items-center gap-1 rounded-md border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors"
+          data-testid={`evidence-attach-${itemId}`}
+        >
+          <Paperclip className="h-3 w-3" />
+          Attach file
+        </button>
+      )}
       {pickerOpen && ctx.labId && (
         <EvidencePicker
           itemId={itemId}
@@ -598,6 +741,11 @@ function ItemEvidence({ itemId, ctx }: { itemId: number; ctx: EvidenceCtx }) {
         />
       )}
     </div>
+    <ItemFiles itemId={itemId} ctx={ctx} files={files} canEdit={canAttach} />
+    {attachOpen && ctx.labId && (
+      <AttachFilesDialog itemId={itemId} labId={ctx.labId} onClose={() => setAttachOpen(false)} onAttached={ctx.invalidate} />
+    )}
+    </>
   );
 }
 
@@ -1375,13 +1523,32 @@ export default function VeritaScanScanPage() {
     for (const d of dcLinksQuery.data || []) (map[d.checklist_item_id] ??= []).push(d);
     return map;
   }, [dcLinksQuery.data]);
+  // Files attached to the checklist (B21), once for the lab, as the links above.
+  const itemFilesKey = [`/api/labs/${activeLabId}/veritascan/item-files`];
+  const itemFilesQuery = useQuery<ScanItemFile[]>({
+    queryKey: itemFilesKey,
+    enabled: !!activeLabId,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      const res = await fetch(`${API_BASE}/api/labs/${activeLabId}/veritascan/item-files`, { headers: authHeaders() });
+      if (!res.ok) throw new Error(`Failed to load attached files (${res.status})`);
+      return res.json();
+    },
+  });
+  const filesByItem = useMemo(() => {
+    const map: Record<number, ScanItemFile[]> = {};
+    for (const f of itemFilesQuery.data || []) (map[f.checklist_item_id] ??= []).push(f);
+    return map;
+  }, [itemFilesQuery.data]);
   const [openDoc, setOpenDoc] = useState<LinkedDoc | null>(null);
   const evidenceCtx: EvidenceCtx = {
     byItem: evidenceByItem,
     dcByItem,
+    filesByItem,
+    canAttach: !viaSupport,
     labId: activeLabId ?? null,
     readOnly,
-    invalidate: () => { qc.invalidateQueries({ queryKey: coverageKey }); qc.invalidateQueries({ queryKey: dcLinksKey }); },
+    invalidate: () => { qc.invalidateQueries({ queryKey: coverageKey }); qc.invalidateQueries({ queryKey: dcLinksKey }); qc.invalidateQueries({ queryKey: itemFilesKey }); },
     openDoc: setOpenDoc,
   };
 
