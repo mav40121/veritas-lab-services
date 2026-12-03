@@ -93,6 +93,12 @@ const ALWAYS: Record<string, string> = {
   // B22: which procedures a method's competency stands on, and so who owes them, is the lab's own decision.
   "POST /api/labs/:labId/competency/methods/:instrumentId/documents": "link a procedure to a method's competency",
   "DELETE /api/labs/:labId/competency/methods/:instrumentId/documents/:documentId": "unlink a procedure from a method's competency",
+  // B16a: a method's training checklist is the lab's own, and a person's training on it is their record; the trainer and the trainee
+  // each sign as themselves.
+  "PUT /api/labs/:labId/competency/methods/:instrumentId/training-checklist": "write a method's training checklist",
+  "POST /api/labs/:labId/competency/employee/:employeeId/test-system/:instrumentId/training/items/:itemId": "mark a training checklist item done",
+  "DELETE /api/labs/:labId/competency/employee/:employeeId/test-system/:instrumentId/training/items/:itemId": "clear a training checklist item",
+  "POST /api/labs/:labId/competency/employee/:employeeId/test-system/:instrumentId/training/sign": "sign a training checklist as trainer or trainee",
   // B20: who assesses a person's competency is governance of who signs, the laboratory director's or the lab's own decision.
   "PUT /api/labs/:labId/competency/employee/:employeeId/assessors": "assign competency assessors",
   "POST /api/labs/:labId/competency/assessments/bulk-commit": "commit signed competency records",

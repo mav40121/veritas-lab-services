@@ -77,6 +77,12 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
   competency_method_documents: del(`lab_id ${IN("labs")}`),
   // B20: who is assigned to assess whom goes with the lab it was set in (lab_id is never empty).
   competency_assessor_assignments: del(`lab_id ${IN("labs")}`),
+  // B16a: each method's training checklist (every version and its items) and the lab's people's trainings on it, with their marks
+  // and signatures, go with the lab (lab_id is never empty).
+  competency_training_checklist_versions: del(`lab_id ${IN("labs")}`),
+  competency_training_checklist_items: del(`lab_id ${IN("labs")}`),
+  competency_trainings: del(`lab_id ${IN("labs")}`),
+  competency_training_item_marks: del(`lab_id ${IN("labs")}`),
   // VeritaDC documents linked to a checklist item or a finding (server/inspectionLinks.ts) go with the lab, and a finding's
   // links with the finding.
   veritascan_item_policy_links: del(`lab_id ${IN("labs")}`),

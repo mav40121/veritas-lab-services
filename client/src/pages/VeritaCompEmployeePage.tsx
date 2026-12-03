@@ -44,6 +44,7 @@ import type { ObserverState } from "@shared/competencyObservation";
 import { useStaffOwnScope } from "@/hooks/useStaffLogin";
 import { StaffOwnRefusal } from "@/components/StaffOwnCompetency";
 import { LinkedDocumentList } from "@/components/MethodDocuments";
+import { MethodTrainingPanel, TrainingBadge } from "@/components/MethodTraining";
 import CompetencyAssessors from "@/components/CompetencyAssessors";
 
 interface ElementData { num: number; status: string; passed?: boolean; na?: boolean; naJustification?: string; [k: string]: any; }
@@ -344,6 +345,7 @@ export default function VeritaCompEmployeePage() {
                         <span>{ts.analyteCount} analyte{ts.analyteCount === 1 ? "" : "s"}</span>
                       </div>
                       <Badge className={`text-[10px] mt-1 ${TONE[sum.tone]}`} data-testid="method-status">{sum.label}</Badge>
+                      {ts.training && ts.training.state !== "no_checklist" && <div className="mt-1"><TrainingBadge training={ts.training} /></div>}
                     </button>
                   );
                 })}
@@ -368,6 +370,12 @@ export default function VeritaCompEmployeePage() {
                       {/* B22: the VeritaDC procedures linked to this method, and whether this person signed each one's current version. */}
                       <div className="mb-3">
                         <LinkedDocumentList docs={current.linkedDocuments} ownOnly={ownOnly}
+                          manageHref={!evaluatorLocked && !ownOnly ? labRoute(`/veritacomp-app/instrument/${current.instrumentId}`) : null} />
+                      </div>
+                      {/* B16a: this person's training checklist on this method, item by item, signed by the trainer and the trainee. */}
+                      <div className="mb-3">
+                        <MethodTrainingPanel labId={activeLabId!} employeeId={employeeId} employeeName={data.employee.name} ts={current}
+                          canMark={!evaluatorLocked && !ownOnly} ownOnly={ownOnly} onChanged={refresh}
                           manageHref={!evaluatorLocked && !ownOnly ? labRoute(`/veritacomp-app/instrument/${current.instrumentId}`) : null} />
                       </div>
                       {selfEntry && (

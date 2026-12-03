@@ -21,6 +21,7 @@ import { MILESTONE_LABEL, type MethodMilestone } from "@shared/competencySignoff
 import { ELEMENT_NAMES } from "@/lib/competencyElements";
 import { NEEDS_REVIEW, NEEDS_REVIEW_LABEL } from "@shared/competencyStatus";
 import { LinkedDocumentList, MethodDocumentsCard } from "@/components/MethodDocuments";
+import { MethodTrainingPanel, TrainingBadge, TrainingChecklistCard } from "@/components/MethodTraining";
 
 // The one or two fields worth showing at a glance per element (read-only summary).
 const ELEMENT_SUMMARY: Record<number, Array<[string, string]>> = {
@@ -118,6 +119,9 @@ export default function VeritaCompInstrumentPage() {
           {/* B22: the VeritaDC documents behind this method's competency; its people get them to read and sign. */}
           <MethodDocumentsCard labId={activeLabId!} instrumentId={data.instrument.id} readOnly={readOnly} />
 
+          {/* B16a: what a person is trained on for this method, item by item; each person's training is marked on their record. */}
+          <TrainingChecklistCard labId={activeLabId!} instrumentId={data.instrument.id} readOnly={readOnly} />
+
           {people.length === 0 ? (
             <Card><CardContent className="p-6 text-sm text-muted-foreground" data-testid="instrument-empty">
               Assign people to this instrument in VeritaStaff&trade;, and they will appear here.
@@ -138,6 +142,7 @@ export default function VeritaCompInstrumentPage() {
                       </div>
                       {p.employee.title && <div className="text-[11px] text-muted-foreground mt-0.5">{p.employee.title}</div>}
                       <Badge className={`text-[10px] mt-1 ${TONE[sum.tone]}`} data-testid="person-status">{sum.label}</Badge>
+                      {p.testSystem.training && p.testSystem.training.state !== "no_checklist" && <div className="mt-1"><TrainingBadge training={p.testSystem.training} /></div>}
                     </button>
                   );
                 })}
@@ -161,6 +166,8 @@ export default function VeritaCompInstrumentPage() {
                     </div>
                     <MethodSignOffPanel part="status" labId={activeLabId!} employeeId={current.employee.id} employeeName={current.employee.name} ts={ts} readOnly={readOnly} onChanged={refresh} />
                     <LinkedDocumentList docs={ts.linkedDocuments} />
+                    <MethodTrainingPanel labId={activeLabId!} employeeId={current.employee.id} employeeName={current.employee.name} ts={ts}
+                      canMark={!readOnly} onChanged={refresh} />
                     {ts.waived ? (
                       <div className="space-y-2">
                         {(showSigned ? (ts.lastSignoff!.waivedMethods || []) : (ts.waivedMethods || [])).map((m) => (

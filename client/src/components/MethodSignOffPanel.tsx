@@ -31,6 +31,7 @@ import { SignaturePrompt, useSignatureCredential } from "@/components/SignatureP
 import { useCompetencySigner, refreshCompetencyReads } from "@/hooks/useCompetencySigner";
 import { labDayOf } from "@/lib/labDate";
 import { unsignedAtSignoff, signoffWarningText, signoffAcknowledgementText, documentName, type LinkedDocument, type UnsignedAtSignoff } from "@shared/competencyMethodDocuments";
+import { trainingAtSignoff, trainingWarningText, trainingAcknowledgementText, type MethodTraining, type TrainingAtSignoff } from "@shared/competencyTraining";
 
 // BUG-051 (2026-10-14): the Overall Determination from the whole-record form, now on each method's sign-off.
 export type Determination = "pass" | "fail" | "remediation";
@@ -56,6 +57,8 @@ export interface MethodSignoff {
   fingerprint?: string | null; fingerprintHolds?: boolean | null;
   // B22: linked procedures the person hadn't signed at their current version when this was signed, and who acknowledged it.
   sopAcknowledged?: { documents: UnsignedAtSignoff[]; byName: string | null; at: string | null } | null;
+  // B16a: an initial signed while the person's training checklist for the method wasn't complete, and who acknowledged it.
+  trainingAcknowledged?: { training: TrainingAtSignoff | null; byName: string | null; at: string | null } | null;
 }
 export interface MethodSignState {
   instrumentId: number; instrumentName: string; complexity: string; waived?: boolean; department?: string | null;
@@ -74,6 +77,8 @@ export interface MethodSignState {
   groupId?: number | null; groupMembers?: Array<{ id: number; name: string }> | null;
   // B22: the VeritaDC documents linked to this method and where the person stands on each one's current version.
   linkedDocuments?: LinkedDocument[];
+  // B16a: the person's training checklist on this method (shared/competencyTraining.ts).
+  training?: MethodTraining;
   // B20 (shared/competencyAssessors.ts): the assessors assigned to this person for this method, or null when none are (any qualified
   // assessor signs). An inactive one left the lab or no longer qualifies, and can't sign.
   assessors?: Array<{ staffEmployeeId: number; name: string; active: boolean; reason: string | null }> | null;
@@ -159,6 +164,8 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
   // B22 (owner decision 2026-12-02): a linked procedure not signed at its current version warns and doesn't block; the evaluator ticks it.
   const [sopAck, setSopAck] = useState(false);
   const sopUnsigned = unsignedAtSignoff(ts.linkedDocuments);
+  // B16a: the initial competency while the training checklist isn't complete warns and doesn't block; the evaluator ticks it.
+  const [trainingAck, setTrainingAck] = useState(false);
   const cred = useSignatureCredential("competency_method");
   const allowed = milestonesForComplexity(ts.complexity);
 
@@ -175,10 +182,12 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
     setRemediationTargetDate("");
     setTypedName("");
     setSopAck(false);
+    setTrainingAck(false);
     cred.reset();
   }, [ts.instrumentId, employeeId, ts.nextMilestone, eligible.length, me?.staffEmployeeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paper = mode === "paper";
+  const trainingGap = trainingAtSignoff(ts.training, milestone);
   const paperSigner = ts.signers.find((o) => optKey(o) === paperSignerKey) || null;
   // B20: a sign-off from paper dated before the method's assessors were assigned can name anyone who qualifies (the server decides
   // it the same way); dated that day or after, only an assigned assessor or the director or designee.
@@ -207,6 +216,7 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
       const common = {
         milestone, determination, signerInitials: initials,
         ...(sopUnsigned.length ? { acknowledgeUnsignedDocuments: sopAck } : {}),
+        ...(trainingGap ? { acknowledgeIncompleteTraining: trainingAck } : {}),
         remediationPlan: notPass ? remediationPlan : undefined, remediationTargetDate: notPass ? (remediationTargetDate || undefined) : undefined,
       };
       const body = paper
@@ -263,6 +273,7 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
   const nameOk = typedName.trim().length >= 2;
   const signDisabled = sign.isPending || !determination || passBlocked || observerBlocked || !(signer && (paper ? canName(signer) : signer.eligible)) || (notPass && !remediationPlan.trim())
     || (sopUnsigned.length > 0 && !sopAck)
+    || (!!trainingGap && !trainingAck)
     || (paper ? !paperLocation.trim() : (!nameOk || !cred.ready));
   const lbl = "text-[10px] text-muted-foreground uppercase tracking-wide";
   return (
@@ -286,6 +297,11 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
               {last.sopAcknowledged && last.sopAcknowledged.documents.length > 0 && (
                 <div className="text-xs mt-1 text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]" data-testid="method-sop-acknowledged">
                   Signed while {firstName} hadn't signed the current version of {last.sopAcknowledged.documents.map(documentName).join("; ")}. Acknowledged by {last.sopAcknowledged.byName || "the evaluator"}{last.sopAcknowledged.at ? ` on ${fmt(last.sopAcknowledged.at)}` : ""}.
+                </div>
+              )}
+              {last.trainingAcknowledged && (
+                <div className="text-xs mt-1 text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]" data-testid="method-training-acknowledged">
+                  Signed while {firstName}'s training checklist for this method wasn't complete{last.trainingAcknowledged.training?.stateText ? ` (${last.trainingAcknowledged.training.stateText})` : ""}. Acknowledged by {last.trainingAcknowledged.byName || "the evaluator"}{last.trainingAcknowledged.at ? ` on ${fmt(last.trainingAcknowledged.at)}` : ""}.
                 </div>
               )}
               {lastNotPass && (
@@ -466,6 +482,18 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
               <label className="flex items-start gap-2 text-xs cursor-pointer text-amber-900 dark:text-amber-200">
                 <input type="checkbox" className="w-3.5 h-3.5 mt-0.5 shrink-0" checked={sopAck} onChange={(e) => setSopAck(e.target.checked)} data-testid="sop-ack" />
                 <span>{signoffAcknowledgementText(firstName, sopUnsigned.length)}</span>
+              </label>
+            </div>
+          )}
+          {trainingGap && (
+            <div className="rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/20 p-2.5 space-y-2" data-testid="training-warning">
+              <p className="text-xs text-amber-900 dark:text-amber-200 flex items-start gap-1.5">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="[overflow-wrap:anywhere]">{trainingWarningText(firstName, trainingGap)}</span>
+              </p>
+              <label className="flex items-start gap-2 text-xs cursor-pointer text-amber-900 dark:text-amber-200">
+                <input type="checkbox" className="w-3.5 h-3.5 mt-0.5 shrink-0" checked={trainingAck} onChange={(e) => setTrainingAck(e.target.checked)} data-testid="training-ack" />
+                <span>{trainingAcknowledgementText(firstName)}</span>
               </label>
             </div>
           )}

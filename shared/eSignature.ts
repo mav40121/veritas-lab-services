@@ -30,6 +30,10 @@ export const SIGNATURE_PURPOSES = [
   "competency_method",
   "qc_md_cosign",
   "finding_signoff",
+  // B16a: the trainer and the trainee signing a person's training checklist for one method (shared/competencyTraining.ts), each
+  // as themselves.
+  "competency_training_trainer",
+  "competency_training_trainee",
 ] as const;
 export type SignaturePurpose = (typeof SIGNATURE_PURPOSES)[number];
 export const isSignaturePurpose = (p: unknown): p is SignaturePurpose =>
