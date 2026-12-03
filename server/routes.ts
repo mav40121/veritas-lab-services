@@ -945,6 +945,8 @@ import { saveScanItemRows, scanActor, scanExportNotes, scanItemRowsFromBody, SCA
 import { registerVeritaScanCarryRoutes } from "./veritascanCarry";
 import { registerInspectionLinkRoutes } from "./inspectionLinks";
 import { registerScanItemFileRoutes } from "./veritascanItemFiles";
+import { ownTrainingOrEdit, registerOutsideTrainingRoutes } from "./outsideTraining";
+import { detectPhi } from "../shared/phiPatterns";
 import { registerPtEventRoutes } from "./ptEvents";
 import { ptUngradedColumns, registerPtEvaluationRoutes } from "./ptEvaluations";
 import { PT_PROGRAM_HOLDS_RECORDS, ptProgramHoldsRecords, ptResultsHoldRecords } from "./ptRecords";
@@ -28483,19 +28485,27 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // tier2_lab_id=2, while the employee's original lab_id might be 7).
   // Mirror that pattern here so my new document endpoints accept the same
   // employees the rest of VeritaStaff already accepts.
-  app.post("/api/labs/:labId/staff/employees/:id/documents", authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit('veritastaff'), (req: any, res) => {
+  // B16b (server/outsideTraining.ts ownTrainingOrEdit): an editor, or a Staff login adding an outside training record to their own row.
+  app.post("/api/labs/:labId/staff/employees/:id/documents", authMiddleware, labScopeMiddleware, requireWriteAccess, ownTrainingOrEdit({ sqlite: () => (db as any).$client, requireModuleEdit, hasModuleEditAccess }), (req: any, res) => {
     if (!hasStaffAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaStaff™ subscription required" });
     const labId = req.scope.labId;
     const emp = (db as any).$client.prepare(
-      "SELECT id FROM staff_employees WHERE id = ? AND tier2_lab_id = ?"
-    ).get(req.params.id, labId);
+      "SELECT id, first_name, last_name FROM staff_employees WHERE id = ? AND tier2_lab_id = ?"
+    ).get(req.params.id, labId) as any;
     if (!emp) return res.status(404).json({ error: "Employee not found" });
-    const { docType, title, url, storageProvider, expirationDate, credits, activityDate } = req.body || {};
+    const { docType, title, url, storageProvider, expirationDate, credits, activityDate, provider } = req.body || {};
     if (!docType || !STAFF_DOC_TYPES.has(String(docType))) {
       return res.status(400).json({ error: "docType invalid", allowed: Array.from(STAFF_DOC_TYPES) });
     }
-    const cleanUrl = validateDocUrl(url);
-    if (!cleanUrl) return res.status(400).json({ error: "url must be an http(s) URL" });
+    // A Staff login adds outside training (continuing education) to their own record; the other credentials stay the lab's to link.
+    if (req.ownTraining && String(docType) !== "ce_credit") return res.status(403).json({ error: "A staff login adds outside training records only.", code: "STAFF_OUTSIDE_TRAINING_ONLY" });
+    // B16b: an outside training record may carry its certificate as a file instead of a link (attached next), so its link may be blank.
+    const outside = String(docType) === "ce_credit";
+    const cleanUrl = outside && (url === undefined || url === null || String(url).trim() === "") ? "" : validateDocUrl(url);
+    if (cleanUrl === null) return res.status(400).json({ error: "url must be an http(s) URL" });
+    const cleanProvider = outside && typeof provider === "string" ? provider.replace(/\s+/g, " ").trim().slice(0, 200) || null : null;
+    const phiIn = detectPhi([title, cleanProvider].filter((v) => typeof v === "string").join(" "));
+    if (outside && phiIn.length) return res.status(400).json({ error: "That looks like patient information. Give the record without it.", code: "PHI_REFUSED", matched: phiIn });
     // VeritaCEU: continuing-education credits + activity date (only meaningful on
     // ce_credit rows). credits must be a non-negative number if provided.
     let creditsVal: number | null = null;
@@ -28505,11 +28515,19 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       creditsVal = n;
     }
     const now = new Date().toISOString();
+    const row = {
+      doc_type: String(docType), title: typeof title === "string" ? title.trim() || null : null, url: cleanUrl,
+      storage_provider: typeof storageProvider === "string" ? storageProvider.trim() || null : null, expiration_date: typeof expirationDate === "string" ? expirationDate.trim() || null : null,
+      credits: creditsVal, activity_date: typeof activityDate === "string" ? activityDate.trim() || null : null, course_provider: cleanProvider,
+    };
     const result = (db as any).$client.prepare(
-      `INSERT INTO staff_employee_documents (employee_id, doc_type, title, url, storage_provider, expiration_date, created_at, created_by_user_id, credits, activity_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(req.params.id, String(docType), typeof title === "string" ? title.trim() || null : null, cleanUrl, typeof storageProvider === "string" ? storageProvider.trim() || null : null, typeof expirationDate === "string" ? expirationDate.trim() || null : null, now, req.userId ?? null, creditsVal, typeof activityDate === "string" ? activityDate.trim() || null : null);
-    res.json({ id: Number(result.lastInsertRowid) });
+      `INSERT INTO staff_employee_documents (employee_id, doc_type, title, url, storage_provider, expiration_date, created_at, created_by_user_id, credits, activity_date, course_provider)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(req.params.id, row.doc_type, row.title, row.url, row.storage_provider, row.expiration_date, now, req.userId ?? null, row.credits, row.activity_date, row.course_provider);
+    const id = Number(result.lastInsertRowid);
+    logAudit({ userId: req.userId, ownerUserId: req.scope?.lab?.owner_user_id ?? req.userId, module: "veritastaff", action: "create", entityType: "staff_employee_document", entityId: id,
+      entityLabel: `${emp.first_name} ${emp.last_name}: ${row.title || row.doc_type}`, after: { ...row, employee_id: emp.id, lab_id: labId, own_record: !!req.ownTraining }, ipAddress: req.ip });
+    res.json({ id });
   });
 
   app.get("/api/labs/:labId/staff/employees/:id/documents", authMiddleware, labScopeMiddleware, staffOwnRecordOnly("id", rosterOwnIn), (req: any, res) => {
@@ -28520,7 +28538,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     ).get(req.params.id, labId);
     if (!emp) return res.status(404).json({ error: "Employee not found" });
     const docs = (db as any).$client.prepare(
-      `SELECT id, employee_id, doc_type, title, url, storage_provider, expiration_date, created_at, credits, activity_date
+      `SELECT id, employee_id, doc_type, title, url, storage_provider, expiration_date, created_at, credits, activity_date, course_provider, import_id, import_row
        FROM staff_employee_documents
        WHERE employee_id = ?
        ORDER BY created_at DESC`
@@ -28532,12 +28550,17 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!hasStaffAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaStaff™ subscription required" });
     const labId = req.scope.labId;
     const doc = (db as any).$client.prepare(
-      `SELECT d.id FROM staff_employee_documents d
+      `SELECT d.* FROM staff_employee_documents d
        JOIN staff_employees e ON d.employee_id = e.id
        WHERE d.id = ? AND e.tier2_lab_id = ?`
-    ).get(req.params.docId, labId);
+    ).get(req.params.docId, labId) as any;
     if (!doc) return res.status(404).json({ error: "Document not found" });
+    // B16b: a record holding a certificate file keeps it until the file is removed with a reason (server/outsideTraining.ts).
+    const files = ((db as any).$client.prepare("SELECT COUNT(*) AS n FROM outside_training_files WHERE document_id = ? AND removed_at IS NULL").get(doc.id) as any).n;
+    if (files) return res.status(409).json({ error: "This record has a certificate file. Remove the file first, with a reason.", code: "HAS_CERTIFICATE_FILE", files });
     (db as any).$client.prepare("DELETE FROM staff_employee_documents WHERE id = ?").run(req.params.docId);
+    logAudit({ userId: req.userId, ownerUserId: req.scope?.lab?.owner_user_id ?? req.userId, module: "veritastaff", action: "delete", entityType: "staff_employee_document", entityId: doc.id,
+      entityLabel: doc.title || doc.doc_type, before: { ...doc, lab_id: labId }, ipAddress: req.ip });
     res.json({ ok: true });
   });
 
@@ -28560,7 +28583,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const inCycle = whenIso >= cycleStartIso;
       const credits = typeof r.credits === "number" ? r.credits : 0;
       if (inCycle) earned += credits;
-      entries.push({ id: r.id, title: r.title, url: r.url, credits, activityDate: r.activity_date, createdAt: r.created_at, inCycle });
+      // B16b: an outside training record's provider, expiration and the file import it came from ride along (null when not read).
+      entries.push({ id: r.id, title: r.title, url: r.url, credits, activityDate: r.activity_date, createdAt: r.created_at, inCycle,
+        provider: r.course_provider ?? null, expirationDate: r.expiration_date ?? null, importId: r.import_id ?? null, importRow: r.import_row ?? null, importFile: r.import_file ?? null });
     }
     earned = Math.round(earned * 100) / 100;
     const remaining = Math.max(0, Math.round((required - earned) * 100) / 100);
@@ -28629,11 +28654,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
 
     const rows = (db as any).$client.prepare(
-      `SELECT id, title, url, credits, activity_date, created_at
-       FROM staff_employee_documents
-       WHERE employee_id = ? AND doc_type = 'ce_credit'
-       ORDER BY COALESCE(activity_date, created_at) DESC`
-    ).all(req.params.id) as any[];
+      `SELECT d.id, d.title, d.url, d.credits, d.activity_date, d.created_at, d.course_provider, d.expiration_date, d.import_id, d.import_row, i.file_name AS import_file
+       FROM staff_employee_documents d LEFT JOIN outside_training_imports i ON i.id = d.import_id AND i.lab_id = ?
+       WHERE d.employee_id = ? AND d.doc_type = 'ce_credit'
+       ORDER BY COALESCE(d.activity_date, d.created_at) DESC`
+    ).all(labId, req.params.id) as any[];
 
     const s = computeCeuSummary(rows, required, cycleMonths);
     res.json({
@@ -28880,6 +28905,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       res.status(500).json({ error: "PDF generation failed" });
     }
   });
+
+  // B16b: outside training records' certificate files and the bulk import from a learning system (server/outsideTraining.ts).
+  registerOutsideTrainingRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, hasStaffAccess });
 
   // ── EMPLOYEE INSTRUMENT ASSIGNMENT (PR D, 2026-06-05) ──────────────────
   //
@@ -37782,6 +37810,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM veritascan_custom_item_status WHERE custom_item_id IN (SELECT id FROM veritascan_custom_items WHERE lab_id = ?)").run(id);
       sqlite.prepare("DELETE FROM veritascan_custom_items WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM veritaceu_requirement_profiles WHERE lab_id = ?").run(id);
+      // B16b: outside training certificate files, file imports and the remembered column mapping (server/outsideTraining.ts).
+      sqlite.prepare("DELETE FROM outside_training_files WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM outside_training_imports WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM outside_training_import_mappings WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM intacct_export_config WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM organization_billing_line_items WHERE lab_id = ?").run(id);
       // Roll-up groups (server/rollupGroups.ts): the lab leaves every grouping; the groups themselves stay.

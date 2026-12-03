@@ -73,6 +73,12 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/qc/file-imports": "import QC results",
   "POST /api/labs/:labId/qc/file-imports/:id/undo": "take back a QC import",
   "PUT /api/labs/:labId/qc/sigma/allowable-error": "set an allowable error",
+  // B16b outside training (server/outsideTraining.ts): a certificate file carries the uploader's word that it holds no patient information,
+  // and loading people's training records from a file, or taking a load back, is the laboratory's own work.
+  "POST /api/labs/:labId/staff/employees/:id/documents/:docId/files": "attach a certificate to a training record",
+  "POST /api/labs/:labId/staff/employees/:id/documents/:docId/files/:fileId/remove": "remove a training record's certificate",
+  "POST /api/labs/:labId/veritaceu/imports": "import outside training records",
+  "POST /api/labs/:labId/veritaceu/imports/:id/undo": "take back an outside training import",
   "PUT /api/labs/:labId/qc/sigma/peer-mean": "record a peer mean",
   // QCVS: correcting a lot's manufacturer values changes how the lab's next runs are judged, so it is the lab's own (server/qcLotValueSheet.ts).
   "POST /api/labs/:labId/qc/control-lots/:id/manufacturer-values": "correct a QC lot's manufacturer values",
