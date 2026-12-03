@@ -717,7 +717,7 @@ function PIPlanTab({ readOnly, departments }: { readOnly: boolean; departments: 
           {plan && (
             <div className="flex items-center gap-2 flex-wrap">
               {planUnsaved && <span className="text-xs text-muted-foreground" data-testid="pi-plan-print-unsaved">Save the plan to include your changes in the printout.</span>}
-              <Button size="sm" variant="outline" onClick={() => window.print()} data-testid="pi-plan-print">
+              <Button size="sm" variant="outline" onClick={() => window.print()} data-testid="pi-plan-print" data-fn="export">
                 <Printer size={14} className="mr-1.5" />Print / Save as PDF
               </Button>
             </div>
@@ -769,7 +769,7 @@ function PIPlanTab({ readOnly, departments }: { readOnly: boolean; departments: 
                     {!readOnly && (
                       <div className="flex gap-1 shrink-0">
                         <Button size="sm" variant="ghost" onClick={() => openEditPrio(p)}><Edit2 size={13} /></Button>
-                        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeletePrio(p)}><Trash2 size={13} /></Button>
+                        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeletePrio(p)} data-fn="delete"><Trash2 size={13} /></Button>
                       </div>
                     )}
                   </div>
@@ -1917,7 +1917,7 @@ function VeritaQAForLab() {
                                   </Button>
                                 );
                               })()}
-                              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handlePiReport(m)} disabled={reportingId === m.id} title="Print monthly report (PDF)" data-testid={`pi-report-${m.id}`}>
+                              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handlePiReport(m)} disabled={reportingId === m.id} title="Print monthly report (PDF)" data-testid={`pi-report-${m.id}`} data-fn="export">
                                 <FileText size={13} className={reportingId === m.id ? "animate-pulse" : ""} />
                               </Button>
                               {activeLabId && m.scope === "lab" && savedEntry && (links.length > 0 || status === "red" || status === "yellow") && (
@@ -1936,7 +1936,7 @@ function VeritaQAForLab() {
                                   <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEditMetric(m)} disabled={readOnly}>
                                     <Edit2 size={13} />
                                   </Button>
-                                  <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteMetricTarget(m)} disabled={readOnly}>
+                                  <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteMetricTarget(m)} disabled={readOnly} data-fn="delete">
                                     <Trash2 size={13} />
                                   </Button>
                                 </>

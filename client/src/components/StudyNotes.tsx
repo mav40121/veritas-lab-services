@@ -100,6 +100,7 @@ export function StudyNotes({ labId, studyId, readOnly }: { labId: number; studyI
                         if (confirm("Remove this note? It will show as removed.")) removeNote.mutate(n.id);
                       }}
                       data-testid={`study-note-delete-${n.id}`}
+                      data-fn="delete"
                     >
                       <Trash2 size={13} />
                     </Button>

@@ -2140,6 +2140,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => downloadDoc(doc)}
+                            data-fn="export"
                           >
                             <Download size={12} className="mr-1" /> Download
                           </Button>
@@ -2157,6 +2158,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                                 archiveMutation.mutate(doc.id);
                               }
                             }}
+                            data-fn="delete"
                           >
                             <Archive size={12} />
                           </Button>
@@ -2763,7 +2765,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                       >
                         References: {r.title}
                       </button>
-                      <Button hidden={isReadOnly || outsideManuals(viewDoc?.manual_id)} size="sm" variant="ghost" className="h-6 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300" onClick={() => removeLinkMutation.mutate(r.link_id)} disabled={removeLinkMutation.isPending} title="Remove link">
+                      <Button hidden={isReadOnly || outsideManuals(viewDoc?.manual_id)} size="sm" variant="ghost" className="h-6 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300" onClick={() => removeLinkMutation.mutate(r.link_id)} data-fn="delete" disabled={removeLinkMutation.isPending} title="Remove link">
                         <Trash2 size={12} />
                       </Button>
                     </div>
@@ -2806,6 +2808,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                 onClick={() => downloadSignatureReport(viewDoc)}
                 disabled={downloadingSigReport}
                 data-testid="signature-report-button"
+                data-fn="export"
                 title="Download the combined signature report: director sign-off, the full attestation roster, and staff login signatures, as one Excel workbook."
               >
                 <FileSpreadsheet size={14} className="mr-1" />
@@ -3042,6 +3045,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             }
                           }}
                           data-testid={`policy-note-delete-${n.id}`}
+                          data-fn="delete"
                         >
                           <Trash2 size={13} />
                         </Button>
@@ -3688,6 +3692,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                 size="sm"
                 variant="outline"
                 onClick={() => downloadSignatureReport(trackerDoc)}
+                data-fn="export"
                 disabled={downloadingSigReport}
                 title="Download the combined signature report as an Excel workbook."
               >
@@ -3755,6 +3760,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                           variant="ghost"
                           className="h-7 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
                           onClick={() => removeApproverMutation.mutate(a.id)}
+                          data-fn="delete"
                           disabled={removeApproverMutation.isPending}
                           title="Remove"
                         >

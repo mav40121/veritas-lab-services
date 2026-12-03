@@ -281,7 +281,7 @@ export default function VeritaPTEnrollmentsPage() {
                   {!isReadOnly && (
                     <td className="py-2 pr-3 text-right">
                       <ConfirmDialog title="Remove Enrollment?" message="Remove this PT enrollment? Your coverage analysis will be updated." confirmLabel="Remove" onConfirm={() => handleRemove(e.id)}>
-                        <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-500 hover:text-red-700" aria-label={`Remove ${e.program_name}`}>
+                        <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-500 hover:text-red-700" aria-label={`Remove ${e.program_name}`} data-fn="delete">
                           <Trash2 size={13} />
                         </Button>
                       </ConfirmDialog>

@@ -1194,6 +1194,7 @@ function ProgramListView() {
           <Button
             variant="outline"
             onClick={() => setBundleOpen(true)}
+            data-fn="export"
             title="Bundle all locked competency PDFs + an Index workbook into one zip"
           >
             <Archive className="h-4 w-4 mr-1.5" />
@@ -1207,6 +1208,7 @@ function ProgramListView() {
             <Button
               variant="outline"
               onClick={() => setBulkImportOpen(true)}
+              data-fn="import"
               disabled={readOnly}
               title="Load past competency dates from a template filled in with your people and methods"
             >
@@ -1919,7 +1921,7 @@ function DeleteConfirmDialog({ name, recordCount, quizCount, onDelete }: { name:
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setFailure(null); }}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0" title="Delete" data-testid="program-delete">
+        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0" title="Delete" data-testid="program-delete" data-fn="delete">
           <Trash2 className="h-4 w-4" />
         </Button>
       </DialogTrigger>
@@ -3060,7 +3062,7 @@ function AssessmentsTab({ program, onNewAssessment, onEdit }: { program: Program
                   >
                     Audit
                   </Button>
-                  <Button variant="ghost" size="icon" className="h-8 w-8" title="Download PDF" onClick={() => downloadPdf(a.id)} data-testid="assessment-pdf">
+                  <Button variant="ghost" size="icon" className="h-8 w-8" title="Download PDF" onClick={() => downloadPdf(a.id)} data-testid="assessment-pdf" data-fn="export">
                     <FileDown className="h-4 w-4" />
                   </Button>
                   <ConfirmDialog
@@ -3069,7 +3071,7 @@ function AssessmentsTab({ program, onNewAssessment, onEdit }: { program: Program
                     confirmLabel="Delete"
                     onConfirm={() => deleteAssessment(a.id)}
                   >
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" title="Delete" hidden={isReadOnly}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" title="Delete" hidden={isReadOnly} data-fn="delete">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </ConfirmDialog>
@@ -3417,7 +3419,7 @@ function AssessmentDocumentsDialog({ assessmentId, programType, onClose }: { ass
                             confirmLabel="Unlink"
                             onConfirm={() => deleteDoc(d.id)}
                           >
-                            <Button variant="ghost" size="icon" className="h-6 w-6 ml-auto text-muted-foreground hover:text-destructive shrink-0" title="Unlink" hidden={isReadOnly}>
+                            <Button variant="ghost" size="icon" className="h-6 w-6 ml-auto text-muted-foreground hover:text-destructive shrink-0" title="Unlink" hidden={isReadOnly} data-fn="delete">
                               <Trash2 size={11} />
                             </Button>
                           </ConfirmDialog>
@@ -3638,7 +3640,7 @@ function EmployeesTab({ employees, programId, programName, notApplicable }: { em
                         confirmLabel="Deactivate everywhere"
                         onConfirm={() => deactivate(emp.id)}
                       >
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" title="Deactivate in every competency program" aria-label={`Deactivate ${emp.name} in every competency program`} data-testid={`deactivate-${emp.id}`}>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" title="Deactivate in every competency program" aria-label={`Deactivate ${emp.name} in every competency program`} data-testid={`deactivate-${emp.id}`} data-fn="delete">
                           <X size={14} />
                         </Button>
                       </ConfirmDialog>
@@ -5547,6 +5549,7 @@ function QuizCardWithAssignStatus({
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                data-fn="delete"
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -5780,6 +5783,7 @@ function QuizResultsDialog({ quizId, onClose }: { quizId: number; onClose: () =>
                                 className="h-6 text-xs text-muted-foreground"
                                 onClick={() => { setVoidFor(a.result_id); setVoidReason(""); }}
                                 data-testid={`quiz-void-btn-${a.result_id}`}
+                                data-fn="delete"
                               >
                                 Void
                               </Button>

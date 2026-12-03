@@ -194,7 +194,7 @@ export function EquipmentHistoryDialog({ labId, equipment, canEdit, canRecord, o
                       {ev.earlier_versions.length > 0 && <Button size="sm" variant="ghost" onClick={() => toggle(ev.id)} data-testid={`history-earlier-${ev.id}`}>{open.has(ev.id) ? "Hide the original" : `Show the original${ev.earlier_versions.length > 1 ? ` and ${ev.earlier_versions.length - 1} correction${ev.earlier_versions.length === 2 ? "" : "s"}` : ""}`}</Button>}
                       {live && canRecord && (mine || canEdit) && attachTo !== ev.id && <Button size="sm" variant="ghost" onClick={() => setAttachTo(ev.id)} data-testid={`history-attach-${ev.id}`}>Attach a file</Button>}
                       {live && canEdit && <Button size="sm" variant="ghost" onClick={() => setCorrecting(ev)} data-testid={`history-correct-${ev.id}`}>Correct</Button>}
-                      {live && canEdit && <Button size="sm" variant="ghost" onClick={() => { setPutBack(false); setVoiding(ev); }} data-testid={`history-void-${ev.id}`}>Void</Button>}
+                      {live && canEdit && <Button size="sm" variant="ghost" onClick={() => { setPutBack(false); setVoiding(ev); }} data-testid={`history-void-${ev.id}`} data-fn="delete">Void</Button>}
                     </div>
                     {open.has(ev.id) && (
                       <div className="mt-2 pl-3 border-l space-y-2" data-testid={`history-versions-${ev.id}`}>

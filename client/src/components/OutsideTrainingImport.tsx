@@ -154,7 +154,7 @@ export function OutsideTrainingImport({ labId }: { labId: number | null }) {
               <div className="min-w-0 flex-1">
                 <label className="text-xs font-medium" htmlFor="ot-import-file">File</label>
                 <Input id="ot-import-file" ref={input} type="file" accept=".csv,.txt,.xlsx" className="h-9 text-xs mt-1"
-                  onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); setInfo(null); setMapping(null); setPreview(null); setChoices({}); if (f) inspect(f); }} data-testid="ot-import-file" />
+                  onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); setInfo(null); setMapping(null); setPreview(null); setChoices({}); if (f) inspect(f); }} data-testid="ot-import-file" data-fn="import" />
                 <p className="text-[11px] text-muted-foreground mt-1">CSV or Excel (.xlsx), up to {setup.max_mb} MB and {num(setup.max_rows)} rows. A file holding patient information is refused.</p>
               </div>
               {file && <Button variant="outline" size="sm" onClick={clearFile}>Start over</Button>}
@@ -207,7 +207,7 @@ export function OutsideTrainingImport({ labId }: { labId: number | null }) {
                     </table>
                   </div>
                 )}
-                <Button onClick={runPreview} disabled={!!busy} data-testid="ot-import-preview">{busy === "preview" ? "Reading..." : preview ? "Preview again" : "Preview"}</Button>
+                <Button onClick={runPreview} disabled={!!busy} data-testid="ot-import-preview" data-fn="import">{busy === "preview" ? "Reading..." : preview ? "Preview again" : "Preview"}</Button>
               </div>
             )}
 
@@ -268,7 +268,7 @@ export function OutsideTrainingImport({ labId }: { labId: number | null }) {
                 {shownRows.length > 300 && <p className="text-xs text-muted-foreground">The first 300 of {num(shownRows.length)} are shown.</p>}
                 <div className="flex flex-wrap items-center gap-3">
                   {preview.can_import && canImport
-                    ? <Button onClick={runImport} disabled={!!busy || !preview.counts.ready} data-testid="ot-import-run">{busy === "import" ? "Importing..." : `Import ${plural(preview.counts.ready, "record")}`}</Button>
+                    ? <Button onClick={runImport} disabled={!!busy || !preview.counts.ready} data-testid="ot-import-run" data-fn="import">{busy === "import" ? "Importing..." : `Import ${plural(preview.counts.ready, "record")}`}</Button>
                     : <p className="text-sm text-muted-foreground">Veritas support can look at the preview. Someone in the laboratory imports the records.</p>}
                   {preview.counts.duplicate + preview.counts.unplaced > 0 && <span className="text-xs text-muted-foreground">{num(preview.counts.duplicate)} duplicate and {num(preview.counts.unplaced)} that can't be placed will be left out.</span>}
                 </div>
@@ -294,7 +294,7 @@ export function OutsideTrainingImport({ labId }: { labId: number | null }) {
                     : <div className="text-xs text-muted-foreground mt-0.5">{plural(i.records_on_file, "record")} on file.</div>}
                 </div>
                 {canImport && !i.undone_at && i.records_on_file > 0 && (
-                  <Button size="sm" variant="outline" onClick={() => startUndo(i)} data-testid={`ot-import-undo-${i.id}`}>Take back</Button>
+                  <Button size="sm" variant="outline" onClick={() => startUndo(i)} data-testid={`ot-import-undo-${i.id}`} data-fn="import">Take back</Button>
                 )}
               </CardContent>
             </Card>

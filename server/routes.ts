@@ -89,12 +89,14 @@ import { applyLicenseToExcelJS } from "./licenseStamp";
 import { resolveLegacyLabId as sharedResolveLegacyLabId, ownerMatchCounts, ownerRowInReach, isOlderSeatDate, editRefusedInRecordLab, moduleEditInLab } from "./labAccessGuard";
 import { adminSeatLabId, editSeatInLab, labForNewAccountSeat, legacySeatForUser, managesLab, seatForRequest, seatInLabOrderSql, seatInLabSql, seatTypeInLabSql, staffLabForRequest, staffOnlyInLab, stampLablessSeatLab } from "./seatContext";
 import { auditInvite, endInviteDesignation, inviteEmailForAccount, inviteLabId, inviteRoleLabel, memberInviteRefusal, recordInviteDesignation, registerLabInviteRoutes, rosterEntryTaken, staffInviteRefusal } from "./labInvites";
-import { effectiveSeatPermission, staffSeatEditRefusal } from "@shared/seatEditRule";
+import { effectiveSeatPermission, isReadOnlySeatType, staffSeatEditRefusal } from "@shared/seatEditRule";
 import { hiddenModuleForOtherRoute, hiddenModuleForRequest, hiddenModulesInLab } from "./moduleVisibility";
 import { dcManualLimitFor, dcManualRefusal, inLimit as inManualLimit, outsideLimit as outsideManualLimit } from "./dcManualLimit";
 import { BAD_MANUALS, LAB_WIDE_CHANGE_MESSAGE, MANUAL_NOT_ALLOWED, seatManualLimit } from "@shared/dcManualLimit";
 import { cleanRoleName, ROLE_NAME_MAX } from "@shared/roleName";
 import { badModuleSetting, MANAGER_SEES_ALL, MANAGER_SEES_ALL_MESSAGE, MODULE_HIDDEN, moduleHiddenMessage, seatHiddenModules } from "@shared/moduleVisibility";
+import { functionOffForOtherRoute, functionOffForRequest, functionsOffInLab, requireFunction, sendFunctionRefusal, withKeptFunctions } from "./functionPermissions";
+import { BAD_FUNCTION_SETTING, badFunctionSetting, FUNCTIONS_WRITER_SEAT_ONLY, FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE, MANAGER_HAS_ALL_FUNCTIONS, MANAGER_HAS_ALL_FUNCTIONS_MESSAGE, storedFunctions } from "@shared/functionPermissions";
 import { staffSeatEditCounts } from "./staffSeatEditCounts";
 import { seatFactsForUser } from "./seatFacts";
 import { checkAuthToken, verifySessionJwt, issueSession, endSessions, touchSession, issuePurposeToken, verifyPurposeToken, describeDevice, clientIp } from "./sessionAuth";
@@ -1234,6 +1236,11 @@ function authMiddleware(req: any, res: any, next: any) {
     // lab the request could land in (server/moduleVisibility.ts hiddenModuleForOtherRoute).
     const hiddenModule = hiddenModuleForOtherRoute((db as any).$client, req);
     if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
+
+    // B24: export, import or delete turned off for this person (shared/functionPermissions.ts). A lab route that runs
+    // labScopeMiddleware is judged there; every other route here, over every lab the request could land in.
+    const offFunction = functionOffForOtherRoute((db as any).$client, req);
+    if (offFunction) return sendFunctionRefusal(res, offFunction);
 
     // Fallback active-lab scope for UNSCOPED routes. labScopeMiddleware only runs on
     // /api/labs/:labId/* routes, where it sets req.scope.lab (with the lab's plan +
@@ -3976,7 +3983,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const staffRefusal = staffSeatEditRefusal(seat.seat_type, permissions);
     if (staffRefusal) return res.status(400).json(staffRefusal);
     const before = seat.permissions;
-    const after = JSON.stringify(permissions);
+    // B24: a repair that doesn't name the export, import and delete switches keeps what the seat holds.
+    const after = JSON.stringify(permissions.functions !== undefined ? permissions : withKeptFunctions(permissions, seat.permissions, seat.seat_type));
     sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(after, Number(seatId));
     console.log(`[admin/set-seat-permissions] seatId=${seatId} email=${seat.seat_email} owner=${seat.owner_user_id} permissions: ${before} -> ${after}`);
     logAudit({ userId: 0, ownerUserId: seat.owner_user_id, module: "admin", action: "update", entityType: "seat.permissions", entityId: Number(seatId), entityLabel: `Veritas admin changed seat permissions for ${seat.seat_email}`, before: (() => { try { return JSON.parse(before || "{}"); } catch { return before; } })(), after: permissions, ipAddress: req.ip });
@@ -8127,6 +8135,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to here, or null for every manual
       // (server/dcManualLimit.ts). The VeritaDC screens leave out changes outside them; the server refuses them either way.
       dcManualLimit: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? null : (() => { const l = dcManualLimitFor((db as any).$client, req.userId, m.lab_id); return l ? [...l.ids] : null; })(),
+      // B24: export, import or delete turned off for this person here (server/functionPermissions.ts); the screens hide those
+      // controls and the server refuses them. Empty for owners, admins, Veritas support, view-only seats and Staff logins.
+      functionsOff: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? [] : functionsOffInLab((db as any).$client, req.userId, m.lab_id),
       permissions: (() => { try { return JSON.parse(m.permissions_json || '{}'); } catch { return {}; } })(),
       isPrimaryLab: !!m.is_primary_lab,
       isAccountHomeLab: homeLabId != null && Number(m.lab_id) === homeLabId,
@@ -8414,6 +8425,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // routes but the few lookups other modules' screens make (shared/moduleVisibility.ts KEPT_READS). Owners and admins pass.
     const hiddenModule = hiddenModuleForRequest(sqlite, req, labId, role);
     if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
+
+    // B24: export, import or delete turned off for this person in this lab (server/functionPermissions.ts), for every route
+    // whose path says it (shared/functionPermissions.ts routeFunction). Owners, admins and Veritas support pass.
+    const offFunction = functionOffForRequest(sqlite, req, labId, role);
+    if (offFunction) return sendFunctionRefusal(res, offFunction);
 
     // Per-lab time zone: this request's dates are the lab's calendar days.
     setRequestLabTz(labTimeZoneById(sqlite, labId));
@@ -12595,16 +12611,30 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         return res.status(400).json({ error: "The lab's owner and its admins edit every manual.", code: MANAGER_SEES_ALL });
       }
     }
+    // B24: the function switches (shared/functionPermissions.ts): export, import and delete, each on (true) or off (false); only
+    // off is stored. A save that doesn't name them keeps what the seat holds, so no other screen turns one back on. Never off for
+    // the lab's owner or an admin, and only on a writer seat: a view-only seat and a Staff login keep today's rules.
+    let toStore: Record<string, unknown> = { ...(permissions as any) };
+    if ((permissions as any).functions !== undefined) {
+      const bad = badFunctionSetting((permissions as any).functions) ?? (typeof (permissions as any).mode !== "string" ? "functions go with a module mode (Edit all, View all or custom)." : null);
+      if (bad) return res.status(400).json({ error: bad, code: BAD_FUNCTION_SETTING });
+      const off = storedFunctions((permissions as any).functions);
+      if (off && managesLab(sqlite, Number(member.user_id), req.scope.labId)) return res.status(400).json({ error: MANAGER_HAS_ALL_FUNCTIONS_MESSAGE, code: MANAGER_HAS_ALL_FUNCTIONS });
+      if (off && isReadOnlySeatType(seat.seat_type)) return res.status(400).json({ error: FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE, code: FUNCTIONS_WRITER_SEAT_ONLY });
+      if (off) toStore.functions = off; else delete toStore.functions;
+    } else {
+      toStore = withKeptFunctions(toStore, seat.permissions, seat.seat_type);
+    }
     const before = seat.permissions;
-    const after = JSON.stringify(permissions);
+    const after = JSON.stringify(toStore);
     sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(after, seat.id);
     console.log(`[labs/${req.scope.labId}/members/${memberId}/permissions PATCH] seatId=${seat.id} email=${member.email} permissions: ${before} -> ${after} (by user_id=${req.userId})`);
     if (before !== after) {
       let beforeObj: any = null;
       try { beforeObj = JSON.parse(before || "{}"); } catch { beforeObj = before; }
-      logAudit({ userId: req.userId, ownerUserId: lab.owner_user_id, module: "account", action: "update", entityType: "lab_member.permissions", entityId: member.user_id, entityLabel: `${member.email}: module permissions changed in lab ${req.scope.labId}`, before: beforeObj, after: permissions, ipAddress: req.ip });
+      logAudit({ userId: req.userId, ownerUserId: lab.owner_user_id, module: "account", action: "update", entityType: "lab_member.permissions", entityId: member.user_id, entityLabel: `${member.email}: module permissions changed in lab ${req.scope.labId}`, before: beforeObj, after: toStore, ipAddress: req.ip });
     }
-    res.json({ ok: true, membershipId: memberId, seatId: seat.id, before, after: permissions });
+    res.json({ ok: true, membershipId: memberId, seatId: seat.id, before, after: toStore });
   });
 
   // DELETE /api/labs/:labId/members/:memberId — remove a member from the lab.
@@ -12814,6 +12844,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     } catch {
       return res.status(401).json({ error: "Invalid or expired session" });
     }
+    // B24: this route checks sign-in itself, so it asks the export switch itself (server/functionPermissions.ts).
+    if (!requireFunction((db as any).$client, req, res, "export", payload.userId)) return;
 
     // Resolve the active lab from the CALLER (X-Active-Lab-Id / body.lab_id),
     // membership-validated, seat-aware, with a home-lab fallback. The old code
@@ -13787,6 +13819,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B14c: the files imported into the form since it opened (server/studyFileImport.ts), recorded after the save.
     const fileImports = fileImportClaimsOf(req.body);
     if (fileImports.error) return res.status(400).json({ error: fileImports.error, code: "BAD_FILE_IMPORTS" });
+    // B24: a save that brings in a file import needs Import from files (server/functionPermissions.ts); a save without one does not.
+    if (fileImports.claims.length && !requireFunction((db as any).$client, req, res, "import")) return;
     // 2026-10-14 (Michael): a lab no longer needs a CLIA number to finalize a study. The report header prints
     // "CLIA: Not on file" until one is entered (CLAUDE.md section 5). The cliaGate block that stood here kept labs
     // without a CLIA from working in demos.
@@ -13892,6 +13926,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B14c: files imported into the form since it opened are added to the study's records (server/studyFileImport.ts).
     const fileImports = fileImportClaimsOf(req.body);
     if (fileImports.error) return res.status(400).json({ error: fileImports.error, code: "BAD_FILE_IMPORTS" });
+    // B24: a save that brings in a file import needs Import from files (server/functionPermissions.ts); a save without one does not.
+    if (fileImports.claims.length && !requireFunction((db as any).$client, req, res, "import")) return;
     // B14a: a locked lab's acceptance criteria. A save that keeps the stored criterion always passes (server/labAcceptanceCriteria.ts).
     const critGate = studySaveGate(req, existing);
     if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
@@ -14620,6 +14656,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           }
         }
       }
+      // B24: this route checks sign-in itself, so it asks the export switch itself (server/functionPermissions.ts).
+      if (resolvedUserId && !requireFunction((db as any).$client, req, res, "export", resolvedUserId)) return;
 
       if (cliaLabName) { (study as any)._labName = cliaLabName; }
       // B14a: a locked criterion set aside prints from the study's own row in the signed-in lab, never from the request body.
@@ -33774,14 +33812,15 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const staffRefusal = staffSeatEditRefusal(seat.seat_type, permissions || {});
     if (staffRefusal) return res.status(400).json(staffRefusal);
 
-    const permJson = JSON.stringify(permissions || {});
+    // B24: the export, import and delete switches are set per lab on the Members page; a save here keeps what the seat holds.
+    const permJson = JSON.stringify(withKeptFunctions(permissions && typeof permissions === "object" ? permissions : {}, seat.permissions, seat.seat_type));
     (db as any).$client.prepare(
       "UPDATE user_seats SET permissions = ? WHERE id = ?"
     ).run(permJson, seatId);
     if (seat.permissions !== permJson) {
       let beforeObj: any = null;
       try { beforeObj = JSON.parse(seat.permissions || "{}"); } catch { beforeObj = seat.permissions; }
-      logAudit({ userId: req.userId, ownerUserId: req.userId, module: "account", action: "update", entityType: "seat.permissions", entityId: seatId, entityLabel: `${seat.seat_email}: seat permissions changed`, before: beforeObj, after: permissions || {}, ipAddress: req.ip });
+      logAudit({ userId: req.userId, ownerUserId: req.userId, module: "account", action: "update", entityType: "seat.permissions", entityId: seatId, entityLabel: `${seat.seat_email}: seat permissions changed`, before: beforeObj, after: JSON.parse(permJson), ipAddress: req.ip });
     }
 
     res.json({ ok: true, seatId, permissions });

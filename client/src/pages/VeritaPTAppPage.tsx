@@ -773,6 +773,7 @@ export default function VeritaPTAppPage() {
                                 variant="ghost"
                                 size="sm"
                                 className="h-7 w-7 p-0 text-red-500 hover:text-red-700"
+                                data-fn="delete"
                               >
                                 <Trash2 size={13} />
                               </Button>

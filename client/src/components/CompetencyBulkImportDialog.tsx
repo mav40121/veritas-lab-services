@@ -179,7 +179,7 @@ function MethodHistoryImport({ labId, onDone }: { labId: number; onDone: () => v
       <div className="border border-border rounded-md p-3">
         <div className="text-sm mb-2"><strong>Step 2.</strong> Type the date of each person's last competency and who evaluated it. Check Type: it says Annual, except for people hired in the last year, who need Initial, 6-month or Annual picked. Leave a row blank if you have no record. Then upload it. Nothing is saved until you confirm.</div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex-1 min-w-[12rem] flex items-center gap-2 border border-dashed border-border rounded-md px-3 py-2 cursor-pointer hover:border-primary/50">
+          <label className="flex-1 min-w-[12rem] flex items-center gap-2 border border-dashed border-border rounded-md px-3 py-2 cursor-pointer hover:border-primary/50" data-fn="import">
             <FileSpreadsheet size={16} className="text-muted-foreground" />
             <input type="file" accept=".xlsx" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} data-testid="method-history-file" />
             <span className="text-sm truncate">{file ? file.name : "Click to pick your filled-in template"}</span>
@@ -355,7 +355,7 @@ function ProgramRecordsImport({ labId, onDone }: { labId: number; onDone: () => 
           <div className="border border-border rounded-md p-3">
             <div className="text-sm mb-2"><strong>Step 2.</strong> Upload the filled-in xlsx. Server validates without writing.</div>
             <div className="flex items-center gap-2">
-              <label className="flex-1 flex items-center gap-2 border border-dashed border-border rounded-md px-3 py-2 cursor-pointer hover:border-primary/50">
+              <label className="flex-1 flex items-center gap-2 border border-dashed border-border rounded-md px-3 py-2 cursor-pointer hover:border-primary/50" data-fn="import">
                 <FileSpreadsheet size={16} className="text-muted-foreground" />
                 <input
                   type="file"

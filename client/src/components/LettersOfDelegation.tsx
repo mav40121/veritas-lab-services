@@ -195,7 +195,7 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
                     )}
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
-                    <Button variant="ghost" size="sm" title="Download PDF" onClick={() => downloadPdf(l)}><Download size={15} /></Button>
+                    <Button variant="ghost" size="sm" title="Download PDF" onClick={() => downloadPdf(l)} data-fn="export"><Download size={15} /></Button>
                     {canPrepare && l.status === "draft" && <Button variant="ghost" size="sm" title="Edit draft" onClick={() => openEdit(l)} data-testid={`edit-delegation-${l.id}`}><Pencil size={15} /></Button>}
                     {canPrepare && l.status === "draft" && (
                       <ConfirmDialog title="Discard this draft?" message={`This deletes the unsigned draft for ${l.delegate_name}. Nothing has been signed, so no record is lost.`} confirmLabel="Discard" onConfirm={() => discardMut.mutate(l.id)}>

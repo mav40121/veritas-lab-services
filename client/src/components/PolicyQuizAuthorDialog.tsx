@@ -191,6 +191,7 @@ export function PolicyQuizAuthorDialog({ labId, documentId, documentTitle, open,
                     variant="ghost"
                     className="text-red-600"
                     onClick={() => deleteQuestion.mutate(q.id)}
+                    data-fn="delete"
                     disabled={deleteQuestion.isPending}
                     title="Delete question"
                   >

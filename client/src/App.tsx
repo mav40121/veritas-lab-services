@@ -17,6 +17,7 @@ import { useHiddenModules } from "@/hooks/useHiddenModules";
 import { screenPathModule } from "@shared/moduleVisibility";
 import { NoPhiAcknowledgment } from "@/components/NoPhiAcknowledgment";
 import { TermsAcceptance, useTermsStatus } from "@/components/TermsAcceptance";
+import { FunctionRefusalNotice } from "@/components/FunctionRefusalNotice";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider, useAuth } from "@/components/AuthContext";
@@ -707,6 +708,7 @@ function AppContent() {
       <Toaster />
       <IdleSignOut />
       <PhiGuard />
+      <FunctionRefusalNotice />
       <TermsAcceptance />
       <NoPhiAcknowledgment />
       <SubscriptionModal />

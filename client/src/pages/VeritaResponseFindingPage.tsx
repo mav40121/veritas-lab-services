@@ -852,7 +852,7 @@ export default function VeritaResponseFindingPage() {
           confirmLabel="Delete"
           onConfirm={handleDelete}
         >
-          <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-700" hidden={isReadOnly}>
+          <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-700" hidden={isReadOnly} data-fn="delete">
             <Trash2 size={14} className="mr-1.5" />Delete
           </Button>
         </ConfirmDialog>
@@ -991,6 +991,7 @@ export default function VeritaResponseFindingPage() {
                   size="sm"
                   className="bg-[#006064] hover:bg-[#004d50] text-white"
                   onClick={handleGenerateCms2567}
+                  data-fn="export"
                   disabled={!poc.ok || renderState === "rendering"}
                 >
                   <Download size={14} className="mr-1.5" />
@@ -1050,6 +1051,7 @@ export default function VeritaResponseFindingPage() {
                   size="sm"
                   className="bg-[#006064] hover:bg-[#004d50] text-white"
                   onClick={handleGenerateCap}
+                  data-fn="export"
                   disabled={!cap.ok || renderState === "rendering"}
                 >
                   <Download size={14} className="mr-1.5" />
@@ -1105,6 +1107,7 @@ export default function VeritaResponseFindingPage() {
                   size="sm"
                   className="bg-[#006064] hover:bg-[#004d50] text-white"
                   onClick={handleGenerateTjc}
+                  data-fn="export"
                   disabled={!tjc.ok || renderState === "rendering"}
                 >
                   <Download size={14} className="mr-1.5" />
@@ -1162,6 +1165,7 @@ export default function VeritaResponseFindingPage() {
                   size="sm"
                   className="bg-[#006064] hover:bg-[#004d50] text-white"
                   onClick={handleGenerateCola}
+                  data-fn="export"
                   disabled={!cola.ok || renderState === "rendering"}
                 >
                   <Download size={14} className="mr-1.5" />
@@ -1223,7 +1227,7 @@ export default function VeritaResponseFindingPage() {
               {renderState === "error" && renderError && (
                 <div className="text-xs text-red-700 dark:text-red-400" data-testid="type-report-error">{renderError}</div>
               )}
-              <Button size="sm" className="bg-[#006064] hover:bg-[#004d50] text-white" onClick={handleGenerateTypeReport} disabled={renderState === "rendering"} data-testid="type-report-btn">
+              <Button size="sm" className="bg-[#006064] hover:bg-[#004d50] text-white" onClick={handleGenerateTypeReport} disabled={renderState === "rendering"} data-testid="type-report-btn" data-fn="export">
                 {renderState === "rendering" ? "Generating..." : r.button}
               </Button>
             </CardContent>
@@ -1251,6 +1255,7 @@ export default function VeritaResponseFindingPage() {
               onClick={handleGenerateInternalNce}
               disabled={renderState === "rendering"}
               data-testid="nce-pdf-btn"
+              data-fn="export"
             >
               {renderState === "rendering" ? "Generating..." : "Generate internal NCE PDF"}
             </Button>
@@ -1279,6 +1284,7 @@ export default function VeritaResponseFindingPage() {
                   size="sm"
                   className="bg-[#006064] hover:bg-[#004d50] text-white"
                   onClick={handleGenerateAabb}
+                  data-fn="export"
                   disabled={!aabb.ok || renderState === "rendering"}
                 >
                   <Download size={14} className="mr-1.5" />

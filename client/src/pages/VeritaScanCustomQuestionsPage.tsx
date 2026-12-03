@@ -292,6 +292,7 @@ export default function VeritaScanCustomQuestionsPage() {
                   className="text-destructive hover:text-destructive"
                   onClick={() => updateMutation.mutate({ id: editItem.id, body: { status: "retired" } })}
                   disabled={isReadOnly || updateMutation.isPending}
+                  data-fn="delete"
                 >
                   <Archive className="h-4 w-4 mr-1.5" />Retire
                 </Button>

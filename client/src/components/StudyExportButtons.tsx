@@ -57,6 +57,7 @@ export function StudyExportButtons({ study, disabled, size }: { study: { id: num
           className="border-primary/30 text-primary hover:bg-primary/10"
           title={TITLE[kind]}
           data-testid={`button-export-${kind}`}
+          data-fn="export"
         >
           {busy === kind ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : kind === "xlsx" ? <FileSpreadsheet size={14} className="mr-1.5" /> : <FileText size={14} className="mr-1.5" />}
           {busy === kind ? "Preparing…" : LABEL[kind]}

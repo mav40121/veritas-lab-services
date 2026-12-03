@@ -165,7 +165,7 @@ function PlanList({ plans, loading, onNew, onOpen, onDeleted, jsonMut, labId }: 
                   <div className="text-xs text-muted-foreground">{p.instrument_name}{p.approved_by_name ? ` · Approved by ${p.approved_by_name}` : ""}{p.next_review ? ` · Next review ${labLocaleDate(p.next_review)}` : ""}</div>
                 </button>
                 <StatusPill status={p.status} />
-                <Button variant="ghost" size="sm" hidden={isReadOnly} onClick={() => del(p.id)} className="text-muted-foreground hover:text-destructive"><Trash2 size={15} /></Button>
+                <Button variant="ghost" size="sm" hidden={isReadOnly} onClick={() => del(p.id)} data-fn="delete" className="text-muted-foreground hover:text-destructive"><Trash2 size={15} /></Button>
               </CardContent>
             </Card>
           ))}
@@ -467,7 +467,7 @@ function PlanBuilder({ planId, bank, labId, jsonMut, onBack }: any) {
           <Input value={approver} onChange={(e) => setApprover(e.target.value)} placeholder="Name of the approving director or designee" className="mt-1 mb-4 max-w-md" disabled={isReadOnly} />
           <div className="flex flex-wrap gap-2">
             <Button onClick={complete} disabled={busy || isReadOnly} className="gap-2">{busy ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />} Mark IQCP complete</Button>
-            <Button variant="outline" onClick={downloadPdf} disabled={busy} className="gap-2"><Download size={16} /> Download IQCP PDF</Button>
+            <Button variant="outline" onClick={downloadPdf} data-fn="export" disabled={busy} className="gap-2"><Download size={16} /> Download IQCP PDF</Button>
           </div>
           <p className="text-xs text-muted-foreground mt-3">Final approval and clinical determination must be made by the laboratory director or designee. The PDF reflects the currently saved plan; save your worksheets first.</p>
         </CardContent></Card>

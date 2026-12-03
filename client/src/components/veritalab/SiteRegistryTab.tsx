@@ -258,7 +258,7 @@ export function SiteRegistryTab({ labId, isReadOnly }: { labId: number | null; i
                           <Edit2 size={13} />
                         </Button>
                         <ConfirmDialog title={`Remove this ${section.noun}?`} message="This removes the record from the site registry." confirmLabel="Remove" onConfirm={() => remove(section, r)}>
-                          <Button variant="ghost" size="sm" className="h-7 px-2 text-destructive hover:text-destructive" disabled={isReadOnly} aria-label="Remove">
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-destructive hover:text-destructive" disabled={isReadOnly} aria-label="Remove" data-fn="delete">
                             <Trash2 size={13} />
                           </Button>
                         </ConfirmDialog>

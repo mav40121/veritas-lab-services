@@ -85,7 +85,7 @@ export function FindingDocumentsCard({ labId, findingId, savedAt, readOnly, onCh
         {docs.length === 0 ? <p className="text-sm text-muted-foreground">No documents linked yet.</p> : (
           <div className="space-y-1.5">
             {docs.map((d) => row(d, readOnly ? null : (
-              <button type="button" className="text-muted-foreground hover:text-foreground" title="Remove this link" onClick={() => unlink.mutate(d.link_id)} disabled={unlink.isPending} data-testid={`finding-doc-unlink-${d.document_id}`}><X size={14} /></button>
+              <button type="button" className="text-muted-foreground hover:text-foreground" title="Remove this link" onClick={() => unlink.mutate(d.link_id)} disabled={unlink.isPending} data-testid={`finding-doc-unlink-${d.document_id}`} data-fn="delete"><X size={14} /></button>
             )))}
           </div>
         )}

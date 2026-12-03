@@ -121,7 +121,7 @@ export function RunSchedulePanel({ studyType, precisionMode, precisionLevels, as
             {shown ? <ChevronUp size={13} /> : <ChevronDown size={13} />}{shown ? "Hide the day-by-day schedule" : "Show the day-by-day schedule"}
           </Button>
           {labId ? (
-            <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1" onClick={print} disabled={busy || schedule.tooLarge} data-testid="schedule-print">
+            <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1" onClick={print} disabled={busy || schedule.tooLarge} data-testid="schedule-print" data-fn="export">
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}{busy ? "Building the PDF..." : "Print schedule (PDF)"}
             </Button>
           ) : null}

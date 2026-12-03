@@ -158,6 +158,7 @@ export default function Dashboard() {
               onClick={handleExport}
               disabled={exporting}
               data-testid="button-export-studies-xlsx"
+              data-fn="export"
               title="Download all studies as an Excel workbook"
             >
               <Download size={13} />
@@ -401,6 +402,7 @@ export default function Dashboard() {
                       size="icon"
                       className="text-muted-foreground hover:text-destructive h-8 w-8"
                       data-testid={`button-delete-${study.id}`}
+                      data-fn="delete"
                     >
                       <Trash2 size={13} />
                     </Button>

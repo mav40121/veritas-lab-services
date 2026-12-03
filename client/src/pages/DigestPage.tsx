@@ -433,7 +433,7 @@ function DraftEditor({ labId, issue, groups, readerCount, onChanged }: { labId: 
         </div>
         {error && <p className="text-sm text-destructive" data-testid="draft-error">{error}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => setWithdrawOpen(true)} data-testid="draft-withdraw">Withdraw draft</Button>
+          <Button size="sm" variant="outline" onClick={() => setWithdrawOpen(true)} data-testid="draft-withdraw" data-fn="delete">Withdraw draft</Button>
           <span className="ml-auto text-xs text-muted-foreground">{dirty ? "Save your changes before publishing." : ""}</span>
           <Button size="sm" variant="outline" onClick={save} disabled={!dirty || saving} data-testid="draft-save">
             {saving && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}Save
@@ -558,7 +558,7 @@ function DownloadPdfButton({ labId, issue }: { labId: number; issue: DigestIssue
   };
   return (
     <div className="flex flex-col items-start sm:items-end gap-1">
-      <Button variant="outline" onClick={download} disabled={busy} data-testid="digest-download-pdf"
+      <Button variant="outline" onClick={download} disabled={busy} data-testid="digest-download-pdf" data-fn="export"
         className="h-auto px-3.5 py-2 text-[14px] font-semibold rounded-md border-[1.5px] border-[#01696F] bg-white text-[#01696F] hover:bg-[#E6F2F2] hover:text-[#015A5F] dark:border-[#5FC4C9] dark:bg-transparent dark:text-[#5FC4C9] dark:hover:bg-[#0F2D30] dark:hover:text-[#8ED8DB]">
         {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}{busy ? "Building the PDF..." : "Download PDF"}
       </Button>
@@ -720,7 +720,7 @@ function IssueView({ labId, issueId, labName, cliaNumber }: { labId: number; iss
       {manager && issue.status !== "draft" && acksQ.data?.ok && <RosterCard acks={acksQ.data.body} tz={tz} />}
       {manager && issue.status === "published" && (
         <div className="mt-4 flex justify-end">
-          <Button size="sm" variant="outline" onClick={() => setWithdrawOpen(true)} data-testid="issue-withdraw">Withdraw this issue</Button>
+          <Button size="sm" variant="outline" onClick={() => setWithdrawOpen(true)} data-testid="issue-withdraw" data-fn="delete">Withdraw this issue</Button>
           <WithdrawDialog open={withdrawOpen} onOpenChange={setWithdrawOpen} labId={labId} issue={issue} onDone={refresh} />
         </div>
       )}

@@ -1301,7 +1301,7 @@ function CorrelationEditModal({ open, onClose, sourceTest, existing, mapId, onSa
         <DialogFooter className="flex flex-row justify-between sm:justify-between gap-2">
           <div>
             {isEdit && (
-              <Button variant="destructive" onClick={handleDelete} disabled={deleting || saving}>
+              <Button variant="destructive" onClick={handleDelete} disabled={deleting || saving} data-fn="delete">
                 {deleting ? "Removing..." : "Remove"}
               </Button>
             )}
@@ -2064,6 +2064,7 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
                   type="button"
                   className="text-[11px] text-destructive hover:underline px-1"
                   disabled={bandBusy}
+                  data-fn="delete"
                   onClick={async () => {
                     setBandBusy(true);
                     try { await onDeleteAnalyteBand(test.analyte, activeBand); setActiveBandKey(""); }
@@ -3330,6 +3331,7 @@ export default function VeritaMapMapPage() {
             size="sm"
             className="h-8 text-xs justify-start"
             disabled={excelLoading}
+            data-fn="export"
             onClick={async () => {
               setExcelLoading(true);
               try {

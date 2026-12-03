@@ -265,10 +265,10 @@ export default function CumsumPage() {
             <Button onClick={() => { setShowAddEntry(true); setIsInstallLot(selectedTracker.entries.length === 0); }} disabled={showAddEntry || readOnly}>
               <PlusCircle size={14} className="mr-1.5" />{selectedTracker.entries.length === 0 ? "Add Install Lot" : "Add Lot Change"}
             </Button>
-            <Button variant="outline" onClick={downloadExcel} disabled={excelLoading || selectedTracker.entries.length === 0}>
+            <Button variant="outline" onClick={downloadExcel} disabled={excelLoading || selectedTracker.entries.length === 0} data-fn="export">
               <FileDown size={14} className="mr-1.5" />{excelLoading ? "Exporting..." : "Export Excel"}
             </Button>
-            <Button variant="outline" onClick={downloadPDF} disabled={pdfLoading || selectedTracker.entries.length === 0}>
+            <Button variant="outline" onClick={downloadPDF} disabled={pdfLoading || selectedTracker.entries.length === 0} data-fn="export">
               <FileDown size={14} className="mr-1.5" />{pdfLoading ? "Generating..." : "Export PDF"}
             </Button>
             {!readOnly && <ConfirmDialog
@@ -277,7 +277,7 @@ export default function CumsumPage() {
               confirmLabel="Delete"
               onConfirm={() => deleteTracker(selectedTracker.id)}
             >
-              <Button variant="ghost" size="sm" className="text-destructive ml-auto">
+              <Button variant="ghost" size="sm" className="text-destructive ml-auto" data-fn="delete">
                 <Trash2 size={14} className="mr-1" />Delete Tracker
               </Button>
             </ConfirmDialog>}

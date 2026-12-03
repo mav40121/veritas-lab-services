@@ -90,8 +90,8 @@ export default function LabReportTab({ labId }: { labId: number }) {
       <div className="flex flex-wrap items-center gap-2">
         <PeriodPicker value={pick} onChange={setPick} kinds={[["month", "Month"], ["quarter", "Quarter"], ["year", "Year"]]} />
         <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => download("pdf")} disabled={!data || busy != null} data-testid="qa-report-pdf"><FileText size={14} className="mr-1.5" />{busy === "pdf" ? "Making..." : "PDF"}</Button>
-          <Button size="sm" variant="outline" onClick={() => download("xlsx")} disabled={!data || busy != null} data-testid="qa-report-xlsx"><Download size={14} className="mr-1.5" />{busy === "xlsx" ? "Making..." : "Excel"}</Button>
+          <Button size="sm" variant="outline" onClick={() => download("pdf")} disabled={!data || busy != null} data-testid="qa-report-pdf" data-fn="export"><FileText size={14} className="mr-1.5" />{busy === "pdf" ? "Making..." : "PDF"}</Button>
+          <Button size="sm" variant="outline" onClick={() => download("xlsx")} disabled={!data || busy != null} data-testid="qa-report-xlsx" data-fn="export"><Download size={14} className="mr-1.5" />{busy === "xlsx" ? "Making..." : "Excel"}</Button>
         </div>
       </div>
       {isLoading ? <p className="py-8 text-center text-sm text-muted-foreground">Loading the report...</p>

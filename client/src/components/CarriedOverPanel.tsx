@@ -150,7 +150,7 @@ export function CarriedOverPanel({
           </Button>
         )}
         {carried.has_original && originalUrl && (
-          <Button size="sm" variant="outline" className="h-7" onClick={downloadOriginal} data-testid="carried-original-button">
+          <Button size="sm" variant="outline" className="h-7" onClick={downloadOriginal} data-testid="carried-original-button" data-fn="export">
             <Download size={12} className="mr-1" /> Download original
           </Button>
         )}

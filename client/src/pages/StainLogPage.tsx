@@ -339,7 +339,7 @@ export default function StainLogPage() {
             <h1 className="text-2xl font-bold leading-tight">Stain log</h1>
             <p className="text-sm text-muted-foreground">What was done to each stain and solution, by day, with the lot and expiration on a stain change.</p>
           </div>
-          <Button size="sm" variant="outline" onClick={() => window.print()} disabled={!grid && !manual} data-testid="stain-print"><Printer className="h-4 w-4 mr-1" />Print</Button>
+          <Button size="sm" variant="outline" onClick={() => window.print()} disabled={!grid && !manual} data-testid="stain-print" data-fn="export"><Printer className="h-4 w-4 mr-1" />Print</Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -500,7 +500,7 @@ export default function StainLogPage() {
                           <td className="py-1.5 pr-2 whitespace-nowrap">{e.log_date}</td><td className="py-1.5 pr-2">{e.specimen_type}</td>
                           <td className={`py-1.5 pr-2 ${e.result === "problem" ? "font-semibold text-red-700 dark:text-red-400" : ""}`}>{e.result === "problem" ? "Problem" : "Good"}</td>
                           <td className="py-1.5 pr-2">{e.test_slide ? "Yes" : ""}</td><td className="py-1.5 pr-2" title={e.recorded_by_name ?? ""}>{e.initials}</td><td className="py-1.5 pr-2 min-w-[14rem] whitespace-pre-wrap">{e.comments ?? ""}</td>
-                          <td className="py-1.5 text-right">{canVoid(e.recorded_by_user_id) && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => openVoid(`${base}/manual/${e.id}/void`, `${e.log_date}, ${e.specimen_type}`)} data-testid={`manual-void-${e.id}`}>Void</Button>}</td>
+                          <td className="py-1.5 text-right">{canVoid(e.recorded_by_user_id) && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => openVoid(`${base}/manual/${e.id}/void`, `${e.log_date}, ${e.specimen_type}`)} data-testid={`manual-void-${e.id}`} data-fn="delete">Void</Button>}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -635,7 +635,7 @@ export default function StainLogPage() {
                       {existing.map((e) => (
                         <li key={e.id} className="flex flex-wrap items-center gap-1">
                           <span>On file: {CODE_LABELS[e.code]} by {e.initials}{e.lot_number ? `, lot ${e.lot_number}, exp ${e.expiration_date}` : ""}</span>
-                          {canVoid(e.recorded_by_user_id) && <button type="button" className="underline" onClick={() => openVoid(`${base}/${grid!.equipment.id}/entries/${e.id}/void`, `${r.name}, ${e.log_date}, ${CODE_LABELS[e.code]}`)} data-testid={`stain-void-${e.id}`}>Void</button>}
+                          {canVoid(e.recorded_by_user_id) && <button type="button" className="underline" onClick={() => openVoid(`${base}/${grid!.equipment.id}/entries/${e.id}/void`, `${r.name}, ${e.log_date}, ${CODE_LABELS[e.code]}`)} data-testid={`stain-void-${e.id}`} data-fn="delete">Void</button>}
                         </li>
                       ))}
                     </ul>
@@ -700,8 +700,8 @@ export default function StainLogPage() {
                     <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => startRow(r)} data-testid={`stain-edit-${r.id}`}>Edit</Button>
                     {r.active
                       ? (r.entry_count > 0
-                        ? <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => setRowActive(r, false)} data-testid={`stain-retire-${r.id}`}>Retire</Button>
-                        : <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => removeRow(r)} data-testid={`stain-remove-${r.id}`}>Remove</Button>)
+                        ? <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => setRowActive(r, false)} data-testid={`stain-retire-${r.id}`} data-fn="delete">Retire</Button>
+                        : <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => removeRow(r)} data-testid={`stain-remove-${r.id}`} data-fn="delete">Remove</Button>)
                       : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setRowActive(r, true)} data-testid={`stain-restore-${r.id}`}>Restore</Button>}
                   </div>
                 </li>

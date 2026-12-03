@@ -325,7 +325,7 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
                   Imported history from {last.importedFrom}. The next sign-off is recorded on this page.
                   {last.historyId && !readOnly && (
                     <ConfirmDialog title="Remove this date?" message={`Take back the ${last.signedDate} date loaded for ${employeeName} on ${ts.instrumentName}? The due date goes back to what it was without it.`} confirmLabel="Remove" onConfirm={() => removeHistory.mutate(last.historyId as number)}>
-                      <button type="button" className="ml-1 underline hover:text-foreground" disabled={removeHistory.isPending} data-testid="method-history-remove">Remove this date</button>
+                      <button type="button" className="ml-1 underline hover:text-foreground" disabled={removeHistory.isPending} data-testid="method-history-remove" data-fn="delete">Remove this date</button>
                     </ConfirmDialog>
                   )}
                 </div>

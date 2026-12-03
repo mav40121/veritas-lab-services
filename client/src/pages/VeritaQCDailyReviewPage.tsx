@@ -826,11 +826,11 @@ export default function VeritaQCDailyReviewPage() {
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={handleDownloadPdf} disabled={!reviewLotId || downloadingPdf} variant="outline">
+            <Button onClick={handleDownloadPdf} disabled={!reviewLotId || downloadingPdf} variant="outline" data-fn="export">
               <FileDown className="h-4 w-4 mr-1" />
               {downloadingPdf ? "Generating..." : "Download monthly PDF"}
             </Button>
-            <Button onClick={handleDownloadAllPdf} disabled={downloadingAllPdf} variant="outline" title="One combined PDF for every active lot with results this period">
+            <Button onClick={handleDownloadAllPdf} disabled={downloadingAllPdf} variant="outline" title="One combined PDF for every active lot with results this period" data-fn="export">
               <FileDown className="h-4 w-4 mr-1" />
               {downloadingAllPdf ? "Generating..." : "Download all lots"}
             </Button>

@@ -45,7 +45,7 @@ export function CompetencyRegisterButton({ size = "sm", variant = "outline" }: {
   }
 
   return (
-    <Button variant={variant} size={size} onClick={download} disabled={busy} data-testid="button-competency-register"
+    <Button variant={variant} size={size} onClick={download} disabled={busy} data-testid="button-competency-register" data-fn="export"
       title="Excel register of every testing person: hire date, orientation/training, initial, 6-month, 1st annual, annual, what is due next">
       <FileSpreadsheet size={14} className="mr-1.5" /> {busy ? "Preparing..." : "Competency Register"}
     </Button>

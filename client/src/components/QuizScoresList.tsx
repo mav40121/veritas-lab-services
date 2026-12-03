@@ -107,7 +107,7 @@ export function QuizScoresList({ labId, staffEmployeeId, compact = false, headin
         <label className="text-[10px] text-muted-foreground flex flex-col">to
           <Input type="date" className="h-8 text-xs w-[140px]" value={f.to || ""} onChange={(e) => set("to", e.target.value)} data-testid="quiz-scores-to" />
         </label>
-        <Button size="sm" variant="outline" className="h-8 text-xs ml-auto" onClick={download} disabled={downloading || !data || shown.length === 0} data-testid="quiz-scores-download">
+        <Button size="sm" variant="outline" className="h-8 text-xs ml-auto" onClick={download} disabled={downloading || !data || shown.length === 0} data-testid="quiz-scores-download" data-fn="export">
           <Download size={14} className="mr-1" /> {downloading ? "Preparing..." : "Download Excel"}
         </Button>
       </div>

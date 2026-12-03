@@ -50,7 +50,7 @@ function GroupMemberRow({ member, onSend, busy, forApprovals }: {
           {forApprovals && !member.inactive && !member.has_login && <span className="text-amber-700 dark:text-amber-400" data-testid="group-member-no-login"> (no login yet, can't sign)</span>}
         </span>
         <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Take out of this group" disabled={busy}
-          onClick={() => onSend({ method: "DELETE", path: `/members/${member.id}` })} data-testid="group-member-remove"><Trash2 size={13} /></Button>
+          onClick={() => onSend({ method: "DELETE", path: `/members/${member.id}` })} data-testid="group-member-remove" data-fn="delete"><Trash2 size={13} /></Button>
       </div>
       {!member.email && !member.inactive && (
         <div className="flex items-center gap-2 mt-1.5">
@@ -131,7 +131,7 @@ export function LabGroupsDialog({ apiBase, forApprovals = false }: { apiBase: st
                         {!g.retired && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setEditId(g.id); setEditName(g.name); send.reset(); }} data-testid="group-rename">Rename</Button>}
                         <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={send.isPending}
                           onClick={() => send.mutate({ method: "PUT", path: `/${g.id}`, body: { retired: !g.retired } })}
-                          data-testid={g.retired ? "group-restore" : "group-retire"}>{g.retired ? "Restore" : "Retire"}</Button>
+                          data-testid={g.retired ? "group-restore" : "group-retire"} data-fn={g.retired ? undefined : "delete"}>{g.retired ? "Restore" : "Retire"}</Button>
                       </>
                     )}
                   </div>

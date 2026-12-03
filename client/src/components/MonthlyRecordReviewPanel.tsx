@@ -108,7 +108,7 @@ export function MonthlyRecordReviewPanel({ labId }: { labId: number }) {
           <Button size="sm" variant="outline" onClick={() => setMonth(shiftMonth(month, -1))}>Previous</Button>
           <span className="text-sm font-medium" data-testid="review-month">{month}</span>
           <Button size="sm" variant="outline" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= thisMonth()}>Next</Button>
-          <Button size="sm" variant="outline" onClick={download} disabled={downloading} data-testid="review-report">
+          <Button size="sm" variant="outline" onClick={download} disabled={downloading} data-testid="review-report" data-fn="export">
             <FileSpreadsheet className="h-3.5 w-3.5 mr-1" />{downloading ? "Building..." : "Report (Excel)"}
           </Button>
         </div>

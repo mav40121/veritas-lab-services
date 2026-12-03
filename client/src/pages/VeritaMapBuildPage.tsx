@@ -2183,6 +2183,7 @@ export default function VeritaMapBuildPage() {
                         size="icon"
                         className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
                         disabled={deleteInstrumentMutation.isPending}
+                        data-fn="delete"
                       >
                         <Trash2 size={14} />
                       </Button>

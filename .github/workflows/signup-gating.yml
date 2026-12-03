@@ -350,6 +350,14 @@ jobs:
         # BUG-196: a change to a record found by its id is decided in the record's own laboratory. The guard reads Express's routes and
         # fails when a new by-id change doesn't ask; the other drives each one for every kind of seat and permission.
         run: npm run test:record-lab-edit
+      - name: Run hidden module, VeritaDC manual limit and role name test
+        # B17: a module Hidden for one person in one lab is refused on every one of its routes (the sweep reads Express's routes);
+        # VeritaDC edit can be limited to chosen manuals; a role name is a label only.
+        run: npm run test:hide-module-manual-limit
+      - name: Run export, import and delete switches test
+        # B24: three switches per editing seat across every module. The sweep reads Express's routes and fails when a route whose
+        # path says export, import or delete is neither guarded nor listed with a reason in shared/functionPermissions.ts.
+        run: npm run test:function-permissions
       - name: Run invite accept first test
         # Michael 2026-11-24: an account joins a lab only when its own person accepts, for every kind of invite; a medical director
         # named by an invite acts from acceptance; an invitation that ends puts the designation back; a brand-new address is as before.

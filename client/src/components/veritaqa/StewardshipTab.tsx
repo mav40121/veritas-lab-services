@@ -225,10 +225,10 @@ function AntibiogramEditor({ base, id, readOnly, onChanged, onOpen }: { base: st
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={downloadPdf} disabled={busy || pdfBusy} data-testid="abg-pdf"><FileText size={14} className="mr-1" />{pdfBusy ? "Building..." : "Download PDF"}</Button>
-            <Button size="sm" variant="outline" onClick={excel} disabled={busy || !data.rows.length} data-testid="abg-excel"><Download size={14} className="mr-1" />Excel</Button>
+            <Button size="sm" variant="outline" onClick={downloadPdf} disabled={busy || pdfBusy} data-testid="abg-pdf" data-fn="export"><FileText size={14} className="mr-1" />{pdfBusy ? "Building..." : "Download PDF"}</Button>
+            <Button size="sm" variant="outline" onClick={excel} disabled={busy || !data.rows.length} data-testid="abg-excel" data-fn="export"><Download size={14} className="mr-1" />Excel</Button>
             {!draft && !readOnly && <Button size="sm" variant="outline" onClick={newVersion} disabled={busy} data-testid="abg-new-version">Start a new version</Button>}
-            {canEdit && <Button size="sm" variant="outline" onClick={del} disabled={busy} data-testid="abg-delete"><Trash2 size={14} className="mr-1" />Delete draft</Button>}
+            {canEdit && <Button size="sm" variant="outline" onClick={del} disabled={busy} data-testid="abg-delete" data-fn="delete"><Trash2 size={14} className="mr-1" />Delete draft</Button>}
             <Button size="sm" variant="ghost" onClick={() => onOpen(null)}>Close</Button>
           </div>
         </div>
@@ -251,7 +251,7 @@ function AntibiogramEditor({ base, id, readOnly, onChanged, onOpen }: { base: st
           <div className="rounded-md border border-dashed border-border p-3 space-y-2">
             <p className="text-sm font-medium flex items-center gap-1.5"><Upload size={14} style={{ color: TEAL }} />Upload the totals from the LIS antibiogram report (CSV)</p>
             <p className="text-xs text-muted-foreground">Columns: {UPLOAD_COLUMNS_HELP}. Totals only: the LIS removes repeat isolates from the same patient before export. A file with any other column, such as a patient name or record number, is refused.</p>
-            <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0] ?? null)} data-testid="abg-csv-input" className="text-sm" />
+            <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0] ?? null)} data-testid="abg-csv-input" data-fn="import" className="text-sm" />
             {errFor("upload")}
             {preview && (
               <div className="space-y-2" data-testid="abg-upload-preview">
@@ -439,7 +439,7 @@ function CommitteeSection({ base, readOnly }: { base: string; readOnly: boolean 
                       {m.minutes_link && <a href={m.minutes_link} target="_blank" rel="noopener noreferrer" className="text-xs underline" style={{ color: TEAL }}>Minutes</a>}
                       {m.notes && <p className="text-xs text-muted-foreground">{m.notes}</p>}
                     </div>
-                    {!readOnly && <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("Remove this meeting and its action items?")) run(`m${m.id}`, () => api(`${base}/meetings/${m.id}`, { method: "DELETE" })); }} aria-label="Remove meeting"><Trash2 size={13} /></Button>}
+                    {!readOnly && <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("Remove this meeting and its action items?")) run(`m${m.id}`, () => api(`${base}/meetings/${m.id}`, { method: "DELETE" })); }} aria-label="Remove meeting" data-fn="delete"><Trash2 size={13} /></Button>}
                   </div>
                   {m.actions.length > 0 && (
                     <ul className="space-y-1">

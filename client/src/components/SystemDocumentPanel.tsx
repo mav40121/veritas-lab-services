@@ -172,7 +172,7 @@ export function SystemDocumentPanel({ labId, documentId, detail: data, canEdit, 
               )}
             </div>
             {(addenda.length > 0 || d.sent_at) && (
-              <Button size="sm" variant="outline" onClick={print} disabled={printing} data-testid="system-document-print" title="One PDF of this document and its addenda, in order">
+              <Button size="sm" variant="outline" onClick={print} disabled={printing} data-testid="system-document-print" data-fn="export" title="One PDF of this document and its addenda, in order">
                 {printing ? <Loader2 size={13} className="animate-spin mr-1" /> : <Printer size={13} className="mr-1" />} Print in order
               </Button>
             )}
@@ -248,7 +248,7 @@ export function SystemDocumentPanel({ labId, documentId, detail: data, canEdit, 
               {addenda.map((a, i) => (
                 <li key={a.document_id} className="flex flex-wrap items-center gap-2">
                   <span className="min-w-0 [overflow-wrap:anywhere]">Addendum {i + 1}: {a.title}, version {a.version_label}{a.in_force ? "" : ", not approved yet"}</span>
-                  <button type="button" className="underline" onClick={() => takeOff.mutate(a.document_id)} disabled={takeOff.isPending}>Take it off</button>
+                  <button type="button" className="underline" onClick={() => takeOff.mutate(a.document_id)} data-fn="delete" disabled={takeOff.isPending}>Take it off</button>
                 </li>
               ))}
             </ul>

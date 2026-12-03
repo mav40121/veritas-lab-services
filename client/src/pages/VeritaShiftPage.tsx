@@ -114,7 +114,7 @@ function StudyListView({ studies, onSelect, onCreate, onDelete, readOnly }: {
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${s.status === "complete" ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-600"}`}>
                     {s.status === "complete" ? "Complete" : "Active"}
                   </span>
-                  <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={e => { e.stopPropagation(); setDeleteTarget(s); }} disabled={readOnly}>
+                  <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={e => { e.stopPropagation(); setDeleteTarget(s); }} data-fn="delete" disabled={readOnly}>
                     <Trash2 size={13} />
                   </Button>
                 </div>
@@ -822,7 +822,7 @@ export default function VeritaShiftPage() {
             <h1 className="font-serif text-xl font-bold" style={{ color: "#01696F" }}>{selectedStudy.name}</h1>
             <p className="text-xs text-muted-foreground">{selectedStudy.department} - {selectedStudy.status}</p>
           </div>
-          <Button variant="outline" size="sm" onClick={handleExport}><FileDown size={14} className="mr-1.5" />Export</Button>
+          <Button variant="outline" size="sm" onClick={handleExport} data-fn="export"><FileDown size={14} className="mr-1.5" />Export</Button>
         </div>
 
         {/* #17: a failed detail load must not render as a study with no data. */}

@@ -500,7 +500,7 @@ function CategoryManagerDialog({ trackApi, tasksKey, dashKey }: { trackApi: stri
                       {!c.retired && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setEditId(c.id); setEditName(c.name); send.reset(); }} data-testid="track-category-rename">Rename</Button>}
                       <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={send.isPending}
                         onClick={() => send.mutate({ method: "PUT", path: `/${c.id}`, body: { retired: !c.retired } })}
-                        data-testid={c.retired ? "track-category-restore" : "track-category-retire"}>{c.retired ? "Restore" : "Retire"}</Button>
+                        data-testid={c.retired ? "track-category-restore" : "track-category-retire"} data-fn={c.retired ? undefined : "delete"}>{c.retired ? "Restore" : "Retire"}</Button>
                     </>
                   )}
                 </li>
@@ -682,7 +682,7 @@ function CompactTaskRow({ task, onRefresh, trackApi, tasksKey, dashKey }: {
           confirmLabel="Remove"
           onConfirm={() => deleteTask.mutate()}
         >
-          <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-muted-foreground hover:text-red-500" title="Remove task" aria-label="Remove task" data-testid="task-remove-button">
+          <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-muted-foreground hover:text-red-500" title="Remove task" aria-label="Remove task" data-testid="task-remove-button" data-fn="delete">
             <Trash2 size={10} />
           </Button>
         </ConfirmDialog>}
@@ -1028,10 +1028,10 @@ function SignoffLogPanel({ activeLabId, isReadOnly, tasksKey, dashKey }: {
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => window.print()} disabled={!data} data-testid="log-print">
+            <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => window.print()} disabled={!data} data-testid="log-print" data-fn="export">
               <Printer size={12} />Print
             </Button>
-            <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={exportExcel} disabled={!data || exporting} data-testid="log-export">
+            <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={exportExcel} disabled={!data || exporting} data-testid="log-export" data-fn="export">
               <Download size={12} />{exporting ? "Exporting..." : "Export Excel"}
             </Button>
           </div>
@@ -1132,7 +1132,7 @@ function SignoffLogPanel({ activeLabId, isReadOnly, tasksKey, dashKey }: {
                     {!isReadOnly && (
                       <td className="px-3 py-2 text-right">
                         {r.entry === "recorded" && r.signoff_id != null && (
-                          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setReason(""); setVoidFor(r); }} data-testid={`log-void-${r.signoff_id}`}>Void</Button>
+                          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setReason(""); setVoidFor(r); }} data-testid={`log-void-${r.signoff_id}`} data-fn="delete">Void</Button>
                         )}
                       </td>
                     )}
@@ -1161,7 +1161,7 @@ function SignoffLogPanel({ activeLabId, isReadOnly, tasksKey, dashKey }: {
                 <div className="flex items-center justify-between gap-2 mt-2">
                   <EntryBadge r={r} />
                   {!isReadOnly && r.entry === "recorded" && r.signoff_id != null && (
-                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setReason(""); setVoidFor(r); }}>Void</Button>
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setReason(""); setVoidFor(r); }} data-fn="delete">Void</Button>
                   )}
                 </div>
                 {r.entry !== "recorded" && <div className="text-[10px] text-muted-foreground mt-1 break-words">{voidLine(r)}</div>}
@@ -1684,7 +1684,7 @@ export default function VeritaTrackAppPage() {
             <Upload size={12} />
             {importLoading ? "Importing..." : "Import from VeritaMap®"}
           </Button>}
-          <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={handleExcelExport}>
+          <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={handleExcelExport} data-fn="export">
             <Download size={12} />
             Export Excel
           </Button>

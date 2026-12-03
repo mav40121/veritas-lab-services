@@ -403,6 +403,7 @@ function VerificationList({ verifications, isLoading, onOpen, onDeleted, onNew }
                   disabled={bundleDownloadingId === v.id}
                   title={`Download the chronological survey bundle for ${v.instrument_name} (${bundleCountByMapInstrument[v.map_instrument_id]} verifications on file). Surveyor-ready.`}
                   onClick={e => { e.stopPropagation(); handleBundleDownload(v); }}
+                  data-fn="export"
                 >
                   <Download size={13} /> Bundle ({bundleCountByMapInstrument[v.map_instrument_id]})
                 </Button>
@@ -412,6 +413,7 @@ function VerificationList({ verifications, isLoading, onOpen, onDeleted, onNew }
                 className="h-8 w-8 text-muted-foreground hover:text-destructive"
                 hidden={isReadOnly}
                 onClick={e => { e.stopPropagation(); setConfirmId(confirmId === v.id ? null : v.id); }}
+                data-fn="delete"
               >
                 <Trash2 size={13} />
               </Button>
@@ -842,6 +844,7 @@ function VerificationDetail({ id, onBack }: { id: number; onBack: () => void }) 
                     URL.revokeObjectURL(url);
                   }
                 }}
+                data-fn="export"
               >
                 <Download size={12} /> Download PDF
               </Button>
@@ -887,6 +890,7 @@ function VerificationDetail({ id, onBack }: { id: number; onBack: () => void }) 
                       setBundleDownloading(false);
                     }
                   }}
+                  data-fn="export"
                 >
                   <Download size={12} /> Survey Bundle{bundleCount && bundleCount >= 2 ? ` (${bundleCount})` : ""}
                 </Button>
@@ -1357,7 +1361,7 @@ function UnitCard({ unit, verificationId, onSaved, onDeleted }: { unit: Instrume
             confirmLabel="Remove"
             onConfirm={onDeleted}
           >
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" data-testid={`remove-unit-${unit.id}`} aria-label={`Remove unit ${unit.serial_number}`} hidden={isReadOnly}>
+            <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" data-testid={`remove-unit-${unit.id}`} data-fn="delete" aria-label={`Remove unit ${unit.serial_number}`} hidden={isReadOnly}>
               <Trash2 size={12} />
             </Button>
           </ConfirmDialog>
