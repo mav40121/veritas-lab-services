@@ -19,6 +19,8 @@
 //   - Red: no linked docs in scope
 // The VeritaDC documents linked to an item count too (B8; server/inspectionLinks.ts): one past its review
 // date, not approved or archived makes the item amber and says so on its line.
+// So does a file attached to the item (B21; server/veritascanItemFiles.ts), listed beside the linked documents.
+// A file has no review date, so it never makes an item amber (shared/scanItemFiles.ts proofStatus).
 
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
@@ -38,8 +40,12 @@ import {
   type ScanDomain,
 } from "@/lib/veritaScanData";
 import { displayRef, unverifiedRefNote, type RefSource } from "@shared/accreditorRefs";
-import { ArrowLeft, ExternalLink, FileText, Printer, Search } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileText, Paperclip, Printer, Search } from "lucide-react";
 import { LinkedDocDialog, docFlag, docLabel, type LinkedDoc } from "@/components/LinkedDcDocument";
+import { downloadFile } from "@/components/equipment/equipmentShared";
+import { useToast } from "@/hooks/use-toast";
+import { labDayOf } from "@/lib/labDate";
+import { proofStatus, type ScanItemFile } from "@shared/scanItemFiles";
 
 const API_BASE = "";
 
@@ -85,22 +91,14 @@ function isInScope(item: ScanItem, accreditor: Accreditor): boolean {
   return value.trim() !== "" && value.trim().toUpperCase() !== "N/A";
 }
 
-function statusOf(links: CoverageLink[] | undefined, dc: DcLink[] | undefined): CoverageStatus {
-  if (!links?.length && !dc?.length) return "red";
-  if (dc?.some((d) => d.state !== "current")) return "amber";
-  // amber if any active linked doc has an overdue review_due_date
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  for (const link of links ?? []) {
-    if (!link.review_due_date) continue;
-    const due = new Date(link.review_due_date + "T00:00:00");
-    if (due.getTime() < today.getTime()) return "amber";
-  }
-  return "green";
+// Library documents, linked VeritaDC documents and attached files (shared/scanItemFiles.ts).
+function statusOf(links: CoverageLink[] | undefined, dc: DcLink[] | undefined, files: ScanItemFile[] | undefined): CoverageStatus {
+  return proofStatus(links, dc, files);
 }
 
 // An item whose only trouble is a document that isn't approved (or is archived) doesn't read as a late review.
 function amberLabel(dc: DcLink[] | undefined, links: CoverageLink[] | undefined): string {
-  const late = dc?.some((d) => d.state === "past_review") || statusOf(links, undefined) === "amber";
+  const late = dc?.some((d) => d.state === "past_review") || statusOf(links, undefined, undefined) === "amber";
   return late || !dc?.some((d) => d.state !== "current") ? "Review Overdue" : "Not Approved";
 }
 
@@ -144,6 +142,24 @@ export default function VeritaScanInspectionProofPage() {
     return map;
   }, [dcQuery.data]);
   const [openDoc, setOpenDoc] = useState<LinkedDoc | null>(null);
+  const { toast } = useToast();
+
+  // Files attached to the checklist (B21)
+  const filesQuery = useQuery<ScanItemFile[]>({
+    queryKey: [`/api/labs/${labId}/veritascan/item-files`],
+    enabled: !!labId,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      const res = await fetch(`${API_BASE}/api/labs/${labId}/veritascan/item-files`, { headers: authHeaders() });
+      if (!res.ok) throw new Error(`Failed to load attached files (${res.status})`);
+      return res.json();
+    },
+  });
+  const filesByItem = useMemo(() => {
+    const map = new Map<number, ScanItemFile[]>();
+    for (const f of filesQuery.data || []) map.set(f.checklist_item_id, [...(map.get(f.checklist_item_id) || []), f]);
+    return map;
+  }, [filesQuery.data]);
 
   // Build the per-item link map once
   const linksByItem = useMemo(() => {
@@ -169,24 +185,24 @@ export default function VeritaScanInspectionProofPage() {
     };
     const matchStatus = (it: ScanItem) => {
       if (statusFilter === "all") return true;
-      const status = statusOf(linksByItem.get(it.id), dcByItem.get(it.id));
+      const status = statusOf(linksByItem.get(it.id), dcByItem.get(it.id), filesByItem.get(it.id));
       return status === statusFilter;
     };
     return filtered.filter(it => matchSearch(it) && matchStatus(it));
-  }, [accreditor, searchQ, statusFilter, linksByItem, dcByItem]);
+  }, [accreditor, searchQ, statusFilter, linksByItem, dcByItem, filesByItem]);
 
   // Per-status counts for the dashboard tiles
   const counts = useMemo(() => {
     const all = SCAN_ITEMS.filter(it => isInScope(it, accreditor));
     let green = 0, amber = 0, red = 0;
     for (const it of all) {
-      const s = statusOf(linksByItem.get(it.id), dcByItem.get(it.id));
+      const s = statusOf(linksByItem.get(it.id), dcByItem.get(it.id), filesByItem.get(it.id));
       if (s === "green") green++;
       else if (s === "amber") amber++;
       else red++;
     }
     return { total: all.length, green, amber, red };
-  }, [accreditor, linksByItem, dcByItem]);
+  }, [accreditor, linksByItem, dcByItem, filesByItem]);
 
   const accreditorMeta = ACCREDITORS.find(a => a.key === accreditor)!;
 
@@ -331,7 +347,8 @@ export default function VeritaScanInspectionProofPage() {
                             {items.map(it => {
                               const links = linksByItem.get(it.id);
                               const dc = dcByItem.get(it.id);
-                              const status = statusOf(links, dc);
+                              const files = filesByItem.get(it.id);
+                              const status = statusOf(links, dc, files);
                               const citation = citationOf(it, accreditor);
                               return (
                                 <tr key={it.id} className="border-b border-border/40 align-top" data-testid={`row-item-${it.id}`}>
@@ -340,7 +357,7 @@ export default function VeritaScanInspectionProofPage() {
                                   <td className="py-2 pr-3 text-muted-foreground">{citation}</td>
                                   <td className="py-2 pr-3">{statusBadge(status, status === "amber" ? amberLabel(dc, links) : undefined)}</td>
                                   <td className="py-2 pr-3">
-                                    {!links?.length && !dc?.length ? (
+                                    {!links?.length && !dc?.length && !files?.length ? (
                                       <span className="text-muted-foreground italic">No documents linked yet</span>
                                     ) : (
                                       <ul className="space-y-0.5">
@@ -351,6 +368,20 @@ export default function VeritaScanInspectionProofPage() {
                                               <button type="button" className="text-primary hover:underline text-left" onClick={() => setOpenDoc(d)} data-testid={`proof-open-dc-${d.link_id}`}>{docLabel(d)}</button>
                                               <span className="text-muted-foreground"> VeritaDC™</span>
                                               {docFlag(d) && <span className="block font-medium text-amber-700 dark:text-amber-400" data-testid={`proof-flag-${d.link_id}`}>{docFlag(d)}</span>}
+                                            </span>
+                                          </li>
+                                        ))}
+                                        {(files ?? []).map(f => (
+                                          <li key={`file${f.id}`} className="flex items-start gap-2" data-testid={`proof-file-${f.id}`}>
+                                            <Paperclip size={11} className="text-muted-foreground mt-0.5 shrink-0" />
+                                            <span className="min-w-0">
+                                              <button
+                                                type="button"
+                                                className="text-primary hover:underline text-left break-all"
+                                                onClick={async () => { const err = await downloadFile(`${API_BASE}/api/labs/${labId}/veritascan/checklist/items/${it.id}/files/${f.id}`, f.original_filename); if (err) toast({ title: err, variant: "destructive" }); }}
+                                                data-testid={`proof-open-file-${f.id}`}
+                                              >{f.original_filename}</button>
+                                              <span className="text-muted-foreground"> File, {f.uploaded_by_name ? `added by ${f.uploaded_by_name}` : "added"} on {labDayOf(f.uploaded_at)}</span>
                                             </span>
                                           </li>
                                         ))}

@@ -9508,6 +9508,42 @@ sqlite.exec(`
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_finding_policy_links_document ON finding_policy_links(lab_id, document_id)"); } catch {}
 }
 
+// Files attached directly to a VeritaScan checklist item (B21, Michael 2026-12-02 option 1; server/veritascanItemFiles.ts). Stored
+// as VeritaMaintain keeps a service report (equipment_files): the bytes in the row, so the database copies carry them and "Download
+// all of this lab's records" writes them to Files/. Like a linked document it belongs to the lab's checklist item, so every scan of
+// the lab shows it. hipaa_acknowledged / hipaa_ack_at are the uploader's no-patient-information confirmation, as on the system
+// repository's upload. A removed file keeps its row and loses its bytes. lab_id carries no declared reference, as
+// veritascan_item_policy_links and equipment_files don't.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS veritascan_item_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    checklist_item_id INTEGER NOT NULL,
+    original_filename TEXT NOT NULL,
+    mime_type TEXT,
+    file_size INTEGER,
+    file_data BLOB,
+    hipaa_acknowledged INTEGER NOT NULL DEFAULT 0,
+    hipaa_ack_at TEXT,
+    uploaded_by_user_id INTEGER,
+    uploaded_by_name TEXT,
+    uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+    removed_at TEXT,
+    removed_by_user_id INTEGER,
+    removed_by_name TEXT,
+    removal_reason TEXT
+  );
+`);
+{
+  const cols = (sqlite.prepare("PRAGMA table_info(veritascan_item_files)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["checklist_item_id", "INTEGER"], ["original_filename", "TEXT"], ["mime_type", "TEXT"], ["file_size", "INTEGER"], ["file_data", "BLOB"],
+    ["hipaa_acknowledged", "INTEGER NOT NULL DEFAULT 0"], ["hipaa_ack_at", "TEXT"], ["uploaded_by_user_id", "INTEGER"], ["uploaded_by_name", "TEXT"], ["uploaded_at", "TEXT"],
+    ["removed_at", "TEXT"], ["removed_by_user_id", "INTEGER"], ["removed_by_name", "TEXT"], ["removal_reason", "TEXT"]] as const) {
+    if (!cols.includes(col)) sqlite.exec(`ALTER TABLE veritascan_item_files ADD COLUMN ${col} ${ddl}`);
+  }
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_veritascan_item_files_item ON veritascan_item_files(lab_id, checklist_item_id)"); } catch {}
+}
+
 // VeritaDC share link for ONE document (Michael 2026-11-09; server/policyShareLinks.ts): anyone with the token reads that
 // document's current approved version without signing in, for example nursing reading the specimen collection manual.
 // The row never names a version: every read looks up the document's current version. Revoking keeps the row.

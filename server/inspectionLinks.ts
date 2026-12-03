@@ -3,8 +3,9 @@
 // VeritaDC documents linked to inspection work (B8, 2026-11-24).
 //
 //   A VeritaScan item takes a VeritaDC document as evidence (veritascan_item_policy_links), beside the web-address evidence of
-//   the evidence library. Like that evidence it belongs to the lab's checklist item, so every scan of the lab shows it. No file
-//   is ever stored on an item (the June rule). Only a document with an approved version can be picked.
+//   the evidence library. Like that evidence it belongs to the lab's checklist item, so every scan of the lab shows it. The link
+//   itself holds no file; a file attached to the item directly is B21 (Michael 2026-12-02, server/veritascanItemFiles.ts), which
+//   replaced the June rule that no file is stored on an item. Only a document with an approved version can be picked.
 //   A VeritaResponse finding links VeritaDC documents too (finding_policy_links), a draft included, since a corrective action
 //   may be the revision itself. Suggested SOPs (shared/sopSuggest.ts) are listed with their reasons and never linked by
 //   themselves.

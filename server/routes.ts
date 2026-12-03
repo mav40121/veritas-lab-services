@@ -936,6 +936,7 @@ export function recomputeAllStudyStatuses(): { fixed: number; skipped: number } 
 import { saveScanItemRows, scanActor, scanExportNotes, scanItemRowsFromBody, SCAN_ITEM_READ_COLUMNS } from "./veritascanItems";
 import { registerVeritaScanCarryRoutes } from "./veritascanCarry";
 import { registerInspectionLinkRoutes } from "./inspectionLinks";
+import { registerScanItemFileRoutes } from "./veritascanItemFiles";
 import { registerPtEventRoutes } from "./ptEvents";
 import { ptUngradedColumns, registerPtEvaluationRoutes } from "./ptEvaluations";
 import { PT_PROGRAM_HOLDS_RECORDS, ptProgramHoldsRecords, ptResultsHoldRecords } from "./ptRecords";
@@ -45702,6 +45703,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // VeritaDC documents linked to VeritaScan items and findings, and suggested SOPs (B8, server/inspectionLinks.ts).
   // After veritaDcStaffGuard, so the document's own "linked from" read is closed to a limited Staff login.
   registerInspectionLinkRoutes(app, inspectionDeps);
+  // Files attached directly to a VeritaScan item, as VeritaMaintain keeps a service report (B21, server/veritascanItemFiles.ts).
+  registerScanItemFileRoutes(app, inspectionDeps);
 
   // VeritaPT events: the list, its export and the result form (B11, server/ptEvents.ts).
   const ptDeps = { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, hasPTAccess, licenseCtxFromReq };
