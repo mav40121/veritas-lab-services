@@ -54,7 +54,7 @@ const labFor = async (name) => {
   return id;
 };
 const A = await labFor("Alder Creek Lab"), B = await labFor("Birch Point Lab");
-const ORG = insert("organizations", { name: "Prairie Regional System", billing_owner_user_id: owner.id, plan: "enterprise" });
+const ORG = insert("organizations", { name: "Sample Regional System", billing_owner_user_id: owner.id, plan: "enterprise" });
 for (const l of [A, B]) sql("UPDATE labs SET organization_id = ? WHERE id = ?", ORG, l);
 insert("organization_members", { organization_id: ORG, user_id: leader.id, org_role: "org_admin", status: "active" });
 member(A, editor); member(A, staff); member(A, reviewer);

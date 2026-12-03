@@ -48,7 +48,6 @@ check("2. always room for every line Excel wraps the text into, at 16 points a l
 const ROOTS = ["server", "shared", "client/src"];
 // Files that still hold their own sizing, each with who switches it and when. A line here that no longer matches fails too.
 const PENDING: Record<string, string> = {
-  "server/qualityReportFiles.ts": "B23 (feat/b23-crosslab-menu-coverage) carries its own copy of this fix; it switches to aboutRowHeight when it rebases on this and removes this line.",
 };
 const SIZE_FROM_LENGTH = /\.length\s*\/\s*\d+\s*\)\s*\)\s*\*\s*\d+/;
 const walk = (dir: string, out: string[] = []): string[] => {

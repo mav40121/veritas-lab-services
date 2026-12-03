@@ -56,7 +56,7 @@ const labFor = async (owner, name) => {
 const owner = await register("owner", "Avery Owner", "hospital"), leader = await register("leader", "Morgan Leader"), tech = await register("tech", "Casey Tech", "hospital"), free = await register("free", "Frankie Free");
 const A = await labFor(owner, "Alder Creek Lab"), B = await labFor(owner, "Birch Point Lab"), C = await labFor(owner, "Cedar Hill Lab"), D = await labFor(owner, "Dune Harbor Lab");
 const FL = await labFor(free, "Free Standing Lab"); sql("UPDATE labs SET plan = 'free' WHERE id = ?", FL);
-const ORG = Number(insert("organizations", { name: "Prairie Regional System", billing_owner_user_id: owner.id, plan: "enterprise" }));
+const ORG = Number(insert("organizations", { name: "Sample Regional System", billing_owner_user_id: owner.id, plan: "enterprise" }));
 for (const l of [A, B, C, D]) sql("UPDATE labs SET organization_id = ? WHERE id = ?", ORG, l);
 sql("UPDATE labs SET plan = NULL WHERE id = ?", D); // covered by the system's plan only
 insert("organization_members", { organization_id: ORG, user_id: leader.id, org_role: "org_admin", status: "active" });
@@ -100,7 +100,7 @@ const wide = await page.locator("table").evaluate((t) => t.parentElement.scrollW
 check("U1. all eight modules show without scrolling the heatmap sideways on a desktop", heads.length === 10 && wide <= 1, `${heads.length} columns, ${wide}px over`);
 const rowText = async (name) => (await page.locator("table tbody tr", { hasText: name }).innerText()).replace(/\s+/g, " ");
 check("U1. four labs, for an admin with no membership and a free account", (await page.locator("table tbody tr").count()) === 4);
-check("U1. the title names the system", await page.getByText("Network readiness: Prairie Regional System").isVisible());
+check("U1. the title names the system", await page.getByText("Network readiness: Sample Regional System").isVisible());
 // U2
 const dune = await rowText("Dune Harbor Lab");
 check("U2. the empty lab reads Not set up in all 8 cells and as its status", (dune.match(/Not set up/g) || []).length === 9, dune);
