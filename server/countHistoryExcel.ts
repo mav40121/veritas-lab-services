@@ -7,6 +7,7 @@
 // three layers, sheet password from env, no em-dashes anywhere.
 
 import type { CountHistoryReport } from "./countHistoryReport";
+import { aboutRowHeight } from "./excelAboutRow";
 
 const STOCK_DEPLOYMENT =
   process.env.VITE_STOCK_DEPLOYMENT === "true" || process.env.STOCK_DEPLOYMENT === "true";
@@ -74,7 +75,7 @@ export async function generateCountHistoryExcel(report: CountHistoryReport, ctx:
     c.font = { name: "Calibri", size: 11, color: { argb: "FF28251D" } };
     c.alignment = { vertical: "top", horizontal: "left", wrapText: true, indent: 1 };
     c.border = thinBorder;
-    about.getRow(row).height = Math.max(1, Math.ceil(String(text).length / 88)) * 16 + 4; row += 1;
+    about.getRow(row).height = aboutRowHeight(text); row += 1;
   };
   const blank = () => { about.getRow(row).height = 8; row += 1; };
 

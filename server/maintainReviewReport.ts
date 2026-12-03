@@ -6,6 +6,7 @@ import { CODE_LABELS } from "../shared/stainLogRules";
 import { EQUIP_EVENT_LABEL, EQUIP_FILE_KIND_LABEL } from "../shared/equipmentPm";
 import { limitsLabel, SCHEDULE_TYPE_LABEL } from "../shared/equipmentSchedules";
 import { labLocalDate } from "./dateLocal";
+import { aboutRowHeight } from "./excelAboutRow";
 
 const TEAL = "FF01696F", TINT = "FFE6F2F2", ACCENT = "FF0A3A3D", INK = "FF28251D", ALT = "FFEBF3F8", GRID = "FFD0D0D0";
 const GREEN = "FF437A22", AMBER = "FF964219", RED = "FFA12C7B";
@@ -59,7 +60,7 @@ export async function generateMaintainReviewReport(
     c.value = text;
     c.font = { name: "Calibri", size: 11, color: { argb: INK } };
     c.alignment = { vertical: "top", horizontal: "left", wrapText: true, indent: 1 };
-    about.getRow(r).height = Math.max(2, Math.ceil(text.length / 88)) * 16 + 4; r += 1;
+    about.getRow(r).height = aboutRowHeight(text, 2); r += 1;
   };
   section("About this report");
   body(`This workbook is one month of equipment and temperature records for ${labName}, ${data.month}, with who reviewed each record and when. It is a point-in-time copy. The live VeritaAssure record is the record of authority.`);

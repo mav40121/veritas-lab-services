@@ -13,6 +13,7 @@ import {
   OTHER_DISPOSITION_LABELS, TISSUE_CFR_CODE_CITATION, TISSUE_CFR_CODE_QUOTE, TISSUE_CFR_TRACKING_CITATION, TISSUE_CFR_TRACKING_QUOTE, TISSUE_STATE_LABELS,
   type OtherDisposition, type TissueState,
 } from "../shared/tissueRules";
+import { aboutRowHeight } from "./excelAboutRow";
 
 export interface TissueLogContext {
   labName: string | null;
@@ -114,7 +115,7 @@ export async function generateTissueLogExcel(rows: any[], ctx: TissueLogContext)
   id.border = border;
   let row = 3;
   const section = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", bold: true, size: 12, color: { argb: "FF0A3A3D" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE6F2F2" } }; c.alignment = { wrapText: true, indent: 1 }; c.border = border; row += 1; };
-  const body = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", size: 11, color: { argb: "FF28251D" } }; c.alignment = { vertical: "top", wrapText: true, indent: 1 }; c.border = border; about.getRow(row).height = Math.max(1, Math.ceil(s.length / 88)) * 16 + 4; row += 1; };
+  const body = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", size: 11, color: { argb: "FF28251D" } }; c.alignment = { vertical: "top", wrapText: true, indent: 1 }; c.border = border; about.getRow(row).height = aboutRowHeight(s); row += 1; };
   section("About this workbook");
   body(`One row per tissue unit on this lab's log, as of ${ctx.today}. ${FILTER_LABELS[ctx.filter] || FILTER_LABELS.all}. Each row is built from the steps recorded on the unit: receipt in Materials Management and the blood bank, storage, issue, implant or other disposition.`);
   section("No patient information");

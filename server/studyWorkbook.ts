@@ -18,6 +18,7 @@ import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { REGRESSION_MODEL_LABEL, savedRegressionModel } from "@shared/regressionModel";
 import { labLocalDate } from "./dateLocal";
 import { timeZoneLabel } from "@shared/labTimeZone";
+import { aboutRowHeight } from "./excelAboutRow";
 
 export const STUDY_TYPE_TITLE: Record<string, string> = {
   cal_ver: "Calibration Verification / Linearity (CLSI EP06)",
@@ -332,7 +333,7 @@ export async function buildStudyWorkbook(study: any, results: any, meta: StudyEx
     if (kind === "title") { c.font = { name: "Calibri", bold: true, size: 14, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF01696F" } }; about.getRow(row).height = 30; }
     else if (kind === "id") { c.font = { name: "Calibri", bold: true, size: 11, color: { argb: "FF0A3A3D" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE6F2F2" } }; about.getRow(row).height = 24; c.border = THIN; }
     else if (kind === "section") { c.font = { name: "Calibri", bold: true, size: 12, color: { argb: "FF0A3A3D" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE6F2F2" } }; about.getRow(row).height = 22; c.border = THIN; }
-    else { c.font = { name: "Calibri", size: 11, color: { argb: "FF28251D" } }; about.getRow(row).height = Math.max(1, Math.ceil(text.length / 95)) * 16 + 4; c.border = THIN; }
+    else { c.font = { name: "Calibri", size: 11, color: { argb: "FF28251D" } }; about.getRow(row).height = aboutRowHeight(text); c.border = THIN; }
     c.alignment = { vertical: kind === "title" ? "middle" : "top", horizontal: "left", wrapText: true, indent: 1 };
     row++;
   };

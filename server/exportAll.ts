@@ -31,6 +31,7 @@ import { issuePurposeToken, verifyPurposeToken } from "./sessionAuth";
 import { buildStudyPdf } from "./studyPdf";
 import { labToday, labTimeZoneOf } from "./dateLocal";
 import { slotRowsForExport } from "./verificationLinks";
+import { aboutRowHeight } from "./excelAboutRow";
 
 export const EXPORT_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const WEEKLY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -273,7 +274,7 @@ function addAbout(wb: any, title: string, idLine: string, paras: Array<[string, 
       about.getRow(r).height = 22;
     } else {
       c.font = { name: "Calibri", size: 11, color: { argb: INK } };
-      about.getRow(r).height = Math.max(1, Math.ceil(text.length / 92)) * 16 + 4;
+      about.getRow(r).height = aboutRowHeight(text);
     }
     r += 1;
   };

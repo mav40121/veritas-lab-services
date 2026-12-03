@@ -15,6 +15,7 @@
 // were asked, a typed name alone) and the start of the version hash it was made against: the server's own, or for one from before,
 // the one the browser sent (shared/staffReadSign.ts).
 import { BEFORE_PASSWORDS, HASH_FROM_BROWSER, TYPED_NAME_ONLY, shortHash } from "../shared/staffReadSign";
+import { aboutRowHeight } from "./excelAboutRow";
 
 export interface SignatureRosterRow {
   name: string;
@@ -167,7 +168,7 @@ export async function generatePolicySignatureReportExcel(
     c.value = text;
     c.font = { name: "Calibri", size: 11, color: { argb: ink } };
     c.alignment = { vertical: "top", horizontal: "left", wrapText: true, indent: 1 };
-    about.getRow(r).height = Math.max(2, Math.ceil(String(text).length / 88)) * 16 + 4; r += 1;
+    about.getRow(r).height = aboutRowHeight(text, 2); r += 1;
   };
   const blank = () => { about.getRow(r).height = 8; r += 1; };
   section("About this report");
