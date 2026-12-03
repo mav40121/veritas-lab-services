@@ -38,15 +38,19 @@ export function inlineScriptHashes(html: string): string[] {
   return Array.from(out);
 }
 
+// Cloudflare Turnstile on the newsletter signup forms (NL3, 2026-12-03; client/src/components/NewsletterTurnstile.tsx): its script
+// and its widget's frame come from this origin. Its own requests run inside that frame, so connect-src needs nothing.
+export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
+
 export function buildCsp(scriptHashes: string[]): string {
   return [
     "default-src 'self'",
-    `script-src 'self' ${scriptHashes.join(" ")} https://www.googletagmanager.com`,
+    `script-src 'self' ${scriptHashes.join(" ")} https://www.googletagmanager.com ${TURNSTILE_ORIGIN}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
     "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.sentry.io",
-    "frame-src 'self' blob:",
+    `frame-src 'self' blob: ${TURNSTILE_ORIGIN}`,
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
     // Staff Portal read-and-sign shows policy PDFs in an <object> (StaffPortalPage.tsx), so same-origin

@@ -4,7 +4,8 @@
 // none named, one to three an hour from rotating networks, so the per-IP limit never tripped and the hidden field stayed
 // empty: they post straight to the API. A signup is now stored only with a form token our own page fetched from
 // GET /api/newsletter/form-token 3 seconds to 12 hours before (server/newsletterGuards.ts). This boots the real routes and pins:
-//   1. GET /api/newsletter/form-token: public, 200 { token } and nothing else, not cached, "<issuedAtMs>.<64 hex>",
+//   1. GET /api/newsletter/form-token: public, 200 { token, turnstileSiteKey } (NL3; null with Turnstile off) and nothing
+//      else, not cached, "<issuedAtMs>.<64 hex>",
 //      signed as documented: HMAC-SHA256 over "nlform:" + issuedAtMs, keyed with HMAC-SHA256(JWT_SECRET, "newsletter-form-token-key")
 //   2. no token, an empty or non-string one, a malformed one, a tampered one (signature or time changed), one signed with
 //      another secret, a 1-second-old one, a future-dated one, a 13-hour-old one and one exactly 12 hours old: each answers
@@ -93,7 +94,8 @@ async function main() {
     const t1 = await realFetch(base + "/api/newsletter/form-token");
     const t1Body = (await t1.json().catch(() => ({}))) as any;
     const issued = Number(String(t1Body.token || "").split(".")[0]);
-    check("1. GET /api/newsletter/form-token with no sign-in: 200 with { token } and nothing else", t1.status === 200 && Object.keys(t1Body).join() === "token", `${t1.status} ${JSON.stringify(t1Body).slice(0, 120)}`);
+    // NL3 (2026-12-03) added the public Turnstile site key beside the token, null here with Turnstile off (newsletter-turnstile.test.ts).
+    check("1. GET /api/newsletter/form-token with no sign-in: 200 with { token, turnstileSiteKey: null } and nothing else", t1.status === 200 && Object.keys(t1Body).join() === "token,turnstileSiteKey" && t1Body.turnstileSiteKey === null, `${t1.status} ${JSON.stringify(t1Body).slice(0, 120)}`);
     check("1. the token is <issuedAtMs>.<64 hex>, issued now", /^\d{13}\.[0-9a-f]{64}$/.test(t1Body.token || "") && Math.abs(Date.now() - issued) < 5000, String(t1Body.token).slice(0, 30));
     check("1. it is signed as documented (HMAC over 'nlform:' + issuedAtMs, key derived from JWT_SECRET)", t1Body.token === signAt(issued));
     check("1. it is not cached", /no-store/.test(t1.headers.get("cache-control") || ""), t1.headers.get("cache-control") || "none");
