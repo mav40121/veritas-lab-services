@@ -59,6 +59,9 @@ export interface ObserverState {
   signed: ObserverSignature | null;
   /** A signature is on file but the entry changed after it, so it no longer holds. */
   changedAfterSigning: boolean;
+  /** B20 (shared/competencyAssessors.ts): the person has assessors assigned for this method and the observer named isn't one of them
+   *  or the laboratory director or designee, so they can't sign it. Set only on an entry not yet signed. */
+  notAssigned?: boolean;
 }
 
 /** The observed elements still waiting for their observer, on a method whose entries need it. */

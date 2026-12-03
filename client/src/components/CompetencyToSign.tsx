@@ -137,7 +137,7 @@ function MethodsToSign({ labId, rows, staffView }: { labId: number | string; row
         <Badge className="bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-300">{rows.length} ready</Badge>
       </div>
       <div className="space-y-2">
-        {rows.map(({ employee, testSystem: ts }) => {
+        {rows.map(({ employee, testSystem: ts, assignedToMe }) => {
           const key = `${employee.id}:${ts.instrumentId}`;
           const isOpen = open === key;
           const title = `${employee.name}, ${ts.instrumentName}: ${MILESTONE_LABEL[ts.nextMilestone]}`;
@@ -145,7 +145,10 @@ function MethodsToSign({ labId, rows, staffView }: { labId: number | string; row
             <div key={key} className="rounded-md border" data-testid="method-to-sign">
               <div className="flex items-center justify-between gap-2 p-3 flex-wrap">
                 <div className="min-w-0">
-                  <div className="text-sm font-medium break-words">{title}</div>
+                  <div className="text-sm font-medium break-words">
+                    {title}
+                    {assignedToMe && <Badge className="ml-2 text-[10px] bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-300" data-testid="method-assigned-to-me">Assigned to you</Badge>}
+                  </div>
                   <div className="text-xs text-muted-foreground">{[ts.complexity, (ts as any).department].filter(Boolean).join(" · ")}{ts.observersWaiting?.length ? " · waiting for the observer" : ""}</div>
                 </div>
                 {staffView ? (
@@ -177,16 +180,33 @@ function MethodsToSign({ labId, rows, staffView }: { labId: number | string; row
 export default function CompetencyToSign({ labId, staffView = false }: { labId: number | string | null | undefined; staffView?: boolean }) {
   const url = labId ? competencyToSignUrl(labId, false) : null;
   const { data } = useQuery<CompetencyToSignData>({ queryKey: [url ?? "no-to-sign"], enabled: !!url, queryFn: () => getCompetencyJson(url!) });
-  const observations = useMemo(() => data?.observations || [], [data]);
-  const methods = useMemo(() => data?.methods || [], [data]);
-  if (!labId || !data?.me || (!observations.length && !methods.length)) return null;
+  // B20: "Assigned to me" narrows both lists to the people this signer is an assigned assessor for (shared/competencyAssessors.ts).
+  const [mineOnly, setMineOnly] = useState(false);
+  const allObservations = useMemo(() => data?.observations || [], [data]);
+  const allMethods = useMemo(() => data?.methods || [], [data]);
+  const observations = useMemo(() => (mineOnly ? allObservations.filter((o) => o.assignedToMe) : allObservations), [allObservations, mineOnly]);
+  const methods = useMemo(() => (mineOnly ? allMethods.filter((m) => m.assignedToMe) : allMethods), [allMethods, mineOnly]);
+  if (!labId || !data?.me || (!allObservations.length && !allMethods.length)) return null;
   return (
     <Card data-testid="competency-to-sign">
       <CardContent className="p-4 space-y-5">
-        <div>
-          <h2 className="text-lg font-semibold">Waiting for your signature</h2>
-          <p className="text-xs text-muted-foreground">You sign as yourself, {data.me.name}, with your own name and password.</p>
+        <div className="flex items-start justify-between gap-2 flex-wrap">
+          <div>
+            <h2 className="text-lg font-semibold">Waiting for your signature</h2>
+            <p className="text-xs text-muted-foreground">You sign as yourself, {data.me.name}, with your own name and password.</p>
+          </div>
+          <div className="inline-flex rounded-md border border-border overflow-hidden text-xs shrink-0" role="group" aria-label="Show everything you can sign, or only people you are assigned to assess">
+            {([false, true] as const).map((v) => (
+              <button key={String(v)} type="button" onClick={() => setMineOnly(v)} aria-pressed={mineOnly === v} data-testid={v ? "to-sign-assigned-to-me" : "to-sign-all"}
+                className={`px-2.5 py-1 ${mineOnly === v ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"}`}>
+                {v ? "Assigned to me" : "All I can sign"}
+              </button>
+            ))}
+          </div>
         </div>
+        {mineOnly && !observations.length && !methods.length && (
+          <p className="text-sm text-muted-foreground" data-testid="to-sign-none-assigned">Nothing here is for someone you are assigned to assess. All I can sign shows the rest.</p>
+        )}
         {observations.length > 0 && <ObservationsToSign labId={labId} me={data.me} rows={observations} />}
         {methods.length > 0 && <MethodsToSign labId={labId} rows={methods} staffView={staffView} />}
       </CardContent>

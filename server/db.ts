@@ -1751,6 +1751,27 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_observation_signatures (
   cosGuard("signed_with_provider", "signed_with_provider TEXT");
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_cos_lab_emp ON competency_observation_signatures(lab_id, staff_employee_id)"); } catch {}
 }
+// B20 (owner decision 2026-12-02, option 1): competency assessors assigned to an employee (staff_employee_id), one row per assessor
+// and scope: instrument_id NULL = every method of the person's, otherwise one method (any analyzer of a lab-chosen group names the
+// group). With rows for a method, only an assigned assessor or the laboratory director or designee signs that person's direct
+// observations and method sign-off for it (shared/competencyAssessors.ts); with none, today's rule stands. A change replaces the
+// person's set and writes one audit_log row (entity_type competency_assessors) with the set before and after.
+sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_assessor_assignments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  staff_employee_id INTEGER NOT NULL,
+  assessor_staff_employee_id INTEGER NOT NULL,
+  instrument_id INTEGER,
+  assigned_by_user_id INTEGER,
+  created_at TEXT NOT NULL
+)`);
+{
+  // Columns added to the table after its first version join here, guarded, so a database made before them gains them.
+  const caaCols = (sqlite.prepare("PRAGMA table_info(competency_assessor_assignments)").all() as any[]).map((c: any) => c.name);
+  const caaGuard = (name: string, decl: string) => { if (!caaCols.includes(name)) { try { sqlite.exec(`ALTER TABLE competency_assessor_assignments ADD COLUMN ${decl}`); } catch { /* already there */ } } };
+  caaGuard("assigned_by_user_id", "assigned_by_user_id INTEGER");
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_caa_lab_emp ON competency_assessor_assignments(lab_id, staff_employee_id)"); } catch {}
+}
 // Past competency dates loaded from a lab's own records (Michael 2026-11-04, Q164 = 1): a person, a method, a date and who evaluated it.
 // Read as imported history (loadImportedHistory): a live per-method sign-off always wins. One row per analyzer in a method group; the others
 // point at the first through group_history_id. Removed rows are kept and marked, so the record of what was loaded stays.

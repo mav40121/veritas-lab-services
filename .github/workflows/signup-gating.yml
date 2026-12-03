@@ -751,3 +751,6 @@ jobs:
       - name: Run VeritaComp quiz passing score integration test
         # A quiz passes at the score the laboratory typed; quizzes on file stay at 100; attempts keep their result
         run: npm run test:quiz-pass-score
+      - name: Run VeritaComp assessor assignment integration test
+        # B20: assessors assigned to an employee sign their observations and method sign-offs, with the director or designee; anyone else is refused.
+        run: npm run test:competency-assessors

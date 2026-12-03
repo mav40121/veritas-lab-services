@@ -73,6 +73,9 @@ export interface MethodSignState {
   groupId?: number | null; groupMembers?: Array<{ id: number; name: string }> | null;
   // B22: the VeritaDC documents linked to this method and where the person stands on each one's current version.
   linkedDocuments?: LinkedDocument[];
+  // B20 (shared/competencyAssessors.ts): the assessors assigned to this person for this method, or null when none are (any qualified
+  // assessor signs). An inactive one left the lab or no longer qualifies, and can't sign.
+  assessors?: Array<{ staffEmployeeId: number; name: string; active: boolean; reason: string | null }> | null;
 }
 
 const ROLE_NAME: Record<string, string> = { LD: "Laboratory Director", TC: "Technical Consultant", TS: "Technical Supervisor", GS: "General Supervisor" };
@@ -495,6 +498,12 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
               {paper ? "Records" : "Signs"} {ts.instrumentName} {MILESTONE_LABEL[milestone].toLowerCase()} for {firstName}{determination ? `: ${DETERMINATION_LABEL[determination]}` : ""}. {ts.groupMembers?.length ? `Covers ${ts.groupMembers.map((m) => m.name).join(" and ")}. ` : ""}Locks this method only.
             </span>
           </div>
+          {!!ts.assessors?.length && (
+            <p className="text-[11px] rounded-md border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/20 text-teal-900 dark:text-teal-200 px-2 py-1.5 break-words" data-testid="method-assessors">
+              <span className="font-semibold">Assigned assessors for {firstName} on this method:</span>{" "}
+              {ts.assessors.map((a) => `${a.name}${a.active ? "" : ` (inactive: ${a.reason})`}`).join("; ")}. Only they, or the laboratory director or designee, sign it.
+            </p>
+          )}
           {(others.length > 0 || cannot.length > 0) && (
             <div className="text-[11px] text-muted-foreground space-y-0.5 border-t pt-2" data-testid="signer-others">
               {others.length > 0 && <div><span className="font-semibold text-foreground">Others who can:</span> {others.map((o) => `${o.name}, ${o.roleLabel}`).join("; ")}</div>}

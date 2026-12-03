@@ -12,10 +12,12 @@ export interface CompetencyMe { staffEmployeeId: number; name: string; title: st
 export interface ObservationToSign {
   itemId: number; element: number; employeeId: number; employeeName: string; methodName: string; instrumentId: number;
   watched: string; dateObserved: string; result: "pass" | "fail" | null; required: boolean; changedAfterSigning: boolean;
+  // B20: the signed-in person is an assessor assigned to this person for this method (the "Assigned to me" filter).
+  assignedToMe?: boolean;
 }
 export interface CompetencyToSignData {
   me: CompetencyMe | null; canRecordPaper: boolean; observations: ObservationToSign[];
-  methods: Array<{ employee: { id: number; name: string; title: string | null }; testSystem: MethodSignState }>;
+  methods: Array<{ employee: { id: number; name: string; title: string | null }; testSystem: MethodSignState; assignedToMe?: boolean }>;
 }
 
 export const competencyToSignUrl = (labId: number | string, meOnly: boolean) => `/api/labs/${labId}/competency/to-sign${meOnly ? "?part=me" : ""}`;
