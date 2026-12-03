@@ -10,6 +10,7 @@
 import http from "node:http";
 import express from "express";
 import { createRequire } from "node:module";
+import { sweepText, sweepTextControls } from "./sweepText";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -35,7 +36,8 @@ async function main() {
   const now = new Date().toISOString();
   const call = async (method: string, path: string, body: unknown, token: string, headers: Record<string, string> = {}) => {
     const r = await fetch(base + path, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
-    const text = await r.text();
+    // A zip, .docx or .xlsx is searched unpacked, never its compressed bytes (tests/integration/sweepText.ts); JSON reads as before.
+    const text = await sweepText(Buffer.from(await r.arrayBuffer()), r.headers.get("content-type") || "");
     let j: any = {}; try { j = JSON.parse(text); } catch { /* not JSON */ }
     return { s: r.status, j, text };
   };
@@ -338,6 +340,11 @@ async function main() {
         if (p.replace(":labId", "").includes(":")) continue;
         listUrls.push(p.replace(":labId", String(labC)));
       }
+    }
+    {
+      const named = await sweepTextControls(MARKER, "ZZ-LABA-Tech, Made"), noise = await sweepTextControls(MARKER, "ZZ-LABA");
+      check("7a. control: lab A's marker inside a .docx inside a zip is found once unpacked", named.findsInside, named.detail);
+      check("7b. control: the marker in an archive's bytes but in no text entry isn't a match", noise.ignoresBytes, noise.detail);
     }
     const listLeaks: string[] = [];
     for (const url of listUrls) {
