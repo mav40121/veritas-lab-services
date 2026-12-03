@@ -185,7 +185,8 @@ async function workbook(o: { product: string; identity: string; about: [string, 
     h.value = head; h.font = { name: "Calibri", bold: true, size: 12, color: { argb: argb(DARK) } }; h.fill = { type: "pattern", pattern: "solid", fgColor: { argb: argb(TINT) } }; h.alignment = { wrapText: true, indent: 1 }; h.border = border;
     const b = about.getCell(`A${row}`);
     b.value = body; b.font = { name: "Calibri", size: 11, color: { argb: argb(TEXT) } }; b.alignment = { vertical: "top", wrapText: true, indent: 1 }; b.border = border;
-    about.getRow(row++).height = Math.max(1, Math.ceil(body.length / 88)) * 16 + 4;
+    // Excel wraps a 110-wide Calibri 11 cell at about 80 characters of prose; a row sized for 88 cut the last line off (B23).
+    about.getRow(row++).height = Math.max(1, Math.ceil(body.length / 80)) * 15 + 10;
   }
   about.headerFooter.oddHeader = header; about.headerFooter.oddFooter = footer;
   await about.protect(pwd, { ...PROTECT, autoFilter: false });

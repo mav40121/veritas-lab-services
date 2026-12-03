@@ -54,7 +54,7 @@ const labFor = async (owner, name) => {
 // Made-up people and labs on the scratch DB only
 const owner = await register("owner", "Avery Owner", "hospital"), leader = await register("leader", "Morgan Leader"), tech = await register("tech", "Casey Tech", "hospital"), owner2 = await register("owner2", "Robin Other", "hospital");
 const A = await labFor(owner, "Alder Creek Lab"), B = await labFor(owner, "Birch Point Lab"), C = await labFor(owner, "Cedar Hill Lab"), F = await labFor(owner2, "Faraway Lab");
-const ORG = Number(insert("organizations", { name: "Prairie Regional System", billing_owner_user_id: owner.id, plan: "enterprise" }));
+const ORG = Number(insert("organizations", { name: "Sample Regional System", billing_owner_user_id: owner.id, plan: "enterprise" }));
 const ORG2 = Number(insert("organizations", { name: "Faraway Health", billing_owner_user_id: owner2.id, plan: "enterprise" }));
 for (const l of [A, B, C]) sql("UPDATE labs SET organization_id = ? WHERE id = ?", ORG, l);
 sql("UPDATE labs SET organization_id = ? WHERE id = ?", ORG2, F);
@@ -125,7 +125,7 @@ const menuFile = `${OUT}/${dl.suggestedFilename()}`;
 await dl.saveAs(menuFile);
 const mwb = await readXlsx(menuFile);
 const mRows = sheetRows(mwb.getWorksheet("Test menu"));
-check("U3. Excel named for the system, About first, the screen's three rows", /^VeritaMap_Test_Menu_Across_Laboratories_Prairie_Regional_System_\d{4}-\d{2}-\d{2}\.xlsx$/.test(dl.suggestedFilename()) && mwb.worksheets[0].name === "About" && mRows.length === 3 && mRows.every((x) => x[4] === "Sodium"), `${dl.suggestedFilename()} ${JSON.stringify(mRows)}`);
+check("U3. Excel named for the system, About first, the screen's three rows", /^VeritaMap_Test_Menu_Across_Laboratories_Sample_Regional_System_\d{4}-\d{2}-\d{2}\.xlsx$/.test(dl.suggestedFilename()) && mwb.worksheets[0].name === "About" && mRows.length === 3 && mRows.every((x) => x[4] === "Sodium"), `${dl.suggestedFilename()} ${JSON.stringify(mRows)}`);
 // U4
 await Promise.all([settle(page, "verification-gaps"), page.click(tid("crosslab-tab-missing"))]);
 await page.waitForSelector(tid("crosslab-gap-rows"));
@@ -150,7 +150,7 @@ const gapsFile = `${OUT}/${dl2.suggestedFilename()}`;
 await dl2.saveAs(gapsFile);
 const gwb = await readXlsx(gapsFile);
 const gRows = sheetRows(gwb.getWorksheet("Missing and overdue"));
-check("U4. its Excel holds the same rows, with the analyzer filter written on About", /^VeritaCheck_Missing_Studies_Across_Laboratories_Prairie_Regional_System_/.test(dl2.suggestedFilename()) && gRows.length === r.length && /Analyzer name contains "Alpha"/.test(String(gwb.getWorksheet("About").getCell("A6").value)), `${gRows.length} vs ${r.length}`);
+check("U4. its Excel holds the same rows, with the analyzer filter written on About", /^VeritaCheck_Missing_Studies_Across_Laboratories_Sample_Regional_System_/.test(dl2.suggestedFilename()) && gRows.length === r.length && /Analyzer name contains "Alpha"/.test(String(gwb.getWorksheet("About").getCell("A6").value)), `${gRows.length} vs ${r.length}`);
 // U5
 await page.locator(`${tid("crosslab-gap-rows")} tr a`, { hasText: "Birch Point Lab" }).first().click();
 await page.waitForURL(`**/labs/${B}/veritacheck/coverage`, { timeout: 20000 });
