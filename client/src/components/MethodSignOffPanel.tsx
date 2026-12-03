@@ -29,6 +29,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import { useCompetencySigner, refreshCompetencyReads } from "@/hooks/useCompetencySigner";
 import { labDayOf } from "@/lib/labDate";
+import { unsignedAtSignoff, signoffWarningText, signoffAcknowledgementText, documentName, type LinkedDocument, type UnsignedAtSignoff } from "@shared/competencyMethodDocuments";
 
 // BUG-051 (2026-10-14): the Overall Determination from the whole-record form, now on each method's sign-off.
 export type Determination = "pass" | "fail" | "remediation";
@@ -52,6 +53,8 @@ export interface MethodSignoff {
   signedWith?: string | null; provider?: string | null; signedAt?: string | null; signedAtText?: string | null;
   fromPaper?: boolean; paperLocation?: string | null; recordedByName?: string | null; recordedDate?: string | null;
   fingerprint?: string | null; fingerprintHolds?: boolean | null;
+  // B22: linked procedures the person hadn't signed at their current version when this was signed, and who acknowledged it.
+  sopAcknowledged?: { documents: UnsignedAtSignoff[]; byName: string | null; at: string | null } | null;
 }
 export interface MethodSignState {
   instrumentId: number; instrumentName: string; complexity: string; waived?: boolean; department?: string | null;
@@ -68,6 +71,8 @@ export interface MethodSignState {
   nextMilestone: MethodMilestone; nextDue: { targetDate: string | null; latest: string | null; naturalTargetDate?: string | null; annualMonth?: number | null } | null;
   overdue: boolean; signedCurrent: boolean; signers: SignerOption[];
   groupId?: number | null; groupMembers?: Array<{ id: number; name: string }> | null;
+  // B22: the VeritaDC documents linked to this method and where the person stands on each one's current version.
+  linkedDocuments?: LinkedDocument[];
 }
 
 const ROLE_NAME: Record<string, string> = { LD: "Laboratory Director", TC: "Technical Consultant", TS: "Technical Supervisor", GS: "General Supervisor" };
@@ -145,6 +150,9 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
   const [remediationPlan, setRemediationPlan] = useState("");
   const [remediationTargetDate, setRemediationTargetDate] = useState("");
   const [typedName, setTypedName] = useState("");
+  // B22 (owner decision 2026-12-02): a linked procedure not signed at its current version warns and doesn't block; the evaluator ticks it.
+  const [sopAck, setSopAck] = useState(false);
+  const sopUnsigned = unsignedAtSignoff(ts.linkedDocuments);
   const cred = useSignatureCredential("competency_method");
   const allowed = milestonesForComplexity(ts.complexity);
 
@@ -160,6 +168,7 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
     setRemediationPlan("");
     setRemediationTargetDate("");
     setTypedName("");
+    setSopAck(false);
     cred.reset();
   }, [ts.instrumentId, employeeId, ts.nextMilestone, eligible.length, me?.staffEmployeeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -187,6 +196,7 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
       if (!signer) throw new Error(paper ? "Choose who signed the paper." : "You aren't one of the people who can sign this method.");
       const common = {
         milestone, determination, signerInitials: initials,
+        ...(sopUnsigned.length ? { acknowledgeUnsignedDocuments: sopAck } : {}),
         remediationPlan: notPass ? remediationPlan : undefined, remediationTargetDate: notPass ? (remediationTargetDate || undefined) : undefined,
       };
       const body = paper
@@ -242,6 +252,7 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
   const warn = ts.overdue || lastNotPass;
   const nameOk = typedName.trim().length >= 2;
   const signDisabled = sign.isPending || !determination || passBlocked || observerBlocked || !signer?.eligible || (notPass && !remediationPlan.trim())
+    || (sopUnsigned.length > 0 && !sopAck)
     || (paper ? !paperLocation.trim() : (!nameOk || !cred.ready));
   const lbl = "text-[10px] text-muted-foreground uppercase tracking-wide";
   return (
@@ -260,6 +271,11 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
                 <div className="text-xs text-muted-foreground mt-0.5 break-words" data-testid="method-how-signed">
                   {howSignedText(last)}{last.signedAtText && !last.fromPaper ? `, ${last.signedAtText}` : ""}
                   {last.fingerprint ? <span data-testid="method-fingerprint">. Record {fingerprintGroups(last.fingerprint)}{last.fingerprintHolds === false ? " (the entries no longer match it)" : ""}</span> : null}
+                </div>
+              )}
+              {last.sopAcknowledged && last.sopAcknowledged.documents.length > 0 && (
+                <div className="text-xs mt-1 text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]" data-testid="method-sop-acknowledged">
+                  Signed while {firstName} hadn't signed the current version of {last.sopAcknowledged.documents.map(documentName).join("; ")}. Acknowledged by {last.sopAcknowledged.byName || "the evaluator"}{last.sopAcknowledged.at ? ` on ${fmt(last.sopAcknowledged.at)}` : ""}.
                 </div>
               )}
               {lastNotPass && (
@@ -425,6 +441,18 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
           )}
           {sampleNotAcceptable && (
             <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="sample-not-acceptable">Element 5 has a sample marked not acceptable.</p>
+          )}
+          {sopUnsigned.length > 0 && (
+            <div className="rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/20 p-2.5 space-y-2" data-testid="sop-warning">
+              <p className="text-xs text-amber-900 dark:text-amber-200 flex items-start gap-1.5">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="[overflow-wrap:anywhere]">{signoffWarningText(firstName, sopUnsigned)}</span>
+              </p>
+              <label className="flex items-start gap-2 text-xs cursor-pointer text-amber-900 dark:text-amber-200">
+                <input type="checkbox" className="w-3.5 h-3.5 mt-0.5 shrink-0" checked={sopAck} onChange={(e) => setSopAck(e.target.checked)} data-testid="sop-ack" />
+                <span>{signoffAcknowledgementText(firstName, sopUnsigned.length)}</span>
+              </label>
+            </div>
           )}
           {waivedUnmarked.length > 0 && (
             <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="waived-unmarked-note">

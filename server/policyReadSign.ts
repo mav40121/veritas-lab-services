@@ -33,9 +33,12 @@ import { clericalChainsForLab } from "./policyClerical";
 import { writeAuditLog } from "./veritapolicyApproval";
 import { addendaToAssign } from "./policyAddenda";
 import { approvedReadVersionId, approvedReadVersionSql, revisionInProgress, revisionInProgressSql } from "./policyApprovedVersion";
+import { competencyAudience, type CompetencyAudience } from "./competencyReadSign";
 
 export type ReadSignScopeType = "document" | "manual" | "lab";
-export type ReadSignTargetType = "group" | "person" | "everyone";
+// 'competency' (B22, 2026-12-02): one rule per document, made and taken off by VeritaComp when the document is linked to a method's
+// competency (server/competencyMethodDocuments.ts). It reaches everyone who holds a linked method's competency (server/competencyReadSign.ts).
+export type ReadSignTargetType = "group" | "person" | "everyone" | "competency";
 export interface ReadSignScope { type: ReadSignScopeType; id: number | null }
 
 export interface ReadSignRule {
@@ -63,6 +66,8 @@ export interface ReadSignContext {
   groupSince: Map<string, string>;
   parentOf: Map<number, number | null>;
   manuals: any[];
+  // Who holds the competency of a method each document is linked to (B22). Empty unless the lab has a 'competency' rule.
+  competency: CompetencyAudience;
 }
 
 /** The lab's VeritaStaff roster id: the same lookup the rest of the Staff routes use (staffLabByLabId in server/routes.ts). */
@@ -124,8 +129,17 @@ export function loadReadSignContext(sqlite: any, labId: number): ReadSignContext
   }
   const manuals = sqlite.prepare("SELECT id, parent_id, name, display_order, archived_at FROM policy_manuals WHERE lab_id = ?").all(labId) as any[];
   const parentOf = new Map<number, number | null>(manuals.map((m) => [m.id, m.parent_id ?? null]));
-  return { labId, rules, roster, rosterIds, groupNames, groupPeople, groupSince, parentOf, manuals };
+  const competency: CompetencyAudience = rules.some((r) => r.target_type === "competency")
+    ? competencyAudience(sqlite, labId)
+    : { people: new Map(), since: new Map(), methods: new Map() };
+  return { labId, rules, roster, rosterIds, groupNames, groupPeople, groupSince, parentOf, manuals, competency };
 }
+
+/** "Competency on CH-500, Hematology analyzers": who a 'competency' rule reaches, in words. */
+const competencyLabel = (ctx: ReadSignContext, documentId: number | null) => {
+  const names = documentId == null ? [] : ctx.competency.methods.get(documentId) ?? [];
+  return names.length ? `Competency on ${names.join(", ")}` : "Competency on a linked method";
+};
 
 /** A manual and every manual it sits inside. A stored loop stops instead of running forever. */
 export function manualChain(ctx: ReadSignContext, manualId: number | null | undefined): number[] {
@@ -153,6 +167,10 @@ export function rulesForDocument(ctx: ReadSignContext, doc: { id: number; manual
 export function peopleOfRule(ctx: ReadSignContext, r: ReadSignRule): Set<number> {
   if (r.target_type === "everyone") return ctx.rosterIds;
   if (r.target_type === "person") return r.employee_id != null && ctx.rosterIds.has(r.employee_id) ? new Set([r.employee_id]) : new Set();
+  if (r.target_type === "competency") {
+    const held = (r.document_id != null && ctx.competency.people.get(r.document_id)) || new Set<number>();
+    return new Set([...held].filter((p) => ctx.rosterIds.has(p)));
+  }
   return (r.group_id != null && ctx.groupPeople.get(r.group_id)) || new Set();
 }
 
@@ -184,6 +202,7 @@ export function targetLabels(ctx: ReadSignContext, rules: ReadSignRule[]): strin
   const labels = new Set<string>();
   if (rules.some((r) => r.target_type === "everyone")) labels.add("Everyone in the lab");
   for (const r of rules) if (r.target_type === "group" && r.group_id != null) labels.add(ctx.groupNames.get(r.group_id) ?? "A retired group");
+  for (const r of rules) if (r.target_type === "competency") labels.add(competencyLabel(ctx, r.document_id));
   if (named) labels.add(`${named} named ${named === 1 ? "person" : "people"}`);
   return [...labels];
 }
@@ -281,7 +300,8 @@ export function readSignTracker(sqlite: any, labId: number, scope: ReadSignScope
     const key = r.target_type === "group" ? `group:${r.group_id}` : r.target_type;
     let b = buckets.get(key);
     if (!b) {
-      const name = r.target_type === "everyone" ? "Everyone in the lab" : r.target_type === "person" ? "Named people" : ctx.groupNames.get(r.group_id as number) ?? "A retired group";
+      const name = r.target_type === "everyone" ? "Everyone in the lab" : r.target_type === "person" ? "Named people"
+        : r.target_type === "competency" ? "Competency on a linked method" : ctx.groupNames.get(r.group_id as number) ?? "A retired group";
       b = { kind: r.target_type, group_id: r.group_id ?? null, name, people: new Set(), docs: new Set(), pairs: new Set(), signed: 0, owes: 0 };
       buckets.set(key, b);
     }
@@ -414,6 +434,7 @@ function ruleView(sqlite: any, ctx: ReadSignContext, r: ReadSignRule, paths: Map
   const person = r.target_type === "person" ? ctx.roster.find((e) => e.id === r.employee_id) : null;
   const label = r.target_type === "everyone" ? "Everyone in the lab"
     : r.target_type === "group" ? ctx.groupNames.get(r.group_id as number) ?? "A retired group"
+    : r.target_type === "competency" ? competencyLabel(ctx, r.document_id)
     : person ? rosterName(person) : "Someone no longer on the roster";
   const scope_label = r.scope_type === "lab" ? "All documents"
     : r.scope_type === "manual" ? paths.get(r.manual_id as number) ?? "A manual"
@@ -727,6 +748,10 @@ export function registerReadSignRoutes(app: any, deps: {
     const db = sqlite();
     const row = db.prepare("SELECT * FROM policy_read_sign_assignments WHERE id = ? AND lab_id = ? AND removed_at IS NULL").get(Number(req.params.assignmentId), labId) as any;
     if (!row) return res.status(404).json({ error: "That assignment isn't here." });
+    // B22: VeritaComp keeps this one while the document is linked to a method's competency; unlinking it there takes it off.
+    if (row.target_type === "competency") {
+      return res.status(409).json({ error: "This comes from a method's competency in VeritaComp™. Unlink the document from the method there to take it off.", code: "FROM_COMPETENCY" });
+    }
     db.prepare("UPDATE policy_read_sign_assignments SET removed_at = datetime('now'), removed_by = ? WHERE id = ?").run(req.userId, row.id);
     writeAuditLog(db, {
       labId, documentId: row.document_id ?? null, userId: req.userId, action: "read_sign_unassigned",

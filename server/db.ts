@@ -1686,7 +1686,36 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_method_signoffs (
   cmsGuard("recorded_by_user_id", "recorded_by_user_id INTEGER");
   cmsGuard("record_fingerprint", "record_fingerprint TEXT");
   cmsGuard("revoke_reason", "revoke_reason TEXT");
+  // B22 (owner decision 2026-12-02, option 1): a method's linked VeritaDC procedures the person hadn't signed at their current version
+  // when the method was signed off (JSON list), and who acknowledged that warning and when. NULL when there was nothing to acknowledge.
+  cmsGuard("sop_unsigned_json", "sop_unsigned_json TEXT");
+  cmsGuard("sop_ack_by_user_id", "sop_ack_by_user_id INTEGER");
+  cmsGuard("sop_ack_at", "sop_ack_at TEXT");
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_cms_lab_emp_inst ON competency_method_signoffs(lab_id, staff_employee_id, instrument_id)"); } catch {}
+}
+// B22 (owner decision 2026-12-02, option 1): the VeritaDC documents behind a method's competency (server/competencyMethodDocuments.ts).
+// One row per analyzer, as a group sign-off is, so a group's link stays on each analyzer if the group is split. Unlinking sets
+// removed_at and keeps the row; it never touches a read-and-sign signature. The people who hold the method's competency owe the
+// documents through VeritaDC's own read-and-sign rule (policy_read_sign_assignments, target_type 'competency').
+sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_method_documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  instrument_id INTEGER NOT NULL,
+  document_id INTEGER NOT NULL,
+  linked_by_user_id INTEGER,
+  linked_at TEXT NOT NULL DEFAULT (datetime('now')),
+  removed_at TEXT,
+  removed_by_user_id INTEGER
+)`);
+{
+  const cmdCols = (sqlite.prepare("PRAGMA table_info(competency_method_documents)").all() as any[]).map((c: any) => c.name);
+  const cmdGuard = (name: string, decl: string) => { if (!cmdCols.includes(name)) { try { sqlite.exec(`ALTER TABLE competency_method_documents ADD COLUMN ${decl}`); } catch {} } };
+  cmdGuard("linked_by_user_id", "linked_by_user_id INTEGER");
+  cmdGuard("linked_at", "linked_at TEXT");
+  cmdGuard("removed_at", "removed_at TEXT");
+  cmdGuard("removed_by_user_id", "removed_by_user_id INTEGER");
+  try { sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_cmd_active ON competency_method_documents(lab_id, instrument_id, document_id) WHERE removed_at IS NULL"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_cmd_lab_doc ON competency_method_documents(lab_id, document_id)"); } catch {}
 }
 // B5 (signatures mock 2, 2026-11-27): the observer's signature on Element 1 or Element 4, one row per observation, signed as
 // themselves (several at once under one signature, each its own row and audit row). signed_content is what was signed
