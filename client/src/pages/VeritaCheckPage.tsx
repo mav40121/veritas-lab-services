@@ -2942,7 +2942,7 @@ return (
               {/* File import, every study type (B14c; components/StudyImportDialog.tsx). Veritas support can't import a lab's results. */}
               {importKindsFor(importContext).length > 0 && <div className="mb-4">
                 {!activeMembership?.viaVlsSupport ? (
-                  <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} data-testid="button-study-import">
+                  <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} data-testid="button-study-import" data-fn="import">
                     <Upload size={14} className="mr-1.5" />Import from CSV / Excel
                   </Button>
                 ) : (

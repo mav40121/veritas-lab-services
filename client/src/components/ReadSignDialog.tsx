@@ -221,7 +221,7 @@ export function ReadSignDialog({ labId, scope, onClose, onAssignOnePerson }: {
                     </span>
                     {data.can_edit && r.target_type !== "competency" && (
                       <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0" title={`Take ${r.label} off`} disabled={remove.isPending}
-                        onClick={() => remove.mutate(r.id)} data-testid="readsign-remove"><Trash2 size={13} /></Button>
+                        onClick={() => remove.mutate(r.id)} data-testid="readsign-remove" data-fn="delete"><Trash2 size={13} /></Button>
                     )}
                   </div>
                 ))}
@@ -245,7 +245,7 @@ export function ReadSignDialog({ labId, scope, onClose, onAssignOnePerson }: {
                         </span>
                         {data.can_edit && r.target_type !== "competency" && (
                           <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0" title={`Take ${r.label} off`} disabled={remove.isPending}
-                            onClick={() => remove.mutate(r.id)}><Trash2 size={13} /></Button>
+                            onClick={() => remove.mutate(r.id)} data-fn="delete"><Trash2 size={13} /></Button>
                         )}
                       </div>
                     ))}

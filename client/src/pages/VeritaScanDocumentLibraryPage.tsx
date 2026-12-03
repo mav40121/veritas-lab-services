@@ -268,6 +268,7 @@ export default function VeritaScanDocumentLibraryPage() {
           <Button
             variant="outline"
             data-testid="button-export-library"
+            data-fn="export"
             onClick={async () => {
               try {
                 const r = await fetch(`${API_BASE}/api/labs/${labId}/veritascan/documents/export.xlsx`, { headers: authHeaders() });
@@ -753,7 +754,7 @@ function EditDocumentDialog({ doc, labId, onClose, onSubmit, onArchive, pending 
           <LinkedPolicySection docId={doc.id} />
           </div>
         <DialogFooter className="justify-between">
-          <Button variant="outline" onClick={onArchive} disabled={pending || doc.status === "archived"}>
+          <Button variant="outline" onClick={onArchive} disabled={pending || doc.status === "archived"} data-fn="delete">
             <Archive size={13} className="mr-1.5" />Archive
           </Button>
           <div className="flex gap-2">
@@ -877,7 +878,7 @@ function LinkedItemsSection({ docId }: { docId: number }) {
                   {item ? `TJC: ${item.tjc} | CAP: ${item.cap} | CFR: ${item.cfr} | AABB: ${displayRef("AABB", item.aabb)} | COLA: ${displayRef("COLA", item.cola)}` : ""}
                 </div>
               </div>
-              <Button hidden={isReadOnly} variant="ghost" size="sm" onClick={() => unlinkMutation.mutate(link.id)} disabled={unlinkMutation.isPending} data-testid={`button-unlink-${link.id}`}>
+              <Button hidden={isReadOnly} variant="ghost" size="sm" onClick={() => unlinkMutation.mutate(link.id)} disabled={unlinkMutation.isPending} data-testid={`button-unlink-${link.id}`} data-fn="delete">
                 <X size={13} />
               </Button>
             </div>
@@ -1024,7 +1025,7 @@ function LinkedPolicySection({ docId }: { docId: number }) {
             <Button variant="ghost" size="sm" className="h-7" onClick={() => openPolicy(link.target_entity_id)} disabled={opening} data-testid={`button-open-policy-${link.target_entity_id}`}>
               <ExternalLink size={13} className="mr-1" />Open
             </Button>
-            <Button hidden={isReadOnly} variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => unlinkMutation.mutate(link.id)} disabled={unlinkMutation.isPending} data-testid={`button-unlink-policy-${link.id}`}>
+            <Button hidden={isReadOnly} variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => unlinkMutation.mutate(link.id)} disabled={unlinkMutation.isPending} data-testid={`button-unlink-policy-${link.id}`} data-fn="delete">
               <X size={13} />
             </Button>
           </div>

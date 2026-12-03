@@ -242,7 +242,7 @@ export default function VeritaScanInspectionProofPage() {
             See which checklist items are covered by linked evidence for the upcoming survey. Pick an accreditor and review your coverage.
           </p>
         </div>
-        <Button variant="outline" onClick={() => window.print()} data-testid="button-print">
+        <Button variant="outline" onClick={() => window.print()} data-testid="button-print" data-fn="export">
           <Printer size={14} className="mr-1.5" />Print
         </Button>
       </div>

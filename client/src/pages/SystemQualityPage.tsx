@@ -129,8 +129,8 @@ function ReportView({ org, initialGroup, onIndicators }: { org: Organization; in
           {[...new Set([...(data?.departments || []), ...(department ? [department] : [])])].map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
         <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => download("pdf")} disabled={!data || busy != null} data-testid="system-quality-pdf"><FileText size={14} className="mr-1.5" />{busy === "pdf" ? "Making..." : "PDF"}</Button>
-          <Button size="sm" variant="outline" onClick={() => download("xlsx")} disabled={!data || busy != null} data-testid="system-quality-xlsx"><Download size={14} className="mr-1.5" />{busy === "xlsx" ? "Making..." : "Excel"}</Button>
+          <Button size="sm" variant="outline" onClick={() => download("pdf")} disabled={!data || busy != null} data-testid="system-quality-pdf" data-fn="export"><FileText size={14} className="mr-1.5" />{busy === "pdf" ? "Making..." : "PDF"}</Button>
+          <Button size="sm" variant="outline" onClick={() => download("xlsx")} disabled={!data || busy != null} data-testid="system-quality-xlsx" data-fn="export"><Download size={14} className="mr-1.5" />{busy === "xlsx" ? "Making..." : "Excel"}</Button>
         </div>
       </div>
       {isLoading ? <p className="py-8 text-center text-sm text-muted-foreground">Loading the report...</p>

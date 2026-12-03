@@ -473,7 +473,7 @@ export default function VeritaLabAppPage() {
           <TabsContent value="certificates">
             <div className="flex justify-end gap-2 mb-4">
               {certificates.length > 0 && (
-                <Button variant="outline" size="sm" onClick={handleExcelExport}>
+                <Button variant="outline" size="sm" onClick={handleExcelExport} data-fn="export">
                   <FileDown size={14} className="mr-1.5" /> Export Excel
                 </Button>
               )}
@@ -604,7 +604,7 @@ export default function VeritaLabAppPage() {
                         confirmLabel="Remove"
                         onConfirm={() => handleDelete(cert.id)}
                       >
-                        <Button variant="outline" size="sm" disabled={isReadOnly} className="text-destructive hover:text-destructive">
+                        <Button variant="outline" size="sm" data-fn="delete" disabled={isReadOnly} className="text-destructive hover:text-destructive">
                           <Trash2 size={13} />
                         </Button>
                       </ConfirmDialog>
@@ -796,7 +796,7 @@ export default function VeritaLabAppPage() {
                         confirmLabel="Delete"
                         onConfirm={() => handleDeleteDoc(docCertId!, doc.id)}
                       >
-                        <Button variant="ghost" size="sm" disabled={isReadOnly} className="text-destructive hover:text-destructive">
+                        <Button variant="ghost" size="sm" data-fn="delete" disabled={isReadOnly} className="text-destructive hover:text-destructive">
                           <Trash2 size={13} />
                         </Button>
                       </ConfirmDialog>

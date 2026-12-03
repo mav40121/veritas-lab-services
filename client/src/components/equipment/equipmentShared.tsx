@@ -133,7 +133,7 @@ export function FileList({ files, base, canRemove, onChanged }: { files: EquipFi
                 data-testid={`equip-file-download-${f.id}`}
               ><Download className="h-3 w-3" />{f.original_filename}</button>
               <span className="text-muted-foreground">{[size(f.file_size), f.uploaded_by_name ? `added by ${f.uploaded_by_name}` : "", labDayOf(f.uploaded_at)].filter(Boolean).join(" · ")}</span>
-              {canRemove && !f.carried_from_lab_name && <button type="button" className="text-muted-foreground hover:text-foreground underline" onClick={() => setRemoving(f)} data-testid={`equip-file-remove-${f.id}`}>Remove</button>}
+              {canRemove && !f.carried_from_lab_name && <button type="button" className="text-muted-foreground hover:text-foreground underline" onClick={() => setRemoving(f)} data-testid={`equip-file-remove-${f.id}`} data-fn="delete">Remove</button>}
             </>
           )}
         </li>

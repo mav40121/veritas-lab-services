@@ -421,6 +421,7 @@ export default function VeritaMapLabwidePage() {
           className="h-9 text-sm shrink-0"
           disabled={!activeLabId || exporting}
           onClick={exportCoverageReport}
+          data-fn="export"
         >
           <Download size={14} className="mr-1.5" />
           {exporting ? "Preparing…" : "Coverage Report"}

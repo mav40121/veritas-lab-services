@@ -382,7 +382,7 @@ export default function VeritaCheckCoveragePage() {
               <ClipboardCheck size={14} className="mr-2" />Record outside studies
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={downloadReport} disabled={exporting} data-testid="button-coverage-export">
+          <Button variant="outline" size="sm" onClick={downloadReport} disabled={exporting} data-testid="button-coverage-export" data-fn="export">
             <Download size={14} className="mr-2" />{exporting ? "Preparing..." : "Download report"}
           </Button>
         </div>
@@ -629,7 +629,7 @@ export default function VeritaCheckCoveragePage() {
                     <td className="py-2 px-3 text-xs">{o.recordsLocation}</td>
                     <td className="py-2 px-3 text-xs">{o.reviewedBy}</td>
                     <td className="py-2 px-3 text-xs text-muted-foreground">{o.createdBy}{o.createdAt ? `, ${labDayOf(o.createdAt)}` : ""}</td>
-                    <td className="py-2 px-3">{!isReadOnly && <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setVoidTarget(o)} data-testid={`cov-outside-void-${o.id}`}>Remove</Button>}</td>
+                    <td className="py-2 px-3">{!isReadOnly && <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setVoidTarget(o)} data-testid={`cov-outside-void-${o.id}`} data-fn="delete">Remove</Button>}</td>
                   </tr>
                 ))}</tbody>
               </table>

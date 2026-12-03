@@ -528,7 +528,7 @@ export default function VeritaPolicyAppPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={handleDownloadMasterList} disabled={downloadingMasterList} className="gap-1.5">
+          <Button size="sm" variant="outline" onClick={handleDownloadMasterList} disabled={downloadingMasterList} className="gap-1.5" data-fn="export">
             <Download size={14} /> {downloadingMasterList ? "Generating..." : "Master List (Excel)"}
           </Button>
           <div className="flex items-center gap-1.5">
@@ -560,7 +560,7 @@ export default function VeritaPolicyAppPage() {
               aria-label="Watermark downloaded Word starters as Uncontrolled Copy" />
             Uncontrolled copy
           </label>
-          <Button size="sm" onClick={handleDownloadPdf} disabled={downloadingPdf} className="gap-1.5">
+          <Button size="sm" onClick={handleDownloadPdf} disabled={downloadingPdf} className="gap-1.5" data-fn="export">
             <Download size={14} /> {downloadingPdf ? "Generating..." : "Download PDF"}
           </Button>
         </div>
@@ -777,7 +777,7 @@ export default function VeritaPolicyAppPage() {
                                   {!isReadOnly && (
                                     <button type="button"
                                       onClick={(e) => { e.stopPropagation(); deleteCustomPolicy(p.policy_id); }}
-                                      title="Remove this custom policy" aria-label="Remove custom policy"
+                                      title="Remove this custom policy" aria-label="Remove custom policy" data-fn="delete"
                                       className="inline-flex items-center justify-center w-5 h-5 rounded text-rose-500/70 hover:text-rose-600 hover:bg-rose-500/10">
                                       <Trash2 size={12} />
                                     </button>

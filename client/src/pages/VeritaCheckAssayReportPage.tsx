@@ -158,7 +158,7 @@ export default function VeritaCheckAssayReportPage() {
 
                   {picked.length > max && <p className="text-xs text-destructive">Choose {max} or fewer studies for one report.</p>}
                   <div className="flex flex-col items-start gap-1.5">
-                    <Button onClick={download} disabled={busy || !picked.length || picked.length > max} className="bg-primary hover:bg-primary/90 text-primary-foreground" data-testid="assay-download">
+                    <Button onClick={download} disabled={busy || !picked.length || picked.length > max} className="bg-primary hover:bg-primary/90 text-primary-foreground" data-testid="assay-download" data-fn="export">
                       {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}{busy ? "Building the report..." : "Download assay report (PDF)"}
                     </Button>
                     {err && <p className="text-xs text-destructive" data-testid="assay-download-error">{err}</p>}

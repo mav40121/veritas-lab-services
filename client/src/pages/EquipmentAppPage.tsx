@@ -399,7 +399,7 @@ export default function EquipmentAppPage() {
                           ) : null}
                           {e.map_instrument_id ? <AssignStaffButton instrument={{ id: e.map_instrument_id, name: e.instrument_name }} testId={`equip-assign-staff-${e.id}`} /> : null}
                           <Button size="sm" variant="ghost" onClick={() => openEdit(e)} disabled={isReadOnly} data-testid={`equip-edit-${e.id}`}>Edit</Button>
-                          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setRetiring(e)} disabled={isReadOnly} data-testid={`equip-retire-${e.id}`}>Retire</Button>
+                          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setRetiring(e)} disabled={isReadOnly} data-testid={`equip-retire-${e.id}`} data-fn="delete">Retire</Button>
                         </div>
                       </td>
                     </tr>

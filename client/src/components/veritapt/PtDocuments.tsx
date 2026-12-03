@@ -45,7 +45,7 @@ export function PtDocuments({ labId, resultId, documents, canEdit }: { labId: nu
             <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => run(() => ptDownload(`${base}/${d.id}`, d.original_filename))} data-testid={`pt-document-get-${d.id}`}><Download size={12} className="mr-1" />Download</Button>
             {canEdit && (
               <ConfirmDialog title="Remove this report?" message={`${d.original_filename} is removed from the event. The audit trail keeps its name and who attached it, not the file.`} confirmLabel="Remove" onConfirm={() => run(async () => { await ptRequest(`${base}/${d.id}`, { method: "DELETE" }); changed(); })}>
-                <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600 dark:text-red-400" aria-label={`Remove ${d.original_filename}`}><Trash2 size={12} /></Button>
+                <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600 dark:text-red-400" aria-label={`Remove ${d.original_filename}`} data-fn="delete"><Trash2 size={12} /></Button>
               </ConfirmDialog>
             )}
           </span>

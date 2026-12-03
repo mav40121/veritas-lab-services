@@ -449,7 +449,7 @@ export default function VeritaStaffAppPage() {
               <Button variant="outline" size="sm" onClick={() => setShowAddEmployee(true)} disabled={readOnly}>
                 <UserPlus size={14} className="mr-1.5" /> Add Employee
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setShowBulkImport(true)} disabled={readOnly}>
+              <Button variant="outline" size="sm" onClick={() => setShowBulkImport(true)} disabled={readOnly} data-fn="import">
                 <Upload size={14} className="mr-1.5" /> Bulk Import
               </Button>
               <Button variant="outline" size="sm" onClick={() => setStaffTab("instruments")} title="Assign staff from the instrument side: tick test systems or manual tests, then pick who runs them" data-testid="button-assign-by-instrument">
@@ -465,11 +465,12 @@ export default function VeritaStaffAppPage() {
                   disabled={downloadingList || employees.length === 0}
                   title="Excel list of the active staff on this roster: name, title, CLIA roles, complexity, competency status and hire date. Prints landscape, one page wide."
                   data-testid="button-download-staff-list"
+                  data-fn="export"
                 >
                   <FileSpreadsheet size={14} className="mr-1.5" /> {downloadingList ? "Preparing..." : "Download staff list"}
                 </Button>
               )}
-              <Button size="sm" className="bg-primary hover:bg-primary/90" onClick={handleGenerate209} disabled={generating209 || readOnly}>
+              <Button size="sm" className="bg-primary hover:bg-primary/90" onClick={handleGenerate209} disabled={generating209 || readOnly} data-fn="export">
                 <FileDown size={14} className="mr-1.5" /> {generating209 ? "Generating..." : "Generate CMS 209"}
               </Button>
               {/* Wave G PR G5 (2026-06-06): one-click Day-1 survey packet.
@@ -483,6 +484,7 @@ export default function VeritaStaffAppPage() {
                 variant="outline"
                 onClick={handleDayOnePacket}
                 disabled={generatingPacket || readOnly}
+                data-fn="export"
                 title="One click: CMS-209 + locked competency bundle (last 12 months)"
               >
                 <Archive size={14} className="mr-1.5" />
@@ -1932,6 +1934,7 @@ function EmployeeDetailView({ employee, lab, onBack, onEdit, onCompetency }: {
             disabled={readOnly}
             className="text-red-600 hover:text-red-700"
             onClick={() => setTerminateOpen(true)}
+            data-fn="delete"
           >
             <Trash2 size={14} className="mr-1" /> Terminate
           </Button>
@@ -2253,7 +2256,7 @@ function EmployeeDocumentsCard({ employeeId }: { employeeId: number }) {
                     confirmLabel="Unlink"
                     onConfirm={() => deleteDoc(d.id)}
                   >
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" disabled={readOnly} title="Unlink">
+                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" disabled={readOnly} title="Unlink" data-fn="delete">
                       <Trash2 size={12} />
                     </Button>
                   </ConfirmDialog>
@@ -2451,7 +2454,7 @@ function VeritaCeuCard({ employeeId }: { employeeId: number }) {
             <h3 className="font-semibold">Continuing Education</h3>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={downloadTranscript} disabled={transcriptLoading} title="Download the CE transcript (PDF)">
+            <Button variant="outline" size="sm" onClick={downloadTranscript} disabled={transcriptLoading} title="Download the CE transcript (PDF)" data-fn="export">
               <FileText size={14} className="mr-1.5" /> {transcriptLoading ? "Generating…" : "Transcript"}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setAddOpen(true)} disabled={!canAdd} data-testid="ce-add-credit">
@@ -2526,7 +2529,7 @@ function VeritaCeuCard({ employeeId }: { employeeId: number }) {
                   confirmLabel="Remove"
                   onConfirm={() => deleteEntry(e.id)}
                 >
-                  <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" disabled={readOnly} title="Remove">
+                  <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" disabled={readOnly} title="Remove" data-fn="delete">
                     <Trash2 size={12} />
                   </Button>
                 </ConfirmDialog>

@@ -73,7 +73,7 @@ export function StudyDeviationsPanel({ labId, studyId, readOnly }: { labId: numb
                   <div className="font-medium break-words min-w-0">{d.kind_text}</div>
                   {canAdd && (
                     <Button size="sm" variant="ghost" className="h-6 px-1 text-muted-foreground hover:text-destructive shrink-0" title="Take this deviation back"
-                      disabled={remove.isPending} onClick={() => { if (confirm("Take this deviation back? It comes off the study's record.")) remove.mutate(d.id); }}>
+                      disabled={remove.isPending} onClick={() => { if (confirm("Take this deviation back? It comes off the study's record.")) remove.mutate(d.id); }} data-fn="delete">
                       <Trash2 size={13} />
                     </Button>
                   )}

@@ -163,7 +163,7 @@ export default function SystemDocumentsPage() {
             <span className="text-sm text-muted-foreground" data-testid="system-documents-summary">
               {shown.length} {shown.length === 1 ? "document" : "documents"}, {rows.filter((l) => l.state === "current").length} of {rows.length} approved, {rows.filter((l) => l.state === "waiting").length} waiting
             </span>
-            <Button size="sm" variant="outline" className="ml-auto" onClick={exportExcel} disabled={exporting} data-testid="system-documents-excel"><FileSpreadsheet className="h-4 w-4 mr-1.5" />{exporting ? "Making it..." : "Excel"}</Button>
+            <Button size="sm" variant="outline" className="ml-auto" onClick={exportExcel} disabled={exporting} data-testid="system-documents-excel" data-fn="export"><FileSpreadsheet className="h-4 w-4 mr-1.5" />{exporting ? "Making it..." : "Excel"}</Button>
           </div>
           <div className="space-y-4" data-testid="system-documents-list">
             {shown.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">Nothing matches these filters.</CardContent></Card>}

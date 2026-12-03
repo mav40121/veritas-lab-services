@@ -131,7 +131,7 @@ export default function VeritaStockVendorsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setImportOpen(true)} disabled={!activeLabId || isReadOnly}>
+          <Button variant="outline" onClick={() => setImportOpen(true)} data-fn="import" disabled={!activeLabId || isReadOnly}>
             <Upload size={14} className="mr-1.5" /> Import xlsx
           </Button>
           <Button onClick={onAddClick} disabled={!activeLabId || isReadOnly}>
@@ -430,7 +430,7 @@ function VendorRow({
           {!isReadOnly && <Button variant="ghost" size="sm" onClick={onEdit} className="h-7 px-2">
             <Pencil size={12} />
           </Button>}
-          {!isReadOnly && <Button variant="ghost" size="sm" onClick={onDelete} className="h-7 px-2 text-destructive hover:text-destructive">
+          {!isReadOnly && <Button variant="ghost" size="sm" onClick={onDelete} data-fn="delete" className="h-7 px-2 text-destructive hover:text-destructive">
             <Trash2 size={12} />
           </Button>}
         </div>
@@ -545,7 +545,7 @@ function ContactsEditor({
             {!isReadOnly && <Button variant="ghost" size="sm" onClick={() => setEditing(c)} className="h-6 px-1.5">
               <Pencil size={10} />
             </Button>}
-            {!isReadOnly && <Button variant="ghost" size="sm" onClick={() => onDelete(c)} className="h-6 px-1.5 text-destructive hover:text-destructive">
+            {!isReadOnly && <Button variant="ghost" size="sm" onClick={() => onDelete(c)} data-fn="delete" className="h-6 px-1.5 text-destructive hover:text-destructive">
               <Trash2 size={10} />
             </Button>}
           </div>

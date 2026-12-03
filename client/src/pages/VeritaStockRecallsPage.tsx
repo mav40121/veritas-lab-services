@@ -432,7 +432,7 @@ function RecipientsDialog({ base, open, onOpenChange }: { base: string; open: bo
                 <div className={`font-medium truncate ${r.active ? "" : "text-muted-foreground line-through"}`}>{r.name || r.email}</div>
                 <div className="text-xs text-muted-foreground truncate">{r.email}{r.role ? ` · ${r.role}` : ""}</div>
               </div>
-              <Button size="icon" variant="ghost" onClick={() => remove(r)} aria-label="Remove"><Trash2 size={14} /></Button>
+              <Button size="icon" variant="ghost" onClick={() => remove(r)} aria-label="Remove" data-fn="delete"><Trash2 size={14} /></Button>
             </div>
           ))}
         </div>
@@ -497,7 +497,7 @@ function CaseView({ base, caseId }: { base: string; caseId: number }) {
                   if (!window.confirm("Delete this case? Use this only for a case logged by mistake.")) return;
                   await run("delete", () => api(`${base}/${c.id}`, { method: "DELETE" }), () => "Case deleted");
                   window.history.back();
-                }} aria-label="Delete case"><Trash2 size={14} /></Button>
+                }} aria-label="Delete case" data-fn="delete"><Trash2 size={14} /></Button>
               </div>
             )}
           </div>
@@ -676,7 +676,7 @@ function FilesCard({ base, c, onDone }: { base: string; c: CaseDetail; onDone: (
                 <span className="flex-1 min-w-0 truncate" title={d.download_name}>{d.download_name}</span>
                 <span className="text-xs text-muted-foreground whitespace-nowrap">{fmtDate(d.uploaded_at)}</span>
                 <Button size="icon" variant="ghost" onClick={() => download(d)} aria-label="Download"><Download size={14} /></Button>
-                {!closed && <Button size="icon" variant="ghost" onClick={() => del(d)} aria-label="Remove"><Trash2 size={14} /></Button>}
+                {!closed && <Button size="icon" variant="ghost" onClick={() => del(d)} aria-label="Remove" data-fn="delete"><Trash2 size={14} /></Button>}
               </li>
             ))}
           </ul>

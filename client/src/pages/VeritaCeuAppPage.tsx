@@ -466,7 +466,7 @@ function RequirementsTab({ labId, isReadOnly, ownOnly = false }: { labId: number
           <DialogFooter className="flex sm:justify-between gap-2">
             <div>
               {editItem && editItem.status === "active" && (
-                <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => updateM.mutate({ id: editItem.id, body: { status: "retired" } })} disabled={isReadOnly || updateM.isPending}><Archive className="h-4 w-4 mr-1.5" />Retire</Button>
+                <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => updateM.mutate({ id: editItem.id, body: { status: "retired" } })} disabled={isReadOnly || updateM.isPending} data-fn="delete"><Archive className="h-4 w-4 mr-1.5" />Retire</Button>
               )}
               {editItem && editItem.status === "retired" && (
                 <Button variant="outline" onClick={() => updateM.mutate({ id: editItem.id, body: { status: "active" } })} disabled={isReadOnly || updateM.isPending}><RotateCcw className="h-4 w-4 mr-1.5" />Reactivate</Button>

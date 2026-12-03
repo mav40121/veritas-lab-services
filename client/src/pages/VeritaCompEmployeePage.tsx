@@ -297,7 +297,7 @@ export default function VeritaCompEmployeePage() {
               </p>
             </div>
             {testSystems.length > 0 && (
-              <Button size="sm" variant="outline" onClick={() => pdfMutation.mutate()} disabled={pdfMutation.isPending} data-testid="download-record-pdf">
+              <Button size="sm" variant="outline" onClick={() => pdfMutation.mutate()} disabled={pdfMutation.isPending} data-testid="download-record-pdf" data-fn="export">
                 {pdfMutation.isPending ? <Loader2 className="animate-spin mr-1" size={12} /> : <FileDown className="mr-1" size={12} />} Download PDF
               </Button>
             )}

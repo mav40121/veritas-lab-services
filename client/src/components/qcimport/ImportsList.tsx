@@ -137,7 +137,7 @@ export function ImportDetailDialog({ labId, importId, canRecord, onClose, onChan
                     <Button size="sm" variant="outline" onClick={() => setUndoing(false)}>Keep the import</Button>
                   </div>
                 </section>
-              ) : <Button size="sm" variant="outline" onClick={() => setUndoing(true)} data-testid="import-undo-open">Take this import back...</Button>
+              ) : <Button size="sm" variant="outline" onClick={() => setUndoing(true)} data-testid="import-undo-open" data-fn="import">Take this import back...</Button>
             )}
           </div>
         )}

@@ -9,11 +9,14 @@ import { SEAT_MODULE_KEYS, SEAT_MODULE_LABELS, type SeatModuleSetting } from "@s
 import { isReadOnlySeatType, STAFF_SEAT_READ_ONLY_MESSAGE } from "@shared/seatEditRule";
 import { moduleSettingsOf, permissionsWithSettings } from "@shared/moduleVisibility";
 import { seatManualLimit } from "@shared/dcManualLimit";
+import { FUNCTION_DETAILS, FUNCTION_KEYS, FUNCTION_LABELS, FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE, seatFunctionsOff, type FunctionKey } from "@shared/functionPermissions";
 
 // B17: one person's module access in one lab, on the Members page: View, Edit or Hidden per module (shared/moduleVisibility.ts),
 // and, with Edit on VeritaDC, editing in every manual or only chosen ones (shared/dcManualLimit.ts). Saves through
 // PATCH /api/labs/:labId/members/:memberId/permissions, which writes the audit row. Owners and admins never get this button:
 // they see and edit every module and manual.
+// B24: below the modules, three switches across every module for an editing seat: Export and download records, Import from
+// files, and Delete, retire or void records (shared/functionPermissions.ts), on unless turned off here.
 export interface AccessMember {
   membership_id: number;
   name: string | null;
@@ -44,11 +47,17 @@ export function ModuleAccessDialog({ labId, member, onClose }: { labId: number; 
   });
   const manuals = manualData?.manuals ?? [];
   const needsManual = dcEdit && manualMode === "chosen" && chosen.size === 0;
+  const [fnOn, setFnOn] = useState<Record<FunctionKey, boolean>>(() => {
+    const off = seatFunctionsOff(member.seat_permissions);
+    return Object.fromEntries(FUNCTION_KEYS.map((k) => [k, !off.includes(k)])) as Record<FunctionKey, boolean>;
+  });
   const save = useMutation({
     mutationFn: async () => {
       const permissions: Record<string, unknown> = permissionsWithSettings(member.seat_permissions, settings, member.seat_type);
       if (dcEdit && manualMode === "chosen") permissions.dcManuals = [...chosen];
       else delete permissions.dcManuals;
+      if (readOnlySeat) delete permissions.functions;
+      else permissions.functions = { ...fnOn };
       return (await apiRequest("PATCH", `/api/labs/${labId}/members/${member.membership_id}/permissions`, { permissions })).json();
     },
     onSuccess: () => {
@@ -115,6 +124,39 @@ export function ModuleAccessDialog({ labId, member, onClose }: { labId: number; 
               )}
             </div>
           ))}
+        </div>
+        <div className="border-t border-border pt-3 space-y-1" data-testid="access-functions">
+          <div className="text-sm font-semibold text-foreground">Functions in every module</div>
+          <p className="text-xs text-muted-foreground">
+            On unless you turn one off. Off takes those buttons off this person's screens, and VeritaAssure® refuses them for this
+            person in this lab, in every module they can edit.
+          </p>
+          {readOnlySeat ? (
+            <p className="text-xs text-muted-foreground" data-testid="access-functions-readonly">{FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE}</p>
+          ) : (
+            <div className="divide-y divide-border">
+              {FUNCTION_KEYS.map((k) => (
+                <div key={k} className="py-1.5 flex flex-wrap items-center justify-between gap-2" data-testid={`access-fn-row-${k}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm text-foreground">{FUNCTION_LABELS[k]}</div>
+                    <div className="text-xs text-muted-foreground">{FUNCTION_DETAILS[k]}</div>
+                  </div>
+                  <div className="flex gap-1" role="radiogroup" aria-label={FUNCTION_LABELS[k]}>
+                    {[true, false].map((on) => {
+                      const picked = fnOn[k] === on;
+                      return (
+                        <button key={String(on)} type="button" role="radio" aria-checked={picked} data-testid={`access-fn-${k}-${on ? "on" : "off"}`}
+                          onClick={() => setFnOn((s) => ({ ...s, [k]: on }))}
+                          className={`px-3 py-1 rounded text-xs font-medium transition-colors ${picked ? (on ? SELECTED.edit : SELECTED.hidden) : "bg-background border border-border text-muted-foreground hover:border-foreground"}`}>
+                          {on ? "On" : "Off"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         <DialogFooter className="gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

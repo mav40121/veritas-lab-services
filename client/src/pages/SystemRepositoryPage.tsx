@@ -219,7 +219,7 @@ export default function SystemRepositoryPage() {
                             : <ExternalLink size={16} className="text-primary shrink-0 mt-0.5" />}
                           <div className="flex-1 min-w-0">
                             {d.doc_kind === "file" ? (
-                              <button type="button" onClick={() => downloadFile(d)} className="text-sm font-medium text-primary hover:underline inline-flex items-center gap-1 text-left">
+                              <button type="button" onClick={() => downloadFile(d)} data-fn="export" className="text-sm font-medium text-primary hover:underline inline-flex items-center gap-1 text-left">
                                 {d.title} <Download size={12} className="shrink-0" />
                               </button>
                             ) : (
@@ -233,7 +233,7 @@ export default function SystemRepositoryPage() {
                               {d.added_by_name ? `Added by ${d.added_by_name}` : "Added"}{d.created_at ? ` on ${labDayOf(d.created_at)}` : ""}
                             </div>
                           </div>
-                          <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive shrink-0" hidden={!canManageRepo} onClick={() => removeDoc(d.id)} title="Remove">
+                          <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive shrink-0" hidden={!canManageRepo} onClick={() => removeDoc(d.id)} data-fn="delete" title="Remove">
                             <Trash2 size={14} />
                           </Button>
                         </CardContent>

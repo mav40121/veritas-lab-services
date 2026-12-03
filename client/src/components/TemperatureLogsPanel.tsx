@@ -211,7 +211,7 @@ export function TemperatureLogsPanel({ labId }: { labId: number }) {
                           <Button size="sm" variant="outline" onClick={() => openRecord(u)} disabled={!canRecord} data-testid={`temp-record-${u.id}`}>Record reading</Button>
                           <Button size="sm" variant="ghost" onClick={() => openLog(u)} data-testid={`temp-log-${u.id}`}>Log</Button>
                           <Button size="sm" variant="ghost" onClick={() => openEdit(u)} disabled={setupReadOnly}>Edit</Button>
-                          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => retireUnit(u)} disabled={setupReadOnly}>Retire</Button>
+                          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => retireUnit(u)} disabled={setupReadOnly} data-fn="delete">Retire</Button>
                         </div>
                       </td>
                     </tr>

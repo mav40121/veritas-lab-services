@@ -54,8 +54,8 @@ export function PtReportTab({ labId }: { labId: number }) {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <CardTitle className="text-base font-semibold" data-testid="pt-report-title">Report: {r?.period.label ?? period}</CardTitle>
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={!r || !!busy} onClick={pdf} data-testid="pt-report-pdf"><FileText size={14} className="mr-1.5" />{busy === "PDF" ? "Preparing..." : "PDF"}</Button>
-            <Button size="sm" variant="outline" disabled={!r || !!busy} onClick={excel} data-testid="pt-report-excel"><Download size={14} className="mr-1.5" />{busy === "Excel file" ? "Preparing..." : "Excel"}</Button>
+            <Button size="sm" variant="outline" disabled={!r || !!busy} onClick={pdf} data-testid="pt-report-pdf" data-fn="export"><FileText size={14} className="mr-1.5" />{busy === "PDF" ? "Preparing..." : "PDF"}</Button>
+            <Button size="sm" variant="outline" disabled={!r || !!busy} onClick={excel} data-testid="pt-report-excel" data-fn="export"><Download size={14} className="mr-1.5" />{busy === "Excel file" ? "Preparing..." : "Excel"}</Button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 pt-2">

@@ -59,7 +59,7 @@ export function PtEventsTab({ labId, onOpen }: { labId: number; onOpen: (resultI
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <CardTitle className="text-base font-semibold">Events of every enrolled program</CardTitle>
           {!data?.own_only && (
-            <Button size="sm" variant="outline" onClick={download} disabled={downloading || shown.length === 0} data-testid="pt-events-export">
+            <Button size="sm" variant="outline" onClick={download} disabled={downloading || shown.length === 0} data-testid="pt-events-export" data-fn="export">
               <Download size={14} className="mr-1.5" />{downloading ? "Preparing..." : "Export to Excel"}
             </Button>
           )}

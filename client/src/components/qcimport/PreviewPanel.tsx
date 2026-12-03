@@ -83,7 +83,7 @@ function NameChooser({ names, onSave, saving }: { names: UnplacedName[]; onSave:
           );
         })}
       </ul>
-      <Button size="sm" onClick={() => onSave(choices)} disabled={saving || !choices.length} data-testid="qcimport-names-save">{saving ? "Saving..." : `Remember ${choices.length ? plural(choices.length, "choice") : "choices"} and preview again`}</Button>
+      <Button size="sm" onClick={() => onSave(choices)} disabled={saving || !choices.length} data-testid="qcimport-names-save" data-fn="import">{saving ? "Saving..." : `Remember ${choices.length ? plural(choices.length, "choice") : "choices"} and preview again`}</Button>
     </div>
   );
 }
@@ -145,7 +145,7 @@ export function PreviewPanel({ preview, onSaveNames, saving, onImport, importing
       {rows.length > shown && <Button size="sm" variant="outline" onClick={() => setShown((s) => s + 200)}>Show more ({num(rows.length - shown)} left)</Button>}
       <div className="flex flex-wrap items-center gap-3">
         {preview.can_import
-          ? <Button onClick={onImport} disabled={importing || !counts.ready} data-testid="qcimport-import">{importing ? "Importing..." : `Import ${plural(counts.ready, "result")}`}</Button>
+          ? <Button onClick={onImport} disabled={importing || !counts.ready} data-testid="qcimport-import" data-fn="import">{importing ? "Importing..." : `Import ${plural(counts.ready, "result")}`}</Button>
           : <p className="text-sm text-muted-foreground" data-testid="qcimport-support-note">Veritas support sets up the mapping and the names. Someone in the laboratory imports the results.</p>}
         {counts.duplicate + counts.unplaced > 0 && <span className="text-xs text-muted-foreground">{num(counts.duplicate)} duplicate and {num(counts.unplaced)} that can't be placed will be left out.</span>}
       </div>

@@ -21,6 +21,9 @@ export interface Membership {
   // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to in this lab; null or absent for every
   // manual (shared/dcManualLimit.ts). Optional for deploy skew.
   dcManualLimit?: number[] | null;
+  // B24: export, import or delete turned off for this person in this lab (shared/functionPermissions.ts); the screens hide those
+  // controls. Always empty for owners, admins, view-only seats and Staff logins. Optional for deploy skew.
+  functionsOff?: string[];
   ownEmployeeId?: number | null;
   permissions: Record<string, any>;
   isPrimaryLab: boolean;

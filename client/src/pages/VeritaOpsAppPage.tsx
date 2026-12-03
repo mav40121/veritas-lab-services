@@ -898,13 +898,13 @@ export default function VeritaOpsAppPage() {
                           {s.annual_volume > 0 ? fmtCurrency(deepest * s.annual_volume) : "—"}
                         </td>
                         <td className="px-3 py-2 text-right">
-                          <Button size="sm" variant="ghost" onClick={() => handleDownloadPdf(s)} disabled={generatingPdfId !== null} title="Download CPRT report PDF" data-testid={`pdf-cprt-${s.id}`}>
+                          <Button size="sm" variant="ghost" onClick={() => handleDownloadPdf(s)} disabled={generatingPdfId !== null} title="Download CPRT report PDF" data-testid={`pdf-cprt-${s.id}`} data-fn="export">
                             <FileText size={14} className={generatingPdfId === s.id ? "animate-pulse" : ""} />
                           </Button>
                           <Button size="sm" variant="ghost" onClick={() => { setEditStudy(s); setShowForm(true); }} disabled={readOnly} data-testid={`edit-cprt-${s.id}`}>
                             <Edit2 size={14} />
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(s)} disabled={readOnly} data-testid={`delete-cprt-${s.id}`}>
+                          <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(s)} disabled={readOnly} data-testid={`delete-cprt-${s.id}`} data-fn="delete">
                             <Trash2 size={14} className="text-red-600" />
                           </Button>
                         </td>

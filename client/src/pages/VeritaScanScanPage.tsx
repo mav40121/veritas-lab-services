@@ -589,7 +589,7 @@ function ItemFiles({ itemId, ctx, files, canEdit }: { itemId: number; ctx: Evide
           </button>
           <span className="text-muted-foreground">{[fileSize(f.file_size), f.uploaded_by_name ? `added by ${f.uploaded_by_name}` : "added", labDayOf(f.uploaded_at)].filter(Boolean).join(" · ")}</span>
           {canEdit && (
-            <button type="button" className="text-muted-foreground hover:text-foreground underline" onClick={() => setRemoving(f)} data-testid={`item-file-remove-${f.id}`}>Remove</button>
+            <button type="button" className="text-muted-foreground hover:text-foreground underline" onClick={() => setRemoving(f)} data-testid={`item-file-remove-${f.id}`} data-fn="delete">Remove</button>
           )}
         </li>
       ))}
@@ -671,7 +671,7 @@ function ItemEvidence({ itemId, ctx }: { itemId: number; ctx: EvidenceCtx }) {
           <button type="button" className="truncate max-w-[220px] hover:underline" onClick={() => ctx.openDoc(d)} data-testid={`evidence-open-dc-${d.link_id}`}>{docLabel(d)}</button>
           {docFlag(d) && <span className="shrink-0">({docFlag(d)})</span>}
           {canEdit && (
-            <button type="button" onClick={() => unlinkDc.mutate(d)} disabled={unlinkDc.isPending} className="ml-0.5 opacity-70 hover:opacity-100" title="Remove this evidence link" data-testid={`evidence-unlink-dc-${d.link_id}`}>
+            <button type="button" onClick={() => unlinkDc.mutate(d)} disabled={unlinkDc.isPending} className="ml-0.5 opacity-70 hover:opacity-100" title="Remove this evidence link" data-testid={`evidence-unlink-dc-${d.link_id}`} data-fn="delete">
               <X className="h-3 w-3" />
             </button>
           )}
@@ -702,6 +702,7 @@ function ItemEvidence({ itemId, ctx }: { itemId: number; ctx: EvidenceCtx }) {
               className="ml-0.5 opacity-70 hover:opacity-100"
               title="Remove this evidence link"
               data-testid={`evidence-unlink-${row.link_id}`}
+              data-fn="delete"
             >
               <X className="h-3 w-3" />
             </button>
@@ -1932,6 +1933,7 @@ export default function VeritaScanScanPage() {
             variant="outline"
             className="w-full h-8 text-xs gap-1.5"
             onClick={() => downloadPdf("executive")}
+            data-fn="export"
             disabled={pdfLoading !== null}
           >
             {pdfLoading === "executive" ? (
@@ -1947,6 +1949,7 @@ export default function VeritaScanScanPage() {
             variant="outline"
             className="w-full h-8 text-xs gap-1.5"
             onClick={() => downloadPdf("full")}
+            data-fn="export"
             disabled={pdfLoading !== null}
           >
             {pdfLoading === "full" ? (
@@ -1962,6 +1965,7 @@ export default function VeritaScanScanPage() {
             variant="outline"
             className="w-full h-8 text-xs gap-1.5"
             onClick={downloadExcel}
+            data-fn="export"
             disabled={excelLoading}
           >
             {excelLoading ? (
@@ -2031,6 +2035,7 @@ export default function VeritaScanScanPage() {
             variant="outline"
             className="flex-1 text-xs h-8 gap-1.5"
             onClick={() => downloadPdf("executive")}
+            data-fn="export"
             disabled={pdfLoading !== null}
           >
             <Download className="h-3.5 w-3.5" />
@@ -2041,6 +2046,7 @@ export default function VeritaScanScanPage() {
             variant="outline"
             className="flex-1 text-xs h-8 gap-1.5"
             onClick={() => downloadPdf("full")}
+            data-fn="export"
             disabled={pdfLoading !== null}
           >
             <FileText className="h-3.5 w-3.5" />
@@ -2051,6 +2057,7 @@ export default function VeritaScanScanPage() {
             variant="outline"
             className="flex-1 text-xs h-8 gap-1.5"
             onClick={downloadExcel}
+            data-fn="export"
             disabled={excelLoading}
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />

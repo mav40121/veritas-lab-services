@@ -252,7 +252,7 @@ export default function VeritaShiftSchedulerPage() {
             {shifts.map(s => (
               <span key={s.id} className="inline-flex items-center gap-1.5 text-xs bg-secondary rounded px-2 py-1" data-testid={`shift-chip-${s.id}`}>
                 <b>{s.name}</b> {s.start_time}-{s.end_time} · needs {s.min_staff}
-                {!readOnly && <button onClick={() => removeShift(s.id)} className="text-muted-foreground hover:text-red-600" aria-label="remove shift"><Trash2 size={12} /></button>}
+                {!readOnly && <button onClick={() => removeShift(s.id)} className="text-muted-foreground hover:text-red-600" aria-label="remove shift" data-fn="delete"><Trash2 size={12} /></button>}
               </span>
             ))}
           </div>
@@ -277,7 +277,7 @@ export default function VeritaShiftSchedulerPage() {
                     {(deptReqs[s.id] || []).map(r => (
                       <span key={r.id} className="inline-flex items-center gap-1 bg-secondary rounded px-2 py-0.5" data-testid={`bench-req-${r.id}`}>
                         {r.department} · needs {r.min_staff}
-                        {!readOnly && <button onClick={() => removeDeptReq(r.id)} className="text-muted-foreground hover:text-red-600" aria-label="remove bench requirement"><X size={11} /></button>}
+                        {!readOnly && <button onClick={() => removeDeptReq(r.id)} className="text-muted-foreground hover:text-red-600" aria-label="remove bench requirement" data-fn="delete"><X size={11} /></button>}
                       </span>
                     ))}
                     {(deptReqs[s.id] || []).length === 0 && <span className="text-muted-foreground">no bench requirements</span>}
@@ -359,7 +359,7 @@ export default function VeritaShiftSchedulerPage() {
                             {here.map(a => (
                               <span key={a.id} className="inline-flex items-center justify-between gap-1 text-xs bg-teal-100 dark:bg-teal-900/40 rounded px-1.5 py-0.5">
                                 <span className="truncate">{a.staff_name || `#${a.staff_employee_id}`}{deptCoverage && a.department ? ` · ${a.department}` : ""}</span>
-                                {!readOnly && <button onClick={() => unassign(a.id)} className="text-muted-foreground hover:text-red-600 shrink-0" aria-label="remove"><X size={11} /></button>}
+                                {!readOnly && <button onClick={() => unassign(a.id)} className="text-muted-foreground hover:text-red-600 shrink-0" aria-label="remove" data-fn="delete"><X size={11} /></button>}
                               </span>
                             ))}
                             {/* Phase 3: unmet bench chips */}

@@ -254,6 +254,7 @@ export default function VeritaStockSnapOrderPage() {
           disabled={generating || readOnly || orderRows.length === 0}
           style={{ backgroundColor: "#92400E" }}
           data-testid="generate-snap-order-button"
+          data-fn="export"
         >
           <FileText size={14} className="mr-1.5" />
           {generating ? "Generating..." : `Generate Snap Order PDF${totalLines > 0 ? ` (${totalLines})` : ""}`}
@@ -449,6 +450,7 @@ export default function VeritaStockSnapOrderPage() {
             disabled={generating || readOnly}
             style={{ backgroundColor: "#92400E" }}
             data-testid="generate-snap-order-button-footer"
+            data-fn="export"
           >
             <FileText size={14} className="mr-1.5" />
             {generating ? "Generating..." : `Generate Snap Order PDF (${totalLines})`}

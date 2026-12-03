@@ -487,7 +487,7 @@ export default function VeritaPacePage() {
           <p className="text-sm text-muted-foreground mt-1">Monthly productivity data entry and trend analysis</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={handleExport}><FileDown size={14} className="mr-1.5" />Export</Button>
+          <Button variant="outline" size="sm" onClick={handleExport} data-fn="export"><FileDown size={14} className="mr-1.5" />Export</Button>
           <Button size="sm" onClick={openAdd} disabled={readOnly} style={{ backgroundColor: "#01696F" }}><Plus size={14} className="mr-1.5" />Add Month</Button>
         </div>
       </div>
@@ -619,7 +619,7 @@ export default function VeritaPacePage() {
                       {fcSaving ? "Saving..." : "Save goal"}
                     </Button>
                     {(fcResult || fcStaffFromGrid) && (
-                    <Button size="sm" variant="outline" onClick={generateReport} disabled={fcReportLoading}>
+                    <Button size="sm" variant="outline" onClick={generateReport} disabled={fcReportLoading} data-fn="export">
                       <FileDown size={14} className="mr-1" />{fcReportLoading ? "Generating..." : "CFO report"}
                     </Button>
                     )}
@@ -740,7 +740,7 @@ export default function VeritaPacePage() {
                         <td className="px-3 py-2">
                           <div className="flex gap-1">
                             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(pm)} disabled={readOnly}><Edit2 size={13} /></Button>
-                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteTarget(pm)} disabled={readOnly}><Trash2 size={13} /></Button>
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteTarget(pm)} disabled={readOnly} data-fn="delete"><Trash2 size={13} /></Button>
                           </div>
                         </td>
                       </tr>

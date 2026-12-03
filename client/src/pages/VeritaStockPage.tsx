@@ -2382,6 +2382,7 @@ export default function VeritaStockInventoryPage() {
                 : `Generate Reorder PDF (${stats.reorderNow} item${stats.reorderNow === 1 ? "" : "s"} currently at or below reorder point)`
             }
             data-testid="generate-order-pdf-button"
+            data-fn="export"
           >
             <FileText size={14} className="mr-1.5" />
             {generatingOrderDoc === "pdf"
@@ -2401,6 +2402,7 @@ export default function VeritaStockInventoryPage() {
                 : "Generate Reorder workbook (Confirmed Qty + Notes columns unlocked)"
             }
             data-testid="generate-order-excel-button"
+            data-fn="export"
           >
             <FileSpreadsheet size={14} className="mr-1.5" />
             {generatingOrderDoc === "excel" ? "Generating..." : "Order XLSX"}
@@ -2450,6 +2452,7 @@ export default function VeritaStockInventoryPage() {
               ? "Export the current reorder list as a Sage Intacct purchasing CSV"
               : "Set up the Sage Intacct purchasing export"}
             data-testid="export-intacct-csv-button"
+            data-fn="export"
           >
             <Building2 size={14} className="mr-1.5" />
             {generatingOrderDoc === "intacct"
@@ -2480,6 +2483,7 @@ export default function VeritaStockInventoryPage() {
             disabled={generatingOrderDoc !== null || !canRecord}
             title="Print one Code 128 barcode label for every item (Avery 5160, 30 per page)"
             data-testid="generate-labels-pdf-button"
+            data-fn="export"
           >
             <Tag size={14} className="mr-1.5" />
             {generatingOrderDoc === "labels" ? "Generating..." : "Print Barcodes"}
@@ -2500,6 +2504,7 @@ export default function VeritaStockInventoryPage() {
                 : "Generate Inventory Count workbook for a physical inventory walk-through"
             }
             data-testid="generate-count-sheet-button"
+            data-fn="export"
           >
             <ClipboardCheck size={14} className="mr-1.5" />
             {generatingOrderDoc === "count"
@@ -2677,6 +2682,7 @@ export default function VeritaStockInventoryPage() {
           className="ml-auto border-primary/30 text-primary hover:bg-primary/10"
           onClick={handleExportCsv}
           data-testid="button-stock-export-csv"
+          data-fn="export"
         >
           <FileSpreadsheet size={14} className="mr-1.5" />
           Export CSV
@@ -2934,7 +2940,7 @@ export default function VeritaStockInventoryPage() {
                           <PackageX size={14} />
                         </Button>
                       )}
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" title="Print this item's barcode label (Code 128, Avery 5160)" onClick={() => printItemLabel(item)} disabled={printingLabelId === item.id} data-testid={`button-print-label-${item.id}`}>
+                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" title="Print this item's barcode label (Code 128, Avery 5160)" onClick={() => printItemLabel(item)} disabled={printingLabelId === item.id} data-testid={`button-print-label-${item.id}`} data-fn="export">
                         <Barcode size={13} />
                       </Button>
                       <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" title="View lots: lot number and expiration of each batch on hand" onClick={() => openLots(item)} data-testid={`button-lots-${item.id}`}>
@@ -2943,7 +2949,7 @@ export default function VeritaStockInventoryPage() {
                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditItem(item); setShowForm(true); }} disabled={readOnly}>
                         <Edit2 size={13} />
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteTarget(item)} disabled={readOnly}>
+                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteTarget(item)} disabled={readOnly} data-fn="delete">
                         <Trash2 size={13} />
                       </Button>
                     </div>
@@ -3418,7 +3424,7 @@ export default function VeritaStockInventoryPage() {
             <p className="text-xs text-muted-foreground max-w-lg">
               Every physical count recorded in the last 365 days, with who took it and when. True burn per day is calculated from the counts themselves (prior count plus receipts minus new count) and needs at least two counts per item.
             </p>
-            <Button size="sm" variant="outline" onClick={downloadCountHistoryXlsx} disabled={countHistoryRows.length === 0} data-testid="count-history-export-button">
+            <Button size="sm" variant="outline" onClick={downloadCountHistoryXlsx} disabled={countHistoryRows.length === 0} data-testid="count-history-export-button" data-fn="export">
               <FileSpreadsheet size={14} className="mr-1.5" /> Export Excel
             </Button>
           </div>
@@ -3494,10 +3500,10 @@ export default function VeritaStockInventoryPage() {
               </Select>
             </div>
             <div className="flex-1" />
-            <Button size="sm" variant="outline" onClick={() => downloadWaste("pdf")} disabled={wasteExporting !== null || !wasteReport?.summary?.event_count} data-testid="wastage-export-pdf">
+            <Button size="sm" variant="outline" onClick={() => downloadWaste("pdf")} disabled={wasteExporting !== null || !wasteReport?.summary?.event_count} data-testid="wastage-export-pdf" data-fn="export">
               <FileText size={14} className="mr-1.5" /> {wasteExporting === "pdf" ? "Generating..." : "Export PDF"}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => downloadWaste("xlsx")} disabled={wasteExporting !== null || !wasteReport?.summary?.event_count} data-testid="wastage-export-xlsx">
+            <Button size="sm" variant="outline" onClick={() => downloadWaste("xlsx")} disabled={wasteExporting !== null || !wasteReport?.summary?.event_count} data-testid="wastage-export-xlsx" data-fn="export">
               <FileSpreadsheet size={14} className="mr-1.5" /> {wasteExporting === "xlsx" ? "Generating..." : "Export Excel"}
             </Button>
           </div>

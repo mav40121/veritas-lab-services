@@ -311,7 +311,7 @@ export function PackageApprovalTab({ verificationId, instrumentName, signing, re
       {signing.current && latest && (
         <div className={`rounded-md border px-3 py-2 text-sm ${GREEN}`} data-testid="package-signed">
           <b>Signed.</b> {labStampLabel(latest.signed_at)} by {latest.typed_signature}, {latest.capacity_label}, {how(latest.signed_with, latest.signed_with_provider)}: {latest.decision === "accepted" ? "Accepted for patient testing" : "Not accepted"}.
-          <Button size="sm" variant="outline" className="ml-2 h-7 text-xs gap-1" onClick={() => downloadSigned(latest.id)}><Download size={12} /> The signed page</Button>
+          <Button size="sm" variant="outline" className="ml-2 h-7 text-xs gap-1" onClick={() => downloadSigned(latest.id)} data-fn="export"><Download size={12} /> The signed page</Button>
         </div>
       )}
       {!signing.current && latest && (
@@ -329,7 +329,7 @@ export function PackageApprovalTab({ verificationId, instrumentName, signing, re
                 Signed by {h.typed_signature}, {h.capacity_label}, {h.decision === "accepted" ? "Accepted" : "Not accepted"}
                 {h.replaces_signature_id ? `. Replaces ${labLocaleDate(signing.history.find((x) => x.id === h.replaces_signature_id)?.signed_at)}` : ""}
               </span>
-              <button className="text-xs underline text-muted-foreground" onClick={() => downloadSigned(h.id)}>Page as signed</button>
+              <button className="text-xs underline text-muted-foreground" onClick={() => downloadSigned(h.id)} data-fn="export">Page as signed</button>
             </div>
           ))}
         </div>

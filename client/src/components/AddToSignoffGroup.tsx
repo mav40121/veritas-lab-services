@@ -71,7 +71,7 @@ export function AddToSignoffGroup({
           {inGroup && (
             <>
               <DropdownMenuItem disabled className="text-xs opacity-100">In: {currentGroup?.name || `#${currentGroupId}`}</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => removeMut.mutate(currentGroupId!)}>Remove from this group</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => removeMut.mutate(currentGroupId!)} data-fn="delete">Remove from this group</DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
           )}

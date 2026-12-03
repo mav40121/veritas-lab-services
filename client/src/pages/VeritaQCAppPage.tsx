@@ -1484,6 +1484,7 @@ export default function VeritaQCAppPage() {
                           variant="outline"
                           onClick={() => handleRetireLot(selectedLot.id, "retired")}
                           disabled={isReadOnly || retireSubmitting}
+                          data-fn="delete"
                         >
                           Retire
                         </Button>
@@ -1788,7 +1789,7 @@ export default function VeritaQCAppPage() {
                             {r.voided_at ? (
                               <span className="text-xs text-muted-foreground italic" title={r.void_reason ? `Voided: ${r.void_reason}` : "Voided"}>Voided</span>
                             ) : isReadOnly ? null : (
-                              <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive h-7 px-2" onClick={() => voidResult(r)} title="Void this result (wrong lot, wrong level, or mis-keyed run)">Void</Button>
+                              <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive h-7 px-2" onClick={() => voidResult(r)} data-fn="delete" title="Void this result (wrong lot, wrong level, or mis-keyed run)">Void</Button>
                             )}
                           </td>
                         </tr>

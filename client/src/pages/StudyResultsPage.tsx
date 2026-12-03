@@ -195,6 +195,7 @@ function StudyHeader({ study, results }: { study: Study; results: StudyResults }
           variant="outline"
           className="border-primary/30 text-primary hover:bg-primary/10"
           data-testid="button-export-csv"
+          data-fn="export"
         >
           <FileSpreadsheet size={14} className="mr-1.5" />
           Export CSV
@@ -206,6 +207,7 @@ function StudyHeader({ study, results }: { study: Study; results: StudyResults }
           title={(results as any).notEvaluable ? "Correct the analyzer list first: this study cannot be evaluated" : undefined}
           className="bg-primary hover:bg-primary/90 text-primary-foreground"
           data-testid="button-download-pdf"
+          data-fn="export"
         >
           {pdfLoading ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <FileDown size={14} className="mr-1.5" />}
           {pdfLoading ? "Generating…" : "Download PDF"}
@@ -2226,7 +2228,7 @@ function BottomPDFButton({ study, results }: { study: Study; results: StudyResul
     finally { setPdfLoading(false); }
   }, [study, results, toast]);
   return (
-    <Button onClick={handlePDF} disabled={pdfLoading} className="bg-primary hover:bg-primary/90 text-primary-foreground">
+    <Button onClick={handlePDF} data-fn="export" disabled={pdfLoading} className="bg-primary hover:bg-primary/90 text-primary-foreground">
       {pdfLoading ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <FileDown size={14} className="mr-1.5" />}
       {pdfLoading ? "Generating…" : "Download PDF Report"}
     </Button>
@@ -2474,6 +2476,7 @@ function StudyResultsPage() {
               }}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
               data-testid="button-download-pdf-manual-diff"
+              data-fn="export"
             >
               {manualDiffPdfLoading ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <FileDown size={14} className="mr-1.5" />}
               {manualDiffPdfLoading ? "Generating..." : "Download PDF"}
@@ -2581,6 +2584,7 @@ function StudyResultsPage() {
               }}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
               data-testid="button-download-pdf-heparin"
+              data-fn="export"
             >
               {heparinPdfLoading ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <FileDown size={14} className="mr-1.5" />}
               {heparinPdfLoading ? "Generating..." : "Download PDF"}
@@ -2736,6 +2740,7 @@ function StudyResultsPage() {
                 downloadCsv(csv, defaultCsvFilename(study));
               }}
               data-testid="button-export-csv-sensitivity"
+              data-fn="export"
             >
               <FileSpreadsheet size={14} className="mr-1.5" />
               Export CSV
@@ -2757,6 +2762,7 @@ function StudyResultsPage() {
               }}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
               data-testid="button-download-pdf-sensitivity"
+              data-fn="export"
             >
               {sensitivityPdfLoading ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <FileDown size={14} className="mr-1.5" />}
               {sensitivityPdfLoading ? "Generating…" : "Download PDF"}
@@ -3287,7 +3293,7 @@ function StudyResultsPage() {
             <span className="text-xs text-muted-foreground">
               Sign off this study with your signature. Edits after this require an amendment.
             </span>
-            <Button hidden={isReadOnly} variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setArchiveOpen(true)} data-testid="open-archive-button">
+            <Button hidden={isReadOnly} variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setArchiveOpen(true)} data-testid="open-archive-button" data-fn="delete">
               <Archive size={13} className="mr-1" />Archive
             </Button>
           </>
@@ -3320,7 +3326,7 @@ function StudyResultsPage() {
             <span className="text-xs text-emerald-700 dark:text-emerald-400">
               <strong>Signed Off</strong> by {(study as any).finalized_signature} on {(study as any).finalized_at ? labLocaleDate((study as any).finalized_at) : ""}.
             </span>
-            <Button hidden={isReadOnly} variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setArchiveOpen(true)} data-testid="open-archive-button">
+            <Button hidden={isReadOnly} variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setArchiveOpen(true)} data-testid="open-archive-button" data-fn="delete">
               <Archive size={13} className="mr-1" />Archive
             </Button>
           </>

@@ -399,7 +399,7 @@ export function VerificationAnalytesPanel({ verificationId, instrumentName, onAn
                   <Button size="sm" variant="ghost" className="h-7 text-xs gap-1 text-emerald-600" onClick={() => startSign(a)} disabled={busy} data-testid={`sign-analyte-${a.id}`}>
                     <CheckCircle2 size={12} /> Sign
                   </Button>
-                  <Button size="sm" variant="ghost" className="h-7 text-xs gap-1 text-rose-600" onClick={() => doDelete(a)} disabled={busy} data-testid={`delete-analyte-${a.id}`}>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs gap-1 text-rose-600" onClick={() => doDelete(a)} disabled={busy} data-testid={`delete-analyte-${a.id}`} data-fn="delete">
                     <Trash2 size={12} /> Delete
                   </Button>
                 </>

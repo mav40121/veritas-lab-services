@@ -201,3 +201,9 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   body:has([data-print-solo]) *:has([data-print-solo]) { min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
   #compliance-print-area[data-print-solo] { position: static; }
 }
+
+/* B24: a control that exports, imports or deletes is marked data-fn; it is hidden when that function is turned off for this
+   person in the lab they are working in (components/FunctionRefusalNotice.tsx sets data-functions-off on <html>). */
+html[data-functions-off~="export"] [data-fn="export"],
+html[data-functions-off~="import"] [data-fn="import"],
+html[data-functions-off~="delete"] [data-fn="delete"] { display: none !important; }

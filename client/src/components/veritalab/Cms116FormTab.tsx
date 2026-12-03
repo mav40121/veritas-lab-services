@@ -197,7 +197,7 @@ export function Cms116FormTab({ labId, isReadOnly }: Props) {
             }>
               {draft.status === "issued" ? "Issued" : draft.status === "submitted" ? "Submitted" : "Draft"}
             </Badge>
-            <Button size="sm" variant="outline" onClick={handleDownloadPdf} disabled={downloadingPdf || saving}>
+            <Button size="sm" variant="outline" onClick={handleDownloadPdf} data-fn="export" disabled={downloadingPdf || saving}>
               <FileSignature size={14} className="mr-1.5" />
               {downloadingPdf ? "Generating..." : "Download PDF"}
             </Button>

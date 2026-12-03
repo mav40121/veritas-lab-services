@@ -161,8 +161,8 @@ function LogView({ base, pagePath, onOpen }: { base: string; pagePath: string; o
       <div className="flex flex-wrap items-center gap-2">
         <Link href={`${pagePath}?new=1`}><Button size="sm" data-testid="receive-tissue"><Plus size={14} className="mr-1.5" />Receive tissue</Button></Link>
         <Link href={`${pagePath}?tab=catalog`}><Button size="sm" variant="outline" data-testid="tissue-catalog-link">Catalog</Button></Link>
-        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => download("pdf")} data-testid="tissue-print"><FileText size={14} className="mr-1.5" />{busy === "pdf" ? "Building..." : "Print log (PDF)"}</Button>
-        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => download("xlsx")} data-testid="tissue-excel"><Download size={14} className="mr-1.5" />{busy === "xlsx" ? "Building..." : "Excel"}</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => download("pdf")} data-testid="tissue-print" data-fn="export"><FileText size={14} className="mr-1.5" />{busy === "pdf" ? "Building..." : "Print log (PDF)"}</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => download("xlsx")} data-testid="tissue-excel" data-fn="export"><Download size={14} className="mr-1.5" />{busy === "xlsx" ? "Building..." : "Excel"}</Button>
       </div>
       <ErrorLine text={err} />
       <RetentionSetting base={base} />
@@ -521,7 +521,7 @@ function RecordPdfButton({ base, u }: { base: string; u: any }) {
   };
   return (
     <div className="mt-3 space-y-2">
-      <Button size="sm" variant="outline" disabled={busy} onClick={download} data-testid="tissue-record-pdf"><FileText size={14} className="mr-1.5" />{busy ? "Building..." : "Print record (PDF)"}</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={download} data-testid="tissue-record-pdf" data-fn="export"><FileText size={14} className="mr-1.5" />{busy ? "Building..." : "Print record (PDF)"}</Button>
       <ErrorLine text={err} />
     </div>
   );
@@ -862,8 +862,8 @@ function CatalogView({ base, canEdit }: { base: string; canEdit: boolean }) {
                   {canEdit && (
                     <div className="flex gap-1">
                       <Button size="sm" variant="ghost" onClick={() => { setEditId(i.id); setEditType(i.tissue_type); setEditSupplier(i.supplier_name); }} data-testid="catalog-edit">Edit</Button>
-                      <Button size="sm" variant="ghost" onClick={() => run(() => api(`${base}/catalog/${i.id}`, { method: "PUT", json: { active: i.active ? "no" : "yes" } }))} data-testid="catalog-retire">{i.active ? "Retire" : "Bring back"}</Button>
-                      {!i.unit_count && <Button size="sm" variant="ghost" onClick={() => run(() => api(`${base}/catalog/${i.id}`, { method: "DELETE" }))} data-testid="catalog-delete">Delete</Button>}
+                      <Button size="sm" variant="ghost" onClick={() => run(() => api(`${base}/catalog/${i.id}`, { method: "PUT", json: { active: i.active ? "no" : "yes" } }))} data-testid="catalog-retire" data-fn={i.active ? "delete" : undefined}>{i.active ? "Retire" : "Bring back"}</Button>
+                      {!i.unit_count && <Button size="sm" variant="ghost" onClick={() => run(() => api(`${base}/catalog/${i.id}`, { method: "DELETE" }))} data-testid="catalog-delete" data-fn="delete">Delete</Button>}
                     </div>
                   )}
                 </>

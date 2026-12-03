@@ -177,13 +177,13 @@ export default function VeritaQCImportPage() {
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">A CSV or Excel export of control results from your analyzer, middleware or LIS. Up to {num(QC_IMPORT_MAX_ROWS)} results and {QC_IMPORT_MAX_MB} MB. No patient information: a file with a patient column is refused. The file itself isn't kept, only its name, its SHA-256 and the row numbers.</p>
           <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="min-w-0 sm:col-span-2"><Label htmlFor="qcimport-file" className="text-xs">File</Label><Input ref={input} id="qcimport-file" type="file" accept=".csv,.txt,.tsv,.xlsx" className="h-9 text-xs" onChange={(e) => pick(e.target.files?.[0] ?? null)} data-testid="qcimport-file" /></div>
+            <div className="min-w-0 sm:col-span-2"><Label htmlFor="qcimport-file" className="text-xs">File</Label><Input ref={input} id="qcimport-file" type="file" accept=".csv,.txt,.tsv,.xlsx" className="h-9 text-xs" onChange={(e) => pick(e.target.files?.[0] ?? null)} data-testid="qcimport-file" data-fn="import" /></div>
             {info && info.sheets.length > 1 && file && (
-              <div className="min-w-0"><Label htmlFor="qcimport-sheet" className="text-xs">Sheet</Label><select id="qcimport-sheet" className={SELECT} value={info.sheet ?? ""} onChange={(e) => inspect(file, { sheet: e.target.value })} data-testid="qcimport-sheet">{info.sheets.map((s) => <option key={s}>{s}</option>)}</select></div>
+              <div className="min-w-0"><Label htmlFor="qcimport-sheet" className="text-xs">Sheet</Label><select id="qcimport-sheet" className={SELECT} value={info.sheet ?? ""} onChange={(e) => inspect(file, { sheet: e.target.value })} data-testid="qcimport-sheet" data-fn="import">{info.sheets.map((s) => <option key={s}>{s}</option>)}</select></div>
             )}
             {info && file && (
               <div className="min-w-0"><Label htmlFor="qcimport-header" className="text-xs">Column headings are in row</Label>
-                <div className="flex gap-2"><Input id="qcimport-header" inputMode="numeric" className="h-9" value={headerRow} onChange={(e) => setHeaderRow(e.target.value)} data-testid="qcimport-header" /><Button size="sm" variant="outline" className="h-9" disabled={busy !== null || headerRow === String(info.header_row)} onClick={() => inspect(file, { sheet: info.sheet, headerRow })}>Use</Button></div>
+                <div className="flex gap-2"><Input id="qcimport-header" inputMode="numeric" className="h-9" value={headerRow} onChange={(e) => setHeaderRow(e.target.value)} data-testid="qcimport-header" /><Button size="sm" variant="outline" className="h-9" disabled={busy !== null || headerRow === String(info.header_row)} onClick={() => inspect(file, { sheet: info.sheet, headerRow })} data-fn="import">Use</Button></div>
               </div>
             )}
           </div>
@@ -207,14 +207,14 @@ export default function VeritaQCImportPage() {
           <CardContent className="space-y-4">
             {!!setup?.mappings.length && (
               <div className="max-w-sm"><Label htmlFor="qcimport-saved" className="text-xs">Use a saved mapping</Label>
-                <select id="qcimport-saved" className={SELECT} value="" onChange={(e) => applySaved(e.target.value)} data-testid="qcimport-saved"><option value="">Choose...</option>{setup.mappings.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div>
+                <select id="qcimport-saved" className={SELECT} value="" onChange={(e) => applySaved(e.target.value)} data-testid="qcimport-saved" data-fn="import"><option value="">Choose...</option>{setup.mappings.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div>
             )}
             <MappingForm file={info} mapping={mapping} onChange={(m) => { setMapping(m); setPreview(null); }} instrumentNames={(setup?.instruments ?? []).map((i) => i.name)} />
             <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-end">
-              <Button onClick={runPreview} disabled={busy !== null} data-testid="qcimport-preview-button">{busy === "preview" ? "Reading..." : "Preview"}</Button>
+              <Button onClick={runPreview} disabled={busy !== null} data-testid="qcimport-preview-button" data-fn="import">{busy === "preview" ? "Reading..." : "Preview"}</Button>
               <div className="flex min-w-0 flex-1 items-end gap-2 sm:justify-end">
                 <div className="min-w-0 flex-1 sm:max-w-xs"><Label htmlFor="qcimport-name" className="text-xs">Save this mapping as</Label><Input id="qcimport-name" className="h-9" maxLength={80} value={mappingName} onChange={(e) => setMappingName(e.target.value)} placeholder="e.g. Chemistry middleware" data-testid="qcimport-mapping-name" /></div>
-                <Button variant="outline" className="h-9" onClick={saveMapping} disabled={busy !== null || !mappingName.trim()} data-testid="qcimport-mapping-save">Save</Button>
+                <Button variant="outline" className="h-9" onClick={saveMapping} disabled={busy !== null || !mappingName.trim()} data-testid="qcimport-mapping-save" data-fn="import">Save</Button>
               </div>
             </div>
           </CardContent>
@@ -240,14 +240,14 @@ export default function VeritaQCImportPage() {
             {setup.mappings.length > 0 && (
               <ul className="space-y-1" data-testid="qcimport-mappings">{setup.mappings.map((m) => (
                 <li key={m.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{m.name}</span>
-                  <ConfirmDialog title="Delete this mapping?" message={`"${m.name}" will no longer be offered. Imports already made aren't affected.`} onConfirm={async () => { const r = await sendJson(`${importApi(labId!)}/mappings/${m.id}`, "DELETE"); if (r.ok) setSetup((s) => (s ? { ...s, mappings: r.data.mappings } : s)); }}><Button size="sm" variant="ghost" className="h-7 px-2 text-xs">Delete</Button></ConfirmDialog></li>
+                  <ConfirmDialog title="Delete this mapping?" message={`"${m.name}" will no longer be offered. Imports already made aren't affected.`} onConfirm={async () => { const r = await sendJson(`${importApi(labId!)}/mappings/${m.id}`, "DELETE"); if (r.ok) setSetup((s) => (s ? { ...s, mappings: r.data.mappings } : s)); }}><Button size="sm" variant="ghost" className="h-7 px-2 text-xs" data-fn="delete">Delete</Button></ConfirmDialog></li>
               ))}</ul>
             )}
             {setup.names.length > 0 && (
               <details><summary className="cursor-pointer text-sm">Remembered names ({num(setup.names.length)})</summary>
                 <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto" data-testid="qcimport-remembered">{setup.names.map((n) => (
                   <li key={n.id} className="flex items-center gap-2 text-xs"><span className="min-w-0 flex-1 break-words">{NAME_KIND_LABEL[n.kind]} "{n.file_text}"{n.context_label ? ` (${n.context_label})` : ""} means {n.target}{n.chosen_by_name ? `, chosen by ${n.chosen_by_name}` : ""}</span>
-                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={async () => { const r = await sendJson(`${importApi(labId!)}/names/${n.id}`, "DELETE"); if (r.ok) { setSetup((s) => (s ? { ...s, names: r.data.names } : s)); setPreview(null); } }}>Forget</Button></li>
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={async () => { const r = await sendJson(`${importApi(labId!)}/names/${n.id}`, "DELETE"); if (r.ok) { setSetup((s) => (s ? { ...s, names: r.data.names } : s)); setPreview(null); } }} data-fn="delete">Forget</Button></li>
                 ))}</ul>
               </details>
             )}
