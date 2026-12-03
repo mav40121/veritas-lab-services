@@ -347,11 +347,16 @@ app.use((req, res, next) => {
   // competency_reminder_log; no-op without RESEND_API_KEY.
   try {
     const { runCompetencyReminders } = await import("./competencyReminders");
+    // B16c: each person's own due dates, for labs whose owner or an admin turned it on (server/competencyEmployeeDueEmails.ts).
+    const { runEmployeeDueEmails } = await import("./competencyEmployeeDueEmails");
     const runComp = () => {
       console.log("[competency-reminders] Running digest / escalation / monthly report...");
       runCompetencyReminders()
         .then((r) => console.log(`[competency-reminders] labs=${r.labs} sent=${r.emailsSent} skipped=${r.skipped} errors=${r.errors}`))
-        .catch((err) => console.error("[competency-reminders] Run failed:", err?.message || err));
+        .catch((err) => console.error("[competency-reminders] Run failed:", err?.message || err))
+        .then(() => runEmployeeDueEmails())
+        .then((r) => { if (r) console.log(`[competency-employee-emails] labs=${r.labs} people=${r.people} sent=${r.emailsSent} skipped=${r.skipped} errors=${r.errors} no_sign_in=${r.noSignIn}`); })
+        .catch((err) => console.error("[competency-employee-emails] Run failed:", err?.message || err));
     };
     const now = new Date();
     const midnight = new Date(now);

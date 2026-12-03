@@ -2618,6 +2618,11 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_lab_members_token ON la
   // months a non-technical competency stays current (shared/competencyNontechnicalFrequency.ts). NULL = not set: non-technical
   // records have no due date, which is what every lab has today. Due dates are worked out when read, so no record is rewritten.
   ensure("competency_nontechnical_months", "ALTER TABLE labs ADD COLUMN competency_nontechnical_months INTEGER");
+  // VeritaComp: each person emailed their own competency due dates (B16c, owner go 2026-12-03; shared/competencyEmployeeDueEmails.ts).
+  // NULL/0 = off, which is every lab until its owner or an admin turns it on. competency_employee_lead_days is how far ahead the first
+  // notice goes, 30, 60 or 90 days; NULL = 30.
+  ensure("competency_employee_emails", "ALTER TABLE labs ADD COLUMN competency_employee_emails INTEGER");
+  ensure("competency_employee_lead_days", "ALTER TABLE labs ADD COLUMN competency_employee_lead_days INTEGER");
   // VeritaStock tissue record retention (Michael 2026-11-22, Decision 11 = 1, parking lot #115): the lab's own period in whole years
   // after a unit's final disposition, set once on the Tissue page (shared/tissueRules.ts tissueRetention). NULL = not set, which is
   // every lab until it sets one; VeritaStock never supplies a number (21 CFR 1271.15(d)). Keep-until dates are worked out when read.

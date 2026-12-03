@@ -223,6 +223,10 @@ jobs:
         # A site sets how often non-technical competency comes due; owner or admin only; blank leaves records with no due date. Every technical reader answers the
         # same at every setting, a save rewrites no record, reminders follow it and clearing it restores them, and a Staff login sees only their own rows.
         run: npm run test:competency-nontechnical-frequency
+      - name: Run competency due date emails to each person integration test
+        # B16c: off by default; on, each person with a sign-in gets one email of only their own items, at the first notice, on the due date and
+        # weekly while overdue; a rerun the same day sends nothing; owner or admin only; the supervisor emails don't change.
+        run: npm run test:competency-employee-due-emails
       - name: Annual competency month math
         # BUG-202 (2026-11-25): the month moves a repeat annual at most six months earlier, never later; year one never moves.
         run: npx tsx --tsconfig tsconfig.json scripts/verify-annual-month-alignment.mts
