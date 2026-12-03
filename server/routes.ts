@@ -326,6 +326,7 @@ import { EMPLOYEE_DUE_LEAD_DAYS, parseEmployeeDueEmailSave, type EmployeeDueEmai
 import { accountChangeRefusal, emailChangedNotice } from "./memberAccountControl";
 import { computeLabReadiness } from "./labReadiness";
 import { openFindingsAcrossLabs } from "./systemFindings";
+import { registerCrossLabRoutes } from "./crossLabMenu";
 import { ptSummaryForLab } from "./ptSummary";
 import { policyComplianceHeadline, policyOverdueDocuments, policyDueSoonDocuments } from "./policyComplianceCounts";
 import { scanStatusCounts } from "./veritascanCounts";
@@ -32029,6 +32030,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       findings: openFindingsAcrossLabs(client, labs),
     });
   });
+  // The test menu and the missing verification studies across labs (B23, 2026-12-03; server/crossLabMenu.ts): the same
+  // system leader and the same labs as the findings list above, read only, each with an Excel twin.
+  registerCrossLabRoutes(app, { authMiddleware, sqlite: () => (db as any).$client, rollupLabsForRequest });
 
   // Roll-up groups, Phase 1 (Michael 2026-11-16; server/rollupGroups.ts): named groups of labs the command center above is
   // broken out by (a region, a consultant's labs). Presentation only: a group never opens a lab to anyone, and every read is

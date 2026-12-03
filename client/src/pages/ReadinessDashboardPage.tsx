@@ -8,7 +8,7 @@ import { useMemberships } from "@/hooks/useMemberships";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Building2, Gauge, Lock, CheckCircle2, AlertTriangle, XCircle, Newspaper, CircleDashed, ListChecks, BarChart3 } from "lucide-react";
+import { Building2, Gauge, Lock, CheckCircle2, AlertTriangle, XCircle, Newspaper, CircleDashed, ListChecks, BarChart3, FlaskConical, ClipboardX } from "lucide-react";
 import { summarizeRollup, badModules, groupsInRollup, filterRollupByGroup, groupSections, moduleWork, moduleCount, onlyUndated, ROLLUP_GROUP_KIND_LABEL, type RollupStatus } from "@/lib/readinessRollup";
 import { RollupGroupsDialog, type RollupGroupsData } from "@/components/RollupGroupsDialog";
 
@@ -288,6 +288,13 @@ export default function ReadinessDashboardPage() {
                       </Button>
                       <Button asChild size="sm" variant="outline" data-testid="system-quality-link">
                         <Link href={`/labs/${activeLabId}/readiness/quality${findingsQuery ? `?${findingsQuery}` : ""}`}><BarChart3 className="h-4 w-4 mr-1.5" />Quality indicators</Link>
+                      </Button>
+                      {/* B23: the labs' test menus and missing verification studies as one list each (server/crossLabMenu.ts). */}
+                      <Button asChild size="sm" variant="outline" data-testid="crosslab-menu-link">
+                        <Link href={`/labs/${activeLabId}/readiness/test-menu${findingsQuery ? `?${findingsQuery}` : ""}`}><FlaskConical className="h-4 w-4 mr-1.5" />Test menu</Link>
+                      </Button>
+                      <Button asChild size="sm" variant="outline" data-testid="crosslab-missing-link">
+                        <Link href={`/labs/${activeLabId}/readiness/test-menu?${["view=missing", findingsQuery].filter(Boolean).join("&")}`}><ClipboardX className="h-4 w-4 mr-1.5" />Missing studies</Link>
                       </Button>
                     </>
                   )}
