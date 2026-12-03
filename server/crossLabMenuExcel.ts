@@ -9,6 +9,7 @@
 // sheets is for typing in, so every cell is locked. The About copy is written for each workbook.
 import type { CrossLabGaps, CrossLabMenu, CrossLabFilter, CrossLabGroup, CrossLabLab } from "./crossLabMenu";
 import { GAP_REQUIREMENT_LABEL, GAP_STATUS_LABEL } from "./crossLabMenu";
+import { aboutRowHeight } from "./excelAboutRow";
 
 const TEAL = "FF01696F", TINT = "FFE6F2F2", ALT = "FFEBF3F8", TEXT = "FF28251D", DARK = "FF0A3A3D", RED = "FFA12C7B", AMBER = "FF964219", GRAY = "FF7A7974";
 const thin: any = { style: "thin", color: { argb: "FFD0D0D0" } };
@@ -56,8 +57,8 @@ async function workbook(o: { product: string; identity: string; about: [string, 
     h.value = head; h.font = { name: "Calibri", bold: true, size: 12, color: { argb: DARK } }; h.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TINT } }; h.alignment = { wrapText: true, indent: 1 }; h.border = border;
     const b = about.getCell(`A${row}`);
     b.value = body; b.font = { name: "Calibri", size: 11, color: { argb: TEXT } }; b.alignment = { vertical: "top", wrapText: true, indent: 1 }; b.border = border;
-    // Excel wraps a 110-wide Calibri 11 cell at about 80 characters of prose; a row sized for 88 cut the last line off.
-    about.getRow(row++).height = Math.max(1, Math.ceil(body.length / 80)) * 15 + 10;
+    // One rule for About rows: server/excelAboutRow.ts.
+    about.getRow(row++).height = aboutRowHeight(body);
   }
   about.headerFooter.oddHeader = header; about.headerFooter.oddFooter = footer;
   await about.protect(pwd, { ...PROTECT, autoFilter: false });

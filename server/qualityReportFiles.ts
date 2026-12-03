@@ -10,6 +10,7 @@ import { setPdfContent } from "./pdfContent";
 import type { SystemReport, SystemReportIndicator } from "./orgQuality";
 import type { LabReport, LabReportRow } from "./labQualityReport";
 import { MONTH_SHORT, ORG_FREQUENCY_LABEL, ORG_KIND_LABEL, monthKey, trimNumber, valueText, type OrgFrequency, type OrgIndicatorKind } from "@shared/qualityIndicators";
+import { aboutRowHeight } from "./excelAboutRow";
 
 export const QUALITY_PDF_CLIA_MISSING = "CLIA: Not on file. Enter it in account settings.";
 export const QUALITY_PDF_FOOTER_TEXT = "VeritaAssure® | VeritaQA™ | Confidential, For Internal Lab Use Only";
@@ -185,8 +186,8 @@ async function workbook(o: { product: string; identity: string; about: [string, 
     h.value = head; h.font = { name: "Calibri", bold: true, size: 12, color: { argb: argb(DARK) } }; h.fill = { type: "pattern", pattern: "solid", fgColor: { argb: argb(TINT) } }; h.alignment = { wrapText: true, indent: 1 }; h.border = border;
     const b = about.getCell(`A${row}`);
     b.value = body; b.font = { name: "Calibri", size: 11, color: { argb: argb(TEXT) } }; b.alignment = { vertical: "top", wrapText: true, indent: 1 }; b.border = border;
-    // Excel wraps a 110-wide Calibri 11 cell at about 80 characters of prose; a row sized for 88 cut the last line off (B23).
-    about.getRow(row++).height = Math.max(1, Math.ceil(body.length / 80)) * 15 + 10;
+    // One rule for About rows: server/excelAboutRow.ts.
+    about.getRow(row++).height = aboutRowHeight(body);
   }
   about.headerFooter.oddHeader = header; about.headerFooter.oddFooter = footer;
   await about.protect(pwd, { ...PROTECT, autoFilter: false });
