@@ -88,7 +88,7 @@ function NotifyForm() {
         </button>
         <NewsletterHoneypot />
       </form>
-      <NewsletterTurnstile turnstile={turnstile} className="mt-3 justify-center" />
+      <NewsletterTurnstile turnstile={turnstile} className="mt-3 justify-center" noteClassName="text-center text-foreground" />
     </div>
   );
 }

@@ -6,13 +6,19 @@ import { newsletterTurnstileSiteKey } from "@/lib/newsletterFormToken";
 // site key (Turnstile is on), the form renders Cloudflare's widget in place: most people see nothing
 // (appearance "interaction-only"); when Cloudflare wants a click, the widget shows where <NewsletterTurnstile> sits. Submit
 // sends `turnstileToken: await turnstile.token()`, which waits for the widget's answer, and calls turnstile.reset() after
-// the post (a token is good once). The script loads only when a form with a slot renders and a key is set. If it fails to
-// load or the widget errors, the post goes without a token and the server decides (server/newsletterGuards.ts). With no
-// key, nothing loads and nothing renders: the form is as it was. A new form that posts a signup uses this too.
+// the post (a token is good once). The script loads only when a form with a slot renders and a key is set. Once Cloudflare
+// has shown this visitor its box, Submit waits for the token with no time limit and "Check the box above to finish signing
+// up." shows under the box until it's solved (coordinator follow-up 2026-12-03: a person slower than 20 seconds was
+// dropped). Only before the widget has shown anything does a limit apply: a script that never loads, or a widget that
+// errors or stays silent, lets the post go without a token after at most 20 seconds and the server decides
+// (server/newsletterGuards.ts). With no key, nothing loads and nothing renders: the form is as it was. A new form that
+// posts a signup uses this too.
 
 const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-// The widget neither answered nor asked for a click in this long while a person waited: send without a token.
+// Before Cloudflare has shown anything: the script hasn't loaded, or the widget neither answered nor asked for a click, in
+// this long while a person waited. Send without a token.
 const QUIET_WAIT_MS = 20 * 1000;
+export const CHECK_THE_BOX_TEXT = "Check the box above to finish signing up.";
 
 type TurnstileApi = {
   render(el: HTMLElement, options: Record<string, unknown>): string | null | undefined;
@@ -50,6 +56,8 @@ export type NewsletterTurnstileHandle = {
   slotRef: (el: HTMLDivElement | null) => void;
   /** True once Cloudflare has asked this visitor for a click, so the slot takes room. */
   shown: boolean;
+  /** True while a submit waits for the visitor to solve the box Cloudflare showed. */
+  waitingForClick: boolean;
   /** The widget's token, waiting for it (and for a click when Cloudflare asks); undefined when Turnstile is off or failed. */
   token: () => Promise<string | undefined>;
   /** After each post: the token is spent, so the widget runs again for the next one. */
@@ -58,6 +66,7 @@ export type NewsletterTurnstileHandle = {
 
 export function useNewsletterTurnstile(): NewsletterTurnstileHandle {
   const [shown, setShown] = useState(false);
+  const [waitingForClick, setWaitingForClick] = useState(false);
   const st = useRef({
     el: null as HTMLDivElement | null,
     api: null as TurnstileApi | null,
@@ -65,7 +74,7 @@ export function useNewsletterTurnstile(): NewsletterTurnstileHandle {
     rendering: null as Promise<void> | null,
     token: null as string | null,
     errored: false,
-    interactive: false,
+    challenged: false, // Cloudflare has shown this visitor its box; stays true for this widget
     changedAt: Date.now(),
     waiters: [] as Array<() => void>,
   }).current;
@@ -112,31 +121,29 @@ export function useNewsletterTurnstile(): NewsletterTurnstileHandle {
             callback: (token: string) => {
               st.token = token;
               st.errored = false;
-              st.interactive = false;
               changed();
             },
+            // Expired, timed out or errored after the box was shown: the widget refreshes or retries itself, and a
+            // waiting submit keeps waiting for the visitor.
             "expired-callback": () => {
               st.token = null;
               changed();
             },
             "timeout-callback": () => {
               st.token = null;
-              st.interactive = false;
               changed();
             },
             "error-callback": () => {
               st.token = null;
               st.errored = true;
-              st.interactive = false;
               changed();
             },
             "before-interactive-callback": () => {
-              st.interactive = true;
+              st.challenged = true;
               setShown(true);
               changed();
             },
             "after-interactive-callback": () => {
-              st.interactive = false;
               changed();
             },
           }) ?? null;
@@ -167,12 +174,25 @@ export function useNewsletterTurnstile(): NewsletterTurnstileHandle {
     const rendering = st.rendering ?? ensureRendered();
     await Promise.race([rendering, new Promise((resolve) => setTimeout(resolve, QUIET_WAIT_MS))]);
     if (!st.widgetId) return undefined;
-    while (!st.token && !st.errored && st.widgetId) {
-      if (!st.interactive && Date.now() - st.changedAt >= QUIET_WAIT_MS) break;
-      await new Promise<void>((resolve) => {
-        st.waiters.push(resolve);
-        setTimeout(resolve, 1000);
-      });
+    let asked = false;
+    try {
+      while (!st.token && st.widgetId) {
+        if (st.challenged) {
+          // Cloudflare has shown this visitor its box: wait for them to solve it, however long that takes.
+          if (!asked) {
+            asked = true;
+            setWaitingForClick(true);
+          }
+        } else if (st.errored || Date.now() - st.changedAt >= QUIET_WAIT_MS) {
+          break; // nothing shown: an error, or silence; send without a token
+        }
+        await new Promise<void>((resolve) => {
+          st.waiters.push(resolve);
+          setTimeout(resolve, 1000);
+        });
+      }
+    } finally {
+      if (asked) setWaitingForClick(false);
     }
     // A token is good once: a second submit before reset() waits for the widget's next one rather than resending this.
     const answer = st.token ?? undefined;
@@ -193,16 +213,28 @@ export function useNewsletterTurnstile(): NewsletterTurnstileHandle {
     }
   }, [st]);
 
-  return { slotRef, shown, token, reset };
+  return { slotRef, shown, waitingForClick, token, reset };
 }
 
-/** Where the widget shows when Cloudflare asks for a click. Takes no room until then. */
-export function NewsletterTurnstile({ turnstile, className = "" }: { turnstile: NewsletterTurnstileHandle; className?: string }) {
+/**
+ * Where the widget shows when Cloudflare asks for a click, and under it the line asking the visitor to solve it while a
+ * submit waits. Takes no room until then. noteClassName sets the line's color and alignment for the form's background.
+ */
+export function NewsletterTurnstile({
+  turnstile, className = "", noteClassName = "text-foreground",
+}: { turnstile: NewsletterTurnstileHandle; className?: string; noteClassName?: string }) {
   return (
-    <div
-      ref={turnstile.slotRef}
-      className={turnstile.shown ? `flex ${className}` : ""}
-      data-testid="newsletter-turnstile"
-    />
+    <>
+      <div
+        ref={turnstile.slotRef}
+        className={turnstile.shown ? `flex ${className}` : ""}
+        data-testid="newsletter-turnstile"
+      />
+      {turnstile.waitingForClick && (
+        <p role="status" className={`mt-2 text-xs font-medium ${noteClassName}`} data-testid="newsletter-turnstile-waiting">
+          {CHECK_THE_BOX_TEXT}
+        </p>
+      )}
+    </>
   );
 }

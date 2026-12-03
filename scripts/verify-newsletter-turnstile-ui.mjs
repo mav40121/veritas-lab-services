@@ -7,8 +7,10 @@
 //                     homepage, TEa content upgrade and book signups store a row through the real form, light, dark and
 //                     phone; the widget shows nothing; pages without a form load nothing from Cloudflare; a script that
 //                     fails to load still lets the form send (the server refuses it, the person sees the usual success)
-//   MODE=interactive  site key 3x00000000000000000000FF (forces a click), secret 1x...AA: what a suspected bot sees, the
-//                     submit waits for the click, then the row is stored
+//   MODE=interactive  site key 3x00000000000000000000FF (forces a click), secret 1x...AA: what a suspected bot sees; 25
+//                     seconds after Submit nothing is posted and "Check the box above to finish signing up." shows
+//                     (light, dark, phone; then the content upgrade); after the click the row is stored
+//                     (pass mode adds: a script that never arrives sends without a token after the 20-second limit)
 //   MODE=fail         site key 1x...AA, secret 2x0000000000000000000000000000000AA (always fails): the form says it worked
 //                     and nothing is stored
 // Every mode: no CSP violation on any page (in the page, and none reported to /api/csp-report), no page errors.
@@ -33,6 +35,7 @@ if (!["off", "pass", "interactive", "fail"].includes(MODE)) {
 }
 const EXPECTED_SITE_KEY = { off: null, pass: "1x00000000000000000000AA", interactive: "3x00000000000000000000FF", fail: "1x00000000000000000000AA" }[MODE];
 const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX"; // what Cloudflare's test site keys answer with
+const CHECK_TEXT = "Check the box above to finish signing up."; // client/src/components/NewsletterTurnstile.tsx
 
 let failures = 0;
 const check = (name, cond, detail = "") => { console.log(`${cond ? "PASS" : "FAIL"}  [${MODE}] ${name}${detail ? "  :: " + detail : ""}`); if (!cond) failures++; };
@@ -234,6 +237,32 @@ if (MODE === "pass") {
     check("script blocked: no page errors", seen.errors.length === 0, seen.errors.join(" | "));
     await ctx.close();
   }
+
+  // Cloudflare's script never arrives (the request hangs): nothing was ever shown, so the 20-second limit applies and
+  // the form sends without a token; no "check the box" line.
+  {
+    const f = FORMS.homepage;
+    const ctx = await newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    await page.route(`${CF}/**`, () => {}); // never answered
+    const seen = watch(page);
+    await page.goto(`${BASE}${f.path}`, { waitUntil: "domcontentloaded" });
+    await f.form(page).waitFor({ state: "visible", timeout: 20000 });
+    await page.waitForTimeout(3500);
+    const email = `nl3-ui-${stamp}-script-hangs@veritas-it-mail.com`;
+    await f.form(page).scrollIntoViewIfNeeded();
+    await f.form(page).locator('input[type="email"]').pressSequentially(email, { delay: 20 });
+    const resP = page.waitForResponse((r) => r.url().endsWith("/api/newsletter/subscribe"), { timeout: 45000 });
+    const clickedAt = Date.now();
+    await f.form(page).locator('button[type="submit"]').click();
+    const res = await resP.catch(() => null);
+    const waited = Date.now() - clickedAt;
+    const body = seen.posts[0]?.body || {};
+    check("script hangs: the form sends without a token after the 20-second limit, no line shown", !!res && body.turnstileToken === undefined && waited >= 15000 && waited < 30000 && (await page.getByTestId("newsletter-turnstile-waiting").count()) === 0, `${waited} ms ${JSON.stringify(Object.keys(body))}`);
+    await f.success(page).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+    check("script hangs: the usual success shows, nothing is stored", (await f.success(page).isVisible()) && (await rowOf(email)).length === 0);
+    await ctx.close();
+  }
 }
 
 if (MODE === "interactive") {
@@ -253,43 +282,69 @@ if (MODE === "interactive") {
     }
     await f.form(page).scrollIntoViewIfNeeded();
     await shot(page, `homepage-challenge-${modeName}.png`);
-    // The person submits before clicking: the post waits for the click. (The button's label turns into a spinner, so hold
-    // the slot itself.)
+    // The person submits and doesn't tick the box for 25 seconds (past the 20-second limit that applies only before
+    // Cloudflare shows anything): nothing is posted, and the line asks them to tick it. Then they tick it and the row is
+    // stored. (The button's label turns into a spinner, so hold the slot itself.)
     const slot = await f.slot(page).elementHandle();
     const email = `nl3-ui-${stamp}-interactive-${modeName}@veritas-it-mail.com`;
-    await f.form(page).locator('input[type="email"]').pressSequentially(email, { delay: 20 });
-    const resP = page.waitForResponse((r) => r.url().endsWith("/api/newsletter/subscribe"), { timeout: 60000 });
-    await f.form(page).locator('button[type="submit"]').click();
-    await page.waitForTimeout(4500);
-    check(`homepage ${modeName}: no post went out before the click`, seen.posts.length === 0, `${seen.posts.length} posts`);
-    await shot(page, `homepage-waiting-for-click-${modeName}.png`);
-    // Click the checkbox at the left of Cloudflare's frame, the one inside this form's slot.
-    const slotBox = slot ? await slot.boundingBox() : null;
-    let box = null;
-    for (const fr of page.frames().filter((x) => x.url().startsWith(CF))) {
-      const b = await (await fr.frameElement().catch(() => null))?.boundingBox();
-      if (b && slotBox && b.y >= slotBox.y - 1 && b.y < slotBox.y + slotBox.height && b.height > 30) box = b;
+    const sub = await solveAfter(page, f, slot, email, 25000, `homepage-waiting-line-${modeName}.png`, seen);
+    check(`homepage ${modeName}: 25 seconds after Submit, nothing posted`, sub.postsBefore === 0, `${sub.postsBefore} posts`);
+    check(`homepage ${modeName}: the line under the box reads "${CHECK_TEXT}"`, sub.lineText === CHECK_TEXT, JSON.stringify(sub.lineText));
+    check(`homepage ${modeName}: after the click the post carries the token, success shows and the row is stored`, seen.posts[0]?.body?.turnstileToken === DUMMY_TOKEN && sub.json === SUBSCRIBED && (await f.success(page).isVisible()) && (await rowOf(email)).length === 1, `${sub.json} ${JSON.stringify(seen.posts[0]?.body?.turnstileToken)}`);
+    check(`homepage ${modeName}: the line is gone once it's solved`, (await page.getByTestId("newsletter-turnstile-waiting").count()) === 0);
+    if (modeName === "phone") {
+      const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+      check(`homepage ${modeName}: no sideways scroll with the line showing`, sub.scrollWidth <= 376 && sw <= 376, `scrollWidth ${sub.scrollWidth}`);
     }
-    if (box) await page.mouse.click(box.x + 22, box.y + 33);
-    const res = await resP.catch(() => null);
-    const json = res ? JSON.stringify(await res.json().catch(() => ({}))) : "no response";
-    await f.success(page).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
-    check(`homepage ${modeName}: after the click the post carries the token, success shows and the row is stored`, seen.posts[0]?.body?.turnstileToken === DUMMY_TOKEN && json === SUBSCRIBED && (await f.success(page).isVisible()) && (await rowOf(email)).length === 1, `${json} ${JSON.stringify(seen.posts[0]?.body?.turnstileToken)}`);
     check(`homepage ${modeName}: no page errors, no CSP violation`, seen.errors.length === 0 && seen.csp.length === 0 && (await cspInPage(page)).length === 0, [...seen.errors, ...seen.csp].join(" | "));
     await ctx.close();
   }
-  // The content upgrade with a challenge showing.
+  // The content upgrade with a challenge showing: the same wait and line, then the PDF.
   {
     const f = FORMS.upgrade;
-    const ctx = await newContext({ viewport: { width: 1280, height: 900 } });
+    const ctx = await newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
     const page = await ctx.newPage();
+    const seen = watch(page);
     await page.goto(`${BASE}${f.path}`, { waitUntil: "networkidle" });
     await f.form(page).scrollIntoViewIfNeeded();
     await page.waitForTimeout(4000);
     check("upgrade light: the widget shows in place under the content-upgrade form", (await slotHeight(f, page)) >= 60, `slot height ${await slotHeight(f, page)}`);
     await shot(page, "upgrade-challenge-light.png");
+    const slot = await f.slot(page).elementHandle();
+    const email = `nl3-ui-${stamp}-interactive-upgrade@veritas-it-mail.com`;
+    const dlP = page.waitForEvent("download", { timeout: 60000 }).catch(() => null);
+    const sub = await solveAfter(page, f, slot, email, 6000, "upgrade-waiting-line-light.png", seen);
+    const dl = await dlP;
+    check("upgrade light: nothing posted before the click, and the line shows", sub.postsBefore === 0 && sub.lineText === CHECK_TEXT, `${sub.postsBefore} ${JSON.stringify(sub.lineText)}`);
+    check("upgrade light: after the click the row is stored and the PDF downloads", sub.json === SUBSCRIBED && (await rowOf(email)).length === 1 && dl?.suggestedFilename() === f.download, `${sub.json} ${dl?.suggestedFilename()}`);
     await ctx.close();
   }
+}
+
+// Types the address, submits, waits `waitMs` without touching Cloudflare's box, records what the page shows, then ticks
+// the box at the left of the Cloudflare frame inside this form's slot and waits for the post.
+async function solveAfter(page, f, slot, email, waitMs, shotName, seen) {
+  await f.form(page).locator('input[type="email"]').pressSequentially(email, { delay: 20 });
+  const resP = page.waitForResponse((r) => r.url().endsWith("/api/newsletter/subscribe"), { timeout: waitMs + 40000 });
+  await f.form(page).locator('button[type="submit"]').click();
+  await page.waitForTimeout(waitMs);
+  const postsBefore = seen.posts.length;
+  const line = page.getByTestId("newsletter-turnstile-waiting");
+  const lineText = (await line.count()) ? (await line.first().innerText()).trim() : null;
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (lineText) await line.first().scrollIntoViewIfNeeded();
+  await shot(page, shotName);
+  const slotBox = slot ? await slot.boundingBox() : null;
+  let box = null;
+  for (const fr of page.frames().filter((x) => x.url().startsWith(CF))) {
+    const b = await (await fr.frameElement().catch(() => null))?.boundingBox();
+    if (b && slotBox && b.y >= slotBox.y - 1 && b.y < slotBox.y + slotBox.height && b.height > 30) box = b;
+  }
+  if (box) await page.mouse.click(box.x + 22, box.y + 33);
+  const res = await resP.catch(() => null);
+  const json = res ? JSON.stringify(await res.json().catch(() => ({}))) : "no response";
+  await f.success(page).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+  return { postsBefore, lineText, scrollWidth, json };
 }
 await browser.close();
 

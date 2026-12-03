@@ -101,7 +101,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
           </Button>
           <NewsletterHoneypot />
         </form>
-        <NewsletterTurnstile turnstile={turnstile} className="mt-3 justify-center" />
+        <NewsletterTurnstile turnstile={turnstile} className="mt-3 justify-center" noteClassName="text-center text-primary-foreground" />
         {status === "error" && <p className="text-red-300 text-xs mt-2">{errorMsg}</p>}
         <p className="text-xs text-primary-foreground/50 mt-3">Join lab directors and quality managers across the country.</p>
       </div>
@@ -172,7 +172,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
         </Button>
         <NewsletterHoneypot />
       </form>
-      <NewsletterTurnstile turnstile={turnstile} className="mt-2 justify-center" />
+      <NewsletterTurnstile turnstile={turnstile} className="mt-2 justify-center" noteClassName="text-center text-foreground" />
       {status === "error" && <p className="text-red-500 text-xs mt-2">{errorMsg}</p>}
       <p className="text-xs text-muted-foreground text-center mt-2">Join lab directors and quality managers across the country.</p>
     </div>
