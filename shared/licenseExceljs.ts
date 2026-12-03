@@ -23,9 +23,36 @@ const NOTE_GREY_ARGB = "FF777777";
 const DEMO_FILL_ARGB = "FFD7EFEF";
 const DEMO_TEXT_ARGB = "FF004F4F";
 
-function maxColumns(ws: ExcelJS.Worksheet): number {
-  const cc = ws.columnCount || 0;
-  return Math.max(cc, 8);
+// Excel's width for a column the sheet never sized, in character units.
+const DEFAULT_COLUMN_WIDTH = 8.43;
+// A band at least this wide (character units) is a page across: an About sheet's one column is 110.
+const BAND_PAGE_WIDTH = 100;
+
+/**
+ * The columns the license band is merged across and their width together. A sheet whose own columns already make a band a
+ * page across (an About sheet: one column 110 wide) keeps the band on them. Any other sheet keeps the band across at least
+ * 8 columns, as before. Before 2026-12-03 every band took at least 8: on an About sheet that ran 7 columns past the page,
+ * Excel wrapped the text across all 8, and the band's last words ("...no derivative works, no resale.") printed on another page.
+ */
+export function licenseBandSpan(ws: ExcelJS.Worksheet): { cols: number; width: number } {
+  const own = Math.max(ws.columnCount || 0, 1);
+  const widthOf = (n: number) => Number(ws.getColumn(n).width) || DEFAULT_COLUMN_WIDTH;
+  const across = (cols: number) => { let w = 0; for (let c = 1; c <= cols; c++) w += widthOf(c); return w; };
+  if (across(own) >= BAND_PAGE_WIDTH) return { cols: own, width: across(own) };
+  const cols = Math.max(own, 8);
+  return { cols, width: across(cols) };
+}
+
+/**
+ * The band's height in points, from the width it is merged across. Excel fits about 1.07 characters of the band's 9-point
+ * bold italic to a width unit; this counts 80/110 of 11/9 of a unit (0.89, the share server/excelAboutRow.ts counts for
+ * 11-point prose), so a line is never undercounted. 15 points a line plus 8: on a display scaled to 125% Excel draws a set
+ * height at 0.8 while the 9-point lines keep about 12 points. Never under the 30 points the band always had.
+ */
+export function licenseBandHeight(text: string, width: number): number {
+  const perLine = Math.max(20, Math.floor(width * (11 / 9) * (80 / 110)));
+  const lines = String(text || "").split(/\r?\n/).reduce((n, seg) => n + Math.max(1, Math.ceil(seg.length / perLine)), 0);
+  return Math.max(30, lines * 15 + 8);
 }
 
 /**
@@ -67,7 +94,7 @@ function shiftFreezePane(ws: ExcelJS.Worksheet): void {
 }
 
 function insertLicenseBand(ws: ExcelJS.Worksheet, ctx: LicenseContext): void {
-  const cols = maxColumns(ws);
+  const { cols, width: bandWidth } = licenseBandSpan(ws);
   // USON bake-off: an is_demo lab gets a sample-data band as row 1 and the
   // license band as row 2. Insert BOTH blank rows in one splice, then fill and
   // merge each exactly once. A second spliceRows after a merge does not shift
@@ -86,12 +113,9 @@ function insertLicenseBand(ws: ExcelJS.Worksheet, ctx: LicenseContext): void {
   licenseCell.font = { name: "Calibri", size: 9, italic: true, bold: true, color: { argb: AMBER_TEXT_ARGB } };
   licenseCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: AMBER_FILL_ARGB } };
   licenseCell.alignment = { wrapText: true, vertical: "middle", horizontal: "left" };
-  ws.mergeCells(licenseRowIdx, 1, licenseRowIdx, cols);
-  // Band spans `cols` merged columns; assume each column is ~16 chars wide on
-  // average for the worksheets we ship (data tables are wide). Use a generous
-  // chars-per-line so the band stays compact when the sheet has many columns.
-  const bandCharsPerLine = Math.max(120, cols * 16);
-  ws.getRow(licenseRowIdx).height = Math.max(30, estimateWrappedHeight(bandText, bandCharsPerLine, 14, 1));
+  if (cols > 1) ws.mergeCells(licenseRowIdx, 1, licenseRowIdx, cols); // a one-column band is its own cell, never a one-cell merge
+  // Sized from the width the band is merged across (it guessed 16 characters a column before, too few on a narrow sheet).
+  ws.getRow(licenseRowIdx).height = licenseBandHeight(bandText, bandWidth);
 
   if (ctx.isDemo) {
     const demoCell = ws.getCell(1, 1);
@@ -99,7 +123,7 @@ function insertLicenseBand(ws: ExcelJS.Worksheet, ctx: LicenseContext): void {
     demoCell.font = { name: "Calibri", size: 11, bold: true, color: { argb: DEMO_TEXT_ARGB } };
     demoCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DEMO_FILL_ARGB } };
     demoCell.alignment = { wrapText: true, vertical: "middle", horizontal: "center" };
-    ws.mergeCells(1, 1, 1, cols);
+    if (cols > 1) ws.mergeCells(1, 1, 1, cols);
     ws.getRow(1).height = 24;
   }
 
