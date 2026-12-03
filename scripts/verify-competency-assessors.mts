@@ -3,7 +3,7 @@
 // Receipt for B20's pure rules (shared/competencyAssessors.ts): which assessors a method has, who the assignment lets sign, and the
 // "Signed by" list with it applied. Known inputs, every branch, PASS or FAIL each, exit 1 on any failure.
 // Run: npx tsx scripts/verify-competency-assessors.mts
-import { assessorIdsForMethod, assignmentAllows, applyAssessorAssignment, assessorStanding, assessorsLine, nameList, notAssignedMessage, notAssignedReason } from "../shared/competencyAssessors";
+import { assessorIdsForMethod, assignmentAllows, applyAssessorAssignment, assessorStanding, assessorsLine, nameList, notAssignedMessage, notAssignedReason, paperPredatesAssignment } from "../shared/competencyAssessors";
 import type { SignerOption } from "../shared/competencySignoff";
 
 let failures = 0;
@@ -44,5 +44,8 @@ check("21. the refusal names one assessor", notAssignedMessage("Morgan Chen", "S
 check("22. the refusal names several", /The assessors assigned are Casey Tate and Riley Park;/.test(notAssignedMessage("M", "S", "X", ["Casey Tate", "Riley Park"])));
 check("23. the refusal when no assigned assessor can sign now", /No assigned assessor can sign it now/.test(notAssignedMessage("M", "S", "X", [])) && notAssignedReason([]) === "Not an assigned assessor; no assigned assessor can sign now");
 
+check("24. paper dated before the assignment day: today's qualification rule", paperPredatesAssignment("2026-10-31", "2026-11-01") === true);
+check("25. paper dated the assignment day or after: the assignment", paperPredatesAssignment("2026-11-01", "2026-11-01") === false && paperPredatesAssignment("2026-11-20", "2026-11-01") === false);
+check("26. no assignment date, or no usable signed date: the assignment holds", paperPredatesAssignment("2026-10-01", null) === false && paperPredatesAssignment("", "2026-11-01") === false && paperPredatesAssignment("10/01/2026", "2026-11-01") === false);
 console.log(failures ? `${failures} FAIL` : "ALL PASS");
 process.exit(failures ? 1 : 0);

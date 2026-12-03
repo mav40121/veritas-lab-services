@@ -3,7 +3,8 @@
 // Browser receipt for B20 (owner decision 2026-12-02, option 1): competency assessors assigned to an employee. LOCAL production
 // build + scratch DB only; made-up laboratory, people and results. Proves on screen:
 //   1. the owner opens Sam's record: "Assessors: Any qualified assessor", Assign assessors lists only people who qualify (never Sam,
-//      never someone without a supervisory role), and saving Casey reads "Assessors: Casey Tate (all methods)", with one audit row
+//      never someone without a supervisory role), and saving Casey reads "Assessors: Casey Tate (all methods)", with one audit row;
+//      a sign-off from paper dated before the assignment can name Morgan, one dated today can't
 //   2. Morgan, qualified but not assigned, opens Sam's record on a phone in dark mode: the method names its assigned assessor, Morgan's
 //      "You sign as" says why Morgan can't sign, Sign stays off, and the observation naming Morgan says it can't be signed by them;
 //      the server refuses Morgan's signature with the names (NOT_ASSIGNED)
@@ -134,6 +135,20 @@ const personPath = `/labs/${lab}/veritacomp-app/employee/${sam}?method=${CHEM}`;
   check("1. one assignment row (all methods) and one audit row with before and after, by the owner",
     rows.length === 1 && rows[0].assessor_staff_employee_id === casey && rows[0].instrument_id == null
       && audit.length === 1 && audit[0].user_id === owner.user.id && JSON.parse(audit[0].before_json).assessors.length === 0 && JSON.parse(audit[0].after_json).assessors[0].methods === "all", JSON.stringify(audit));
+  // A sign-off entered from paper (coordinator 2026-12-02): dated before the assignment it can name Morgan; dated today it can't.
+  await page.getByTestId("sign-mode-toggle").click();
+  await page.getByTestId("paper-signer-select").waitFor({ timeout: 10000 });
+  const morganOpt = page.locator(`[data-testid="paper-signer-select"] option[value="e${morgan}"]`);
+  await page.getByTestId("signed-date").fill(daysAgo(3));
+  const beforeOk = !(await morganOpt.evaluate((o) => o.disabled));
+  const beforeText = (await morganOpt.textContent()) || "";
+  await shotOf(page, "method-sign-form", `${OUT}/paper-before-assignment-light.png`);
+  await page.getByTestId("signed-date").fill(new Date().toLocaleDateString("en-CA"));
+  const todayBlocked = await morganOpt.evaluate((o) => o.disabled);
+  const todayText = (await morganOpt.textContent()) || "";
+  const sinceNote = await page.getByTestId("paper-assessors-since").innerText();
+  check("1. paper: dated before the assignment Morgan can be named; dated today Morgan can't; the form says when the assessors were assigned",
+    beforeOk && /dated before the assessors were assigned/.test(beforeText) && todayBlocked && /Not an assigned assessor; assigned: Casey Tate/.test(todayText) && /Assessors were assigned for this method on/.test(sinceNote), `${beforeText} / ${todayText} / ${sinceNote}`);
   await ctx.close();
 }
 

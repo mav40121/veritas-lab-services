@@ -224,10 +224,29 @@ async function main() {
     const morganObs2 = await signObs(MORGAN.token, "Morgan Chen", asItems(await myObs(MORGAN.token, CHEM2)));
     const morganSigned2 = await signMethod(CHEM2, MORGAN.token, "Morgan Chen");
     check("2h. where nothing is assigned (CH-601) today's rule stands: Morgan signs the observations and the method", morganObs2.j.signed === 2 && morganSigned2.s === 200, `${JSON.stringify(morganObs2.j)} ${JSON.stringify(morganSigned2.j)}`);
-    const paperBody = { fromPaper: true, paperLocation: "Binder C-4", signedDate: day, determination: "pass" };
-    const paperMorgan = await call("POST", `${L}/competency/employee/${sam}/test-system/${CHEM5}/sign`, { ...paperBody, signerStaffEmployeeId: morgan }, OWNER.token);
-    const paperCasey = await call("POST", `${L}/competency/employee/${sam}/test-system/${CHEM5}/sign`, { ...paperBody, signerStaffEmployeeId: casey }, OWNER.token);
-    check("2i. a sign-off entered from paper follows the assignment: Morgan refused, Casey recorded", paperMorgan.s === 403 && paperMorgan.j.code === "NOT_ASSIGNED" && paperCasey.s === 200 && signoffs(CHEM5).length === 1 && signoffs(CHEM5)[0].signer_staff_employee_id === casey, `${JSON.stringify(paperMorgan.j)} ${JSON.stringify(paperCasey.j)}`);
+    // A sign-off entered from paper (coordinator 2026-12-02): dated before the method's assessors were assigned it is history from
+    // before them and follows today's qualification rule; dated that day or after, the assignment. Casey's CH-604 row is set to read
+    // as made 30 days ago; the date that counts is the lab's own.
+    const assignedAt = `${daysAgo(30)}T16:00:00.000Z`;
+    sqlite.prepare("UPDATE competency_assessor_assignments SET created_at = ? WHERE staff_employee_id = ? AND assessor_staff_employee_id = ? AND instrument_id = ?").run(assignedAt, sam, casey, CHEM5);
+    check("2i. CH-604 reads assigned since that day, in the lab's own time zone", tsOf(await view(sam), CHEM5).assessorsSince === daysAgo(30), JSON.stringify(tsOf(await view(sam), CHEM5).assessorsSince));
+    const paperAudits = () => (sqlite.prepare("SELECT * FROM audit_log WHERE entity_type = 'employee_competency' AND entity_id = ? AND entity_label LIKE '%CH-604 Made-up%from paper%' ORDER BY id").all(String(sam)) as any[]);
+    const paper = (signedDate: string, signerStaffEmployeeId: number) => call("POST", `${L}/competency/employee/${sam}/test-system/${CHEM5}/sign`,
+      { fromPaper: true, paperLocation: "Binder C-4", signedDate, determination: "pass", signerStaffEmployeeId }, OWNER.token);
+    const sameDay = await paper(daysAgo(30), morgan);
+    const after = await paper(daysAgo(10), morgan);
+    check("2j. a paper sign-off by Morgan (qualified, not assigned) dated the day of the assignment or after is refused, naming Casey and the date",
+      sameDay.s === 403 && sameDay.j.code === "NOT_ASSIGNED" && after.s === 403 && after.j.code === "NOT_ASSIGNED" && /The assessor assigned is Casey Tate/.test(after.j.error || "")
+        && after.j.assessorsSince === daysAgo(30) && after.j.error.includes(`assigned for this method on ${daysAgo(30)}`), JSON.stringify(after.j));
+    check("2k. and nothing is recorded for it: no sign-off row and no sign-off audit row, as for any refusal today", signoffs(CHEM5).length === 0 && paperAudits().length === 0);
+    const before = await paper(daysAgo(40), morgan);
+    const paperRow = signoffs(CHEM5)[0];
+    const paperAudit = paperAudits();
+    check("2l. the same paper sign-off dated before the assignment is accepted on today's qualification rule: from paper, by Morgan, on its own date",
+      before.s === 200 && signoffs(CHEM5).length === 1 && paperRow?.signer_staff_employee_id === morgan && Number(paperRow?.from_paper) === 1 && paperRow?.signed_date === daysAgo(40) && paperRow?.recorded_by_user_id === OWNER.id, JSON.stringify(before.j));
+    check("2m. with its audit row, as any sign-off entered from paper: who entered it, the signer, the date and where the paper is",
+      paperAudit.length === 1 && paperAudit[0].user_id === OWNER.id && JSON.parse(paperAudit[0].after_json).from_paper === true && JSON.parse(paperAudit[0].after_json).signed_date === daysAgo(40)
+        && JSON.parse(paperAudit[0].after_json).signer === "Morgan Chen" && JSON.parse(paperAudit[0].after_json).paper_location === "Binder C-4", JSON.stringify(paperAudit));
 
     // ── 3. Direct observations naming someone who isn't assigned (CH-605 names Morgan; Casey is assigned) ──
     v = await view(sam);
@@ -242,6 +261,11 @@ async function main() {
     const obsRefused = await signObs(MORGAN.token, "Morgan Chen", c6Items);
     check("3e. Morgan signing them anyway is refused on each, naming Casey, and nothing is recorded",
       obsRefused.s === 200 && obsRefused.j.refused === 2 && obsRefused.j.results.every((r: any) => r.code === "NOT_ASSIGNED" && /The assessor assigned is Casey Tate/.test(r.message)) && obsSigCount() === sigsBefore, JSON.stringify(obsRefused.j));
+    // A later change keeps the rows it doesn't touch, so their dates (and the paper rule above) stand.
+    const added = await setAssessors(sam, [...chosen, { staffEmployeeId: dana, methods: [CHEM2] }]);
+    const caseyC5 = sqlite.prepare("SELECT created_at FROM competency_assessor_assignments WHERE staff_employee_id = ? AND assessor_staff_employee_id = ? AND instrument_id = ?").get(sam, casey, CHEM5) as any;
+    check("2n. adding Dana for CH-601 leaves Casey's CH-604 row as it was made (same date), adds one row and one audit row",
+      added.s === 200 && added.j.changed === true && caseyC5?.created_at === assignedAt && rowCount(sam) === 7 && audits().length === 2 && tsOf(await view(sam), CHEM5).assessorsSince === daysAgo(30), JSON.stringify(caseyC5));
 
     // ── 6. Who may assign ────────────────────────────────────────────────────────
     const editor = await setAssessors(kim, [{ staffEmployeeId: casey, methods: "all" }], MORGAN.token);
@@ -259,17 +283,17 @@ async function main() {
     const wrongLab = await setAssessors(sam, [], OWNER2.token);
     const wrongLab2 = await setAssessors(zed, [], OWNER.token, L2);
     check("6e. another lab's employee is 404; another lab's URL refuses (membership); nothing changed",
-      wrongEmp.s === 404 && wrongEmpGet.s === 404 && wrongLab.s === 403 && wrongLab2.s === 403 && rowCount(zed) === 0 && rowCount(sam) === 6 && rowCount(kim) === 0, `${wrongEmp.s} ${wrongEmpGet.s} ${wrongLab.s} ${wrongLab2.s}`);
-    check("6f. none of the refusals wrote an audit row", audits().length === 1);
+      wrongEmp.s === 404 && wrongEmpGet.s === 404 && wrongLab.s === 403 && wrongLab2.s === 403 && rowCount(zed) === 0 && rowCount(sam) === 7 && rowCount(kim) === 0, `${wrongEmp.s} ${wrongEmpGet.s} ${wrongLab.s} ${wrongLab2.s}`);
+    check("6f. none of the refusals wrote an audit row", audits().length === 2);
     const byDirector = await setAssessors(kim, [{ staffEmployeeId: casey, methods: "all" }], DANA.token);
     const byDesignee = await setAssessors(kim, [{ staffEmployeeId: casey, methods: "all" }, { staffEmployeeId: morgan, methods: [CHEM] }], PAT.token);
     const byAdmin = await setAssessors(kim, [], ADMINU.token);
     const a6 = audits();
     check("6g. the laboratory director, a designee and an admin each assign; each change is its own audit row with who and before and after",
-      byDirector.s === 200 && byDesignee.s === 200 && byAdmin.s === 200 && a6.length === 4
-        && a6[1].user_id === DANA.id && JSON.parse(a6[1].after_json).assigned_as === "director_or_designee"
-        && a6[2].user_id === PAT.id && JSON.parse(a6[2].before_json).assessors.length === 1 && JSON.parse(a6[2].after_json).assessors.length === 2
-        && a6[3].user_id === ADMINU.id && JSON.parse(a6[3].after_json).assessors.length === 0 && JSON.parse(a6[3].after_json).assigned_as === "admin", JSON.stringify(a6.map((a) => [a.user_id, a.after_json])));
+      byDirector.s === 200 && byDesignee.s === 200 && byAdmin.s === 200 && a6.length === 5
+        && a6[2].user_id === DANA.id && JSON.parse(a6[2].after_json).assigned_as === "director_or_designee"
+        && a6[3].user_id === PAT.id && JSON.parse(a6[3].before_json).assessors.length === 1 && JSON.parse(a6[3].after_json).assessors.length === 2
+        && a6[4].user_id === ADMINU.id && JSON.parse(a6[4].after_json).assessors.length === 0 && JSON.parse(a6[4].after_json).assigned_as === "admin", JSON.stringify(a6.map((a) => [a.user_id, a.after_json])));
     check("6h. an empty set goes back to any qualified assessor", rowCount(kim) === 0 && (await getAssessors(kim)).j.line === "Assessors: Any qualified assessor");
 
     // ── 5. An assessor whose delegation ended, or who left the laboratory ────────────
@@ -314,7 +338,7 @@ async function main() {
     check("5g. the laboratory director still signs it", directorNow.s === 200 && signoffs(CHEM6)[0]?.signer_role === "LD", JSON.stringify(directorNow.j));
 
     const total = audits();
-    check("8. every change wrote exactly one audit row (six changes), each with before and after", total.length === 6 && total.every((a) => a.before_json && a.after_json && a.module === "veritacomp"), `${total.length}`);
+    check("8. every change wrote exactly one audit row (seven changes), each with before and after", total.length === 7 && total.every((a) => a.before_json && a.after_json && a.module === "veritacomp"), `${total.length}`);
   } finally {
     server.close();
   }

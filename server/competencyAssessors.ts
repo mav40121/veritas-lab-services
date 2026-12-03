@@ -19,15 +19,17 @@ type Sqlite = any;
 /** Letter of Delegation duties that make someone the laboratory director's designee for competency. */
 export const COMPETENCY_DESIGNEE_DUTIES = ["personnel_competency", "gs_orientation_training"] as const;
 
-export interface AssessorRow extends AssessorAssignment { name: string; onRoster: boolean }
+// createdAt: when the row was made (an unchanged row keeps it through later saves), the start of the assignment it records.
+export interface AssessorRow extends AssessorAssignment { name: string; onRoster: boolean; createdAt: string }
 
 const toRow = (r: any, labId: number): AssessorRow => ({
   assessorStaffEmployeeId: Number(r.aid),
   instrumentId: r.instrument_id == null ? null : Number(r.instrument_id),
   name: `${r.first_name || ""} ${r.last_name || ""}`.trim() || `Person #${r.aid}`,
   onRoster: r.status === "active" && Number(r.tier2_lab_id) === Number(labId),
+  createdAt: String(r.created_at || ""),
 });
-const ROWS_SQL = `SELECT a.staff_employee_id AS emp, a.assessor_staff_employee_id AS aid, a.instrument_id, e.first_name, e.last_name, e.status, e.tier2_lab_id
+const ROWS_SQL = `SELECT a.staff_employee_id AS emp, a.assessor_staff_employee_id AS aid, a.instrument_id, a.created_at, e.first_name, e.last_name, e.status, e.tier2_lab_id
                     FROM competency_assessor_assignments a LEFT JOIN staff_employees e ON e.id = a.assessor_staff_employee_id
                    WHERE a.lab_id = ?`;
 

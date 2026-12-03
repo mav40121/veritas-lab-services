@@ -47,6 +47,14 @@ export function assignmentAllows(assignedIds: number[], signerStaffEmployeeId: n
   return signerStaffEmployeeId != null && assignedIds.includes(Number(signerStaffEmployeeId));
 }
 
+/** A sign-off entered from paper dated before the method's assessors were assigned is history from before them (coordinator,
+ *  2026-12-02): today's qualification rule decides it, as if there were no assignment. since: the lab's own date (YYYY-MM-DD) the
+ *  earliest assignment now covering the method was made. A sign-off dated that day or after follows the assignment. */
+export function paperPredatesAssignment(signedDate: string | null | undefined, since: string | null | undefined): boolean {
+  const d = String(signedDate || "").slice(0, 10);
+  return !!since && /^\d{4}-\d{2}-\d{2}$/.test(d) && d < String(since);
+}
+
 /** Why someone qualified can't sign: they aren't assigned. Shown beside their name on the sign form. assignedNames are the
  *  assigned assessors who can sign now. */
 export const notAssignedReason = (assignedNames: string[]): string =>

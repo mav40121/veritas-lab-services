@@ -282,7 +282,7 @@ import { ownRosterRows, ownRosterRowForSession, labsForApprovals } from "./ownRo
 import { ownStaffIdInLab, signedAtText, loadObservationSignatures, observerStateFor, observerDisplayName, carriedObserverColumns, recordFingerprint } from "./competencySignatures";
 import { isObservedElement, observedDateColumn, observationContent, observersWaiting, observerPassProblem, OBSERVATION_SIGN_MAX, UNLOCK_REASON_MAX } from "@shared/competencyObservation";
 import { loadAssessorRows, loadLabAssessorRows, directorOrDesigneeIds, mayAssignAssessors, type AssessorRow } from "./competencyAssessors";
-import { assessorIdsForMethod, assignmentAllows, applyAssessorAssignment, assessorStanding, notAssignedMessage, assessorsLine, ASSESSORS_MAX } from "@shared/competencyAssessors";
+import { assessorIdsForMethod, assignmentAllows, applyAssessorAssignment, assessorStanding, notAssignedMessage, assessorsLine, paperPredatesAssignment, ASSESSORS_MAX } from "@shared/competencyAssessors";
 import { quizScoreRows, rowsForPerson, buildQuizScoresWorkbook } from "./quizScores";
 import { filterQuizScores, type QuizScoreRow } from "../shared/quizScores";
 import { notApplicableRows, notApplicableIds, notApplicableProblem, NOT_APPLICABLE_REASON_MAX } from "./competencyNotApplicable";
@@ -30327,11 +30327,17 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         return { staffEmployeeId: id, name: row.name, ...assessorStanding(qualified.find((o) => o.staffEmployeeId === id), row.onRoster) };
       }) : null;
       const activeNames = (assessors || []).filter((a) => a.active).map((a) => a.name);
+      // The lab's own date the earliest assignment now covering this method was made: a sign-off from paper dated before it is
+      // history from before the assessors and follows today's qualification rule alone (shared paperPredatesAssignment).
+      const memberSet = new Set((inst.memberIds as number[]).map(Number));
+      const sinceDates = assessorRows.filter((r) => r.instrumentId == null || memberSet.has(Number(r.instrumentId)))
+        .map((r) => labLocalDate(r.createdAt, false, observerCtx.tz)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
       return {
         signoffs, lastSignoff: last, nextMilestone, nextDue, overdue, needsRemediation,
         signedCurrent: !!lastPass && !needsRemediation && !overdue,
         signers: applyAssessorAssignment(qualified, { assignedIds, directorOrDesigneeIds: directorIds, assignedNames: activeNames }),
         assessors,
+        assessorsSince: assessors ? sinceDates[0] || null : null,
       };
     };
     // B20: an observer named on Element 1 or 4 of a working entry who isn't an assigned assessor for the method, nor the director or
@@ -30463,7 +30469,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // Owners, admins and editors keep the evaluator's route below, unchanged.
   // Who may sign a method lists other people by name and role, for the evaluator's sign-off form. A Staff login never has that form.
   // B20: nor who is assigned to assess them (owner decision: a Staff login sees no coworker's name it didn't see before).
-  const withoutSigners = (ts: any) => ({ ...ts, signers: [], assessors: null });
+  const withoutSigners = (ts: any) => ({ ...ts, signers: [], assessors: null, assessorsSince: null });
   const staffMayEnterOwnData = (req: any, empId: number): boolean => {
     const sqlite = (db as any).$client;
     const seat = staffSelfSeat(sqlite, req.userId, req.scope.labId);
@@ -30960,10 +30966,16 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!signer) return res.status(403).json({ error: `You can't sign ${ts.instrumentName}: your VeritaStaff™ record has no laboratory director, technical consultant, technical supervisor or general supervisor role.`, code: "NOT_A_SIGNER" });
     }
     // B20: the person has assessors assigned for this method and the signer is qualified but isn't one of them, nor the laboratory
-    // director or designee. Paper too: a sign-off entered from paper names someone who could have signed it here.
+    // director or designee. A sign-off entered from paper dated before the method's assessors were assigned (the lab's own date,
+    // ts.assessorsSince) is history from before them and follows today's qualification rule alone; one dated that day or after is
+    // held to the assignment like a signature made here.
+    if (signer.notAssigned && fromPaper && paperPredatesAssignment(String(b.signedDate || labToday(labTimeZoneById(sqlite, labId))).trim(), ts.assessorsSince)) {
+      signer = { ...signer, eligible: true, notAssigned: false, reason: null };
+    }
     if (signer.notAssigned) {
       const assignedNames = (ts.assessors || []).filter((a: any) => a.active).map((a: any) => a.name);
-      return res.status(403).json({ error: notAssignedMessage(signer.name, view.employee.name, ts.instrumentName, assignedNames), code: "NOT_ASSIGNED", assessors: assignedNames });
+      const paperNote = fromPaper && ts.assessorsSince ? ` Assessors were assigned for this method on ${ts.assessorsSince}; a sign-off from paper dated before then follows the qualification rule alone.` : "";
+      return res.status(403).json({ error: notAssignedMessage(signer.name, view.employee.name, ts.instrumentName, assignedNames) + paperNote, code: "NOT_ASSIGNED", assessors: assignedNames, assessorsSince: ts.assessorsSince || null });
     }
     if (!signer.eligible) return res.status(403).json({ error: `${signer.name} cannot sign ${ts.instrumentName}: ${signer.reason}.`, code: "NOT_ELIGIBLE" });
 
@@ -31458,12 +31470,27 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const afterShape = assessorAuditShape(planned);
     if (JSON.stringify(beforeShape) === JSON.stringify(afterShape)) return res.json({ ok: true, changed: false });
     const now = new Date().toISOString();
+    // Only what changed: a row the new set keeps (same assessor, same scope) stays as it is, so it keeps the date it was made, which
+    // decides whether a sign-off from paper predates the assignment (paperPredatesAssignment).
+    const keyOf = (aid: number, inst: number | null) => `${aid}:${inst == null ? "all" : inst}`;
+    const wanted = new Set<string>();
+    for (const p of planned) {
+      if (p.all) wanted.add(keyOf(p.staffEmployeeId, null));
+      else for (const mid of p.methodIds) wanted.add(keyOf(p.staffEmployeeId, mid));
+    }
     sqlite.transaction(() => {
-      sqlite.prepare("DELETE FROM competency_assessor_assignments WHERE lab_id = ? AND staff_employee_id = ?").run(labId, empId);
+      const existing = sqlite.prepare("SELECT id, assessor_staff_employee_id AS aid, instrument_id FROM competency_assessor_assignments WHERE lab_id = ? AND staff_employee_id = ?").all(labId, empId) as any[];
+      const have = new Set<string>();
+      const drop = sqlite.prepare("DELETE FROM competency_assessor_assignments WHERE lab_id = ? AND staff_employee_id = ? AND id = ?");
+      for (const r of existing) {
+        const k = keyOf(Number(r.aid), r.instrument_id == null ? null : Number(r.instrument_id));
+        if (wanted.has(k) && !have.has(k)) have.add(k); else drop.run(labId, empId, r.id);
+      }
       const ins = sqlite.prepare("INSERT INTO competency_assessor_assignments (lab_id, staff_employee_id, assessor_staff_employee_id, instrument_id, assigned_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)");
-      for (const p of planned) {
-        if (p.all) ins.run(labId, empId, p.staffEmployeeId, null, req.userId, now);
-        else for (const mid of p.methodIds) ins.run(labId, empId, p.staffEmployeeId, mid, req.userId, now);
+      for (const k of Array.from(wanted)) {
+        if (have.has(k)) continue;
+        const [aid, inst] = k.split(":");
+        ins.run(labId, empId, Number(aid), inst === "all" ? null : Number(inst), req.userId, now);
       }
     })();
     logAudit({
