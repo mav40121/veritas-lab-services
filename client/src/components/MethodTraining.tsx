@@ -160,7 +160,7 @@ export function MethodTrainingPanel({ labId, employeeId, employeeName, ts, canMa
                     <button type="button" className="underline text-primary" onClick={() => openItem(it.itemId, it)} data-testid="training-item-mark">{it.doneOn ? "Change" : "Mark done"}</button>
                   )}
                   {marking && !open && it.doneOn && (
-                    <button type="button" className="underline text-muted-foreground hover:text-foreground" disabled={clear.isPending} onClick={() => clear.mutate(it.itemId)} data-testid="training-item-clear">Clear</button>
+                    <button type="button" className="underline text-muted-foreground hover:text-foreground" disabled={clear.isPending} onClick={() => clear.mutate(it.itemId)} data-testid="training-item-clear" data-fn="delete">Clear</button>
                   )}
                 </div>
               </div>

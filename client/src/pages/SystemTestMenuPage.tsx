@@ -167,7 +167,7 @@ export default function SystemTestMenuPage() {
             </select>
             <Input aria-label="Analyzer name" placeholder="Analyzer" value={analyzer} onChange={(e) => setAnalyzer(e.target.value)} className="h-9 w-full sm:w-44" data-testid="crosslab-analyzer" maxLength={80} />
             <Input aria-label="Test name" placeholder="Test" value={test} onChange={(e) => setTest(e.target.value)} className="h-9 w-full sm:w-44" data-testid="crosslab-test" maxLength={80} />
-            <Button size="sm" variant="outline" className="sm:ml-auto" onClick={download} disabled={busy || isFetching} data-testid="crosslab-xlsx"><Download size={14} className="mr-1.5" />{busy ? "Making..." : "Excel"}</Button>
+            <Button size="sm" variant="outline" className="sm:ml-auto" onClick={download} disabled={busy || isFetching} data-testid="crosslab-xlsx" data-fn="export"><Download size={14} className="mr-1.5" />{busy ? "Making..." : "Excel"}</Button>
           </div>
           {view === "menu" && "by_test" in data ? (
             <MenuView data={data} filtered={filtered} allTests={allTests} onAllTests={() => setAllTests(true)} showAll={showAll} onShowAll={() => setShowAll(true)} />

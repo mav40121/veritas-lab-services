@@ -200,6 +200,7 @@ export default function VeritaCeuAppPage({ embedded = false }: { embedded?: bool
             onClick={() => setTab("import")}
             className={`px-3 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${tab === "import" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
             data-testid="ce-tab-import"
+            data-fn="import"
           >
             Import
           </button>

@@ -104,7 +104,7 @@ export function permissionsWithFunctions(perms: unknown, off: readonly FunctionK
 /** A path segment that makes a route an export: a file format, export, download, print. */
 const EXPORT_SEGMENT = /^(export|export-all|excel|xlsx|csv|pdf|pdf-all|docx|download|download-token|print|zip)$|\.(xlsx|docx|pdf|zip|csv)$|-(pdf|xlsx|excel|csv|zip)$/;
 /** A path segment that makes a write an import from a file. */
-const IMPORT_SEGMENT = /^(import|file-imports|bulk-preview|bulk-commit)$|^import-/;
+const IMPORT_SEGMENT = /^(import|imports|file-imports|bulk-preview|bulk-commit)$|^import-/;
 /** The last path segment of a POST, PUT or PATCH that deletes, retires or voids. */
 const DELETE_LAST = /^(archive|retire|void|remove|delete|withdraw|deactivate|discontinue|purge)$/;
 

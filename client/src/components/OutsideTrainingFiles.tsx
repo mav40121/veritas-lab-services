@@ -128,7 +128,7 @@ export function CertificateFiles({ labId, employeeId, docId, files, canRemove }:
           </button>
           <span className="text-muted-foreground">{[fileSize(f.file_size), f.uploaded_by_name ? `added by ${f.uploaded_by_name}` : "added by your lab", labDayOf(f.uploaded_at)].filter(Boolean).join(" · ")}</span>
           {canRemove(f) && (
-            <button type="button" className="text-muted-foreground hover:text-foreground underline" onClick={() => setRemoving(f)} data-testid={`certificate-file-remove-${f.id}`}>Remove</button>
+            <button type="button" className="text-muted-foreground hover:text-foreground underline" onClick={() => setRemoving(f)} data-testid={`certificate-file-remove-${f.id}`} data-fn="delete">Remove</button>
           )}
         </li>
       ))}
