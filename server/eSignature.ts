@@ -71,6 +71,9 @@ const WORDING: Record<SignaturePurpose, Wording> = {
   // way). Before, both recorded the signed-in user and a typed name with no password.
   qc_md_cosign: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set", wrong: "Password incorrect; the review was not co-signed" },
   finding_signoff: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set", wrong: "Password incorrect; the finding was not signed off" },
+  // B16a: the trainer and the trainee signing a person's training checklist for a method, in the competency signatures' words.
+  competency_training_trainer: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set; cannot sign electronically", wrong: "Password incorrect; the training was not signed" },
+  competency_training_trainee: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set; cannot sign electronically", wrong: "Password incorrect; the training was not signed" },
 };
 
 export const ACCOUNT_LOCKED_TEXT = "This account is locked after too many wrong passwords. Use Forgot password to set a new one, or ask your lab owner to unlock it.";

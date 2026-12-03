@@ -20,6 +20,8 @@ export const INSTRUMENT_REFERENCES: Array<{ table: string; column: string; what:
   { table: "competency_method_history", column: "instrument_id", what: "VeritaComp method history" },
   { table: "competency_instrument_group_members", column: "instrument_id", what: "VeritaComp method group members" },
   { table: "competency_method_documents", column: "instrument_id", what: "VeritaComp procedures linked to a method" },
+  { table: "competency_training_checklist_versions", column: "instrument_id", what: "VeritaComp training checklists" },
+  { table: "competency_trainings", column: "instrument_id", what: "VeritaComp trainings on a method" },
   { table: "iqcp_plans", column: "instrument_id", what: "IQCP plans" },
   { table: "veritacheck_outside_records", column: "instrument_id", what: "VeritaCheck outside records" },
   { table: "veritacheck_verifications", column: "map_instrument_id", what: "VeritaCheck instrument verifications" },

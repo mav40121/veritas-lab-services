@@ -1691,7 +1691,105 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_method_signoffs (
   cmsGuard("sop_unsigned_json", "sop_unsigned_json TEXT");
   cmsGuard("sop_ack_by_user_id", "sop_ack_by_user_id INTEGER");
   cmsGuard("sop_ack_at", "sop_ack_at TEXT");
+  // B16a: an initial sign-off made while the person's training checklist for the method wasn't complete (JSON: where the training
+  // stood), and who acknowledged that warning and when. NULL when there was nothing to acknowledge.
+  cmsGuard("training_unfinished_json", "training_unfinished_json TEXT");
+  cmsGuard("training_ack_by_user_id", "training_ack_by_user_id INTEGER");
+  cmsGuard("training_ack_at", "training_ack_at TEXT");
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_cms_lab_emp_inst ON competency_method_signoffs(lab_id, staff_employee_id, instrument_id)"); } catch {}
+}
+// B16a: a training checklist for each method, written by a VeritaComp editor as ordered items (server/competencyTraining.ts).
+// Versioned the way VeritaMaintain's checklists are (equipment_checklist_versions / _steps): saving makes a new version and never
+// changes an old one, so a training already under way keeps the version it started on. instrument_id is the method's lead analyzer
+// when the version was written and instrument_ids every analyzer of the method then ("12,13"), so a lab-chosen group's checklist
+// stays on each analyzer if the group is split.
+sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_training_checklist_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  instrument_id INTEGER NOT NULL,
+  instrument_ids TEXT,
+  version_no INTEGER NOT NULL,
+  change_note TEXT,
+  created_by_user_id INTEGER,
+  created_by_name TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
+sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_training_checklist_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  version_id INTEGER NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  item_text TEXT NOT NULL
+)`);
+// A person's training on a method: the checklist version it started on, each item marked done (competency_training_item_marks: the
+// date and who trained), then the trainer and the trainee each sign as themselves (server/eSignature.ts verifySigner, purposes
+// competency_training_trainer and competency_training_trainee). Once either has signed the marks can't change.
+sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_trainings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  staff_employee_id INTEGER NOT NULL,
+  instrument_id INTEGER NOT NULL,
+  instrument_ids TEXT,
+  version_id INTEGER NOT NULL,
+  started_at TEXT NOT NULL,
+  started_by_user_id INTEGER,
+  trainer_staff_employee_id INTEGER,
+  trainer_name TEXT,
+  trainer_role TEXT,
+  trainer_typed_name TEXT,
+  trainer_user_id INTEGER,
+  trainer_signed_with TEXT,
+  trainer_signed_with_provider TEXT,
+  trainer_signed_at TEXT,
+  trainee_name TEXT,
+  trainee_typed_name TEXT,
+  trainee_user_id INTEGER,
+  trainee_signed_with TEXT,
+  trainee_signed_with_provider TEXT,
+  trainee_signed_at TEXT,
+  completed_at TEXT
+)`);
+sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_training_item_marks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  training_id INTEGER NOT NULL,
+  item_id INTEGER NOT NULL,
+  done_on TEXT NOT NULL,
+  trainer_staff_employee_id INTEGER,
+  trainer_name TEXT,
+  marked_by_user_id INTEGER,
+  marked_at TEXT NOT NULL
+)`);
+{
+  // Columns added to these tables after their first version join here, guarded, so a database made before them gains them.
+  const guardFor = (table: string, cols: string[]) =>
+    (name: string, decl: string) => { if (!cols.includes(name)) { try { sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${decl}`); } catch { /* already there */ } } };
+  const colsOf = (rows: any[]) => rows.map((c: any) => c.name as string);
+  const ctvGuard = guardFor("competency_training_checklist_versions", colsOf(sqlite.prepare("PRAGMA table_info(competency_training_checklist_versions)").all() as any[]));
+  ctvGuard("instrument_ids", "instrument_ids TEXT");
+  ctvGuard("change_note", "change_note TEXT");
+  ctvGuard("created_by_user_id", "created_by_user_id INTEGER");
+  ctvGuard("created_by_name", "created_by_name TEXT");
+  ctvGuard("created_at", "created_at TEXT");
+  const ctiGuard = guardFor("competency_training_checklist_items", colsOf(sqlite.prepare("PRAGMA table_info(competency_training_checklist_items)").all() as any[]));
+  ctiGuard("position", "position INTEGER NOT NULL DEFAULT 0");
+  const ctGuard = guardFor("competency_trainings", colsOf(sqlite.prepare("PRAGMA table_info(competency_trainings)").all() as any[]));
+  for (const [name, decl] of [
+    ["instrument_ids", "TEXT"], ["started_by_user_id", "INTEGER"],
+    ["trainer_staff_employee_id", "INTEGER"], ["trainer_name", "TEXT"], ["trainer_role", "TEXT"], ["trainer_typed_name", "TEXT"], ["trainer_user_id", "INTEGER"],
+    ["trainer_signed_with", "TEXT"], ["trainer_signed_with_provider", "TEXT"], ["trainer_signed_at", "TEXT"],
+    ["trainee_name", "TEXT"], ["trainee_typed_name", "TEXT"], ["trainee_user_id", "INTEGER"],
+    ["trainee_signed_with", "TEXT"], ["trainee_signed_with_provider", "TEXT"], ["trainee_signed_at", "TEXT"], ["completed_at", "TEXT"],
+  ]) ctGuard(name, `${name} ${decl}`);
+  const ctmGuard = guardFor("competency_training_item_marks", colsOf(sqlite.prepare("PRAGMA table_info(competency_training_item_marks)").all() as any[]));
+  ctmGuard("trainer_staff_employee_id", "trainer_staff_employee_id INTEGER");
+  ctmGuard("trainer_name", "trainer_name TEXT");
+  ctmGuard("marked_by_user_id", "marked_by_user_id INTEGER");
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_ctv_lab_inst ON competency_training_checklist_versions(lab_id, instrument_id)"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_cti_version ON competency_training_checklist_items(version_id, position)"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_ct_lab_emp ON competency_trainings(lab_id, staff_employee_id)"); } catch {}
+  try { sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_ct_lab_emp_inst ON competency_trainings(lab_id, staff_employee_id, instrument_id)"); } catch {}
+  try { sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_ctm_training_item ON competency_training_item_marks(training_id, item_id)"); } catch {}
 }
 // B22 (owner decision 2026-12-02, option 1): the VeritaDC documents behind a method's competency (server/competencyMethodDocuments.ts).
 // One row per analyzer, as a group sign-off is, so a group's link stays on each analyzer if the group is split. Unlinking sets

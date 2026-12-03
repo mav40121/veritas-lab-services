@@ -135,6 +135,11 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   competency_assessor_assignments: lab("VeritaComp"),
   competency_method_history: lab("VeritaComp"),
   competency_method_documents: lab("VeritaComp"), // the VeritaDC documents behind each method's competency (server/competencyMethodDocuments.ts)
+  // B16a (server/competencyTraining.ts): each method's training checklist, every version and its items, and each person's training on it.
+  competency_training_checklist_versions: lab("VeritaComp"),
+  competency_training_checklist_items: lab("VeritaComp"),
+  competency_trainings: lab("VeritaComp"),
+  competency_training_item_marks: lab("VeritaComp"),
   competency_instrument_groups: lab("VeritaComp"),
   competency_instrument_group_members: lab("VeritaComp"),
   competency_group_dismissals: lab("VeritaComp"),

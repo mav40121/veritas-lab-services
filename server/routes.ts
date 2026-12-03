@@ -313,6 +313,8 @@ import { buildCompetencyRegisterRows, generateCompetencyRegisterExcel } from "./
 import { methodClock, loadInstrumentGroups, labGroupRefs, loadLabMethodClocks, loadImportedHistory, programNamedInstrumentIds, type InstrumentGroup } from "./competencyMethodClock";
 import { methodDocumentsForPerson, registerCompetencyMethodDocumentRoutes } from "./competencyMethodDocuments";
 import { unsignedAtSignoff, signoffWarningText } from "@shared/competencyMethodDocuments";
+import { methodTrainingForPerson, registerCompetencyTrainingRoutes } from "./competencyTraining";
+import { trainingAtSignoff, trainingWarningText } from "@shared/competencyTraining";
 import { labGroupsForRow } from "@shared/competencyQuizGroups";
 import {
   deriveCompetencyStatus, competencyView, labMethodClocks, competencyDashboardStats,
@@ -30278,6 +30280,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
             documents: (() => { try { return JSON.parse(lead.sop_unsigned_json); } catch { return []; } })(),
             byName: signedByName(lead.sop_ack_by_user_id), at: lead.sop_ack_at || null,
           } : null,
+          // B16a: an initial signed while the person's training checklist for the method wasn't complete, and who acknowledged it.
+          trainingAcknowledged: lead.training_unfinished_json ? {
+            training: (() => { try { return JSON.parse(lead.training_unfinished_json); } catch { return null; } })(),
+            byName: signedByName(lead.training_ack_by_user_id), at: lead.training_ack_at || null,
+          } : null,
           documentation: s.documentation || null,
           // BUG-051: rows signed before the determination existed could only be signed complete, so they read as pass.
           determination: s.determination || "pass",
@@ -30466,11 +30473,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
     // B22: the VeritaDC documents linked to each method, and where this person stands on each one's version in force.
     const linkedDocs = methodDocumentsForPerson(sqlite, labId, empId);
+    // B16a: the person's training checklist on each method, and who may sign it as trainer (the method's evaluator rule, qualification
+    // only; the person can't train themselves).
+    const trainingOf = methodTrainingForPerson(sqlite, labId, empId);
+    const trainerIdsFor = (ts: any): number[] => methodSignerOptions(signerCandidates, ts.complexity, ts.department || null, empId)
+      .filter((o) => o.eligible && o.staffEmployeeId != null).map((o) => Number(o.staffEmployeeId));
     return {
       employee: { id: emp.id, name: `${emp.first_name || ""} ${emp.last_name || ""}`.trim(), title: emp.title || null, complexity: emp.highest_complexity || cLabel(0), hireDate: schedCtx?.hire_date || null },
       elementCount,
       latestAssessmentId,
-      testSystems: testSystems.map((ts: any, i: number) => ({ ...ts, linkedDocuments: linkedDocs(methods[i].memberIds) })),
+      testSystems: testSystems.map((ts: any, i: number) => ({
+        ...ts, linkedDocuments: linkedDocs(methods[i].memberIds), training: trainingOf(methods[i].memberIds, trainerIdsFor(ts)),
+      })),
     };
   };
 
@@ -30480,7 +30494,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // Owners, admins and editors keep the evaluator's route below, unchanged.
   // Who may sign a method lists other people by name and role, for the evaluator's sign-off form. A Staff login never has that form.
   // B20: nor who is assigned to assess them (owner decision: a Staff login sees no coworker's name it didn't see before).
-  const withoutSigners = (ts: any) => ({ ...ts, signers: [], assessors: null, assessorsSince: null });
+  // B16a: nor who may sign their training as trainer (roster ids).
+  const withoutSigners = (ts: any) => ({ ...ts, signers: [], assessors: null, assessorsSince: null, training: ts.training ? { ...ts.training, trainerIds: [] } : ts.training });
   const staffMayEnterOwnData = (req: any, empId: number): boolean => {
     const sqlite = (db as any).$client;
     const seat = staffSelfSeat(sqlite, req.userId, req.scope.labId);
@@ -31028,6 +31043,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const first = String(view.employee.name || "").split(" ")[0] || view.employee.name;
       return res.status(409).json({ error: signoffWarningText(first, sopUnsigned), code: "SOP_NOT_SIGNED", documents: sopUnsigned });
     }
+    // B16a: the initial competency for a method with a training checklist, while the person's training on it isn't complete, doesn't
+    // block either; the evaluator acknowledges it, and the acknowledgement is kept with the sign-off. Asked before the password too.
+    const trainingGap = trainingAtSignoff(ts.training, milestone);
+    if (trainingGap && b.acknowledgeIncompleteTraining !== true) {
+      const first = String(view.employee.name || "").split(" ")[0] || view.employee.name;
+      return res.status(409).json({ error: trainingWarningText(first, trainingGap), code: "TRAINING_NOT_COMPLETE", training: trainingGap });
+    }
     const remediationPlan = determination === "pass" ? null : (String(b.remediationPlan || "").trim().slice(0, 2000) || null);
     if (determination !== "pass" && !remediationPlan) return res.status(400).json({ error: "Enter the remediation action plan for a Fail or Remediation Required determination." });
     const remediationTargetDate = determination === "pass" ? null : (String(b.remediationTargetDate || "").trim().slice(0, 10) || null);
@@ -31084,6 +31106,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         sqlite.prepare("UPDATE competency_method_signoffs SET sop_unsigned_json = ?, sop_ack_by_user_id = ?, sop_ack_at = ? WHERE id = ? OR group_signoff_id = ?")
           .run(JSON.stringify(sopUnsigned), req.userId, now, id, id);
       }
+      if (trainingGap) {
+        sqlite.prepare("UPDATE competency_method_signoffs SET training_unfinished_json = ?, training_ack_by_user_id = ?, training_ack_at = ? WHERE id = ? OR group_signoff_id = ?")
+          .run(JSON.stringify(trainingGap), req.userId, now, id, id);
+      }
       return id;
     })();
 
@@ -31096,6 +31122,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         signoff_id: signoffId, milestone, signed_date: signedDate, signer: signer.name, role: signer.role, determination, remediation_plan: remediationPlan, remediation_target_date: remediationTargetDate,
         typed_name: typedName, signed_with: signedWith[0], signed_with_provider: signedWith[1], from_paper: fromPaper, paper_location: fromPaper ? paperLocation : null, record_fingerprint: fingerprint,
         ...(sopUnsigned.length ? { sop_unsigned_acknowledged: sopUnsigned, sop_acknowledged_by_user_id: req.userId } : {}),
+        ...(trainingGap ? { training_incomplete_acknowledged: trainingGap, training_acknowledged_by_user_id: req.userId } : {}),
       },
       ipAddress: req.ip,
     });
@@ -37705,6 +37732,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("UPDATE users SET lab_id = NULL WHERE lab_id = ?").run(id);
       sqlite.prepare("UPDATE users SET default_lab_id = NULL WHERE default_lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM user_seats WHERE lab_id = ?").run(id);
+      // B16a: the lab's training checklists and its people's trainings on them (no foreign key to labs; above the block below so
+      // the delete-cascade audit's window still reaches its first lines).
+      sqlite.prepare("DELETE FROM competency_training_item_marks WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM competency_trainings WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM competency_training_checklist_items WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM competency_training_checklist_versions WHERE lab_id = ?").run(id);
       // Defensive: clear every lab-scoped child of labs before deleting the lab.
       // These are all no-ops here (the 409 guard above rejects any non-empty lab),
       // but they make this DELETE FROM labs safe by construction and keep the
@@ -46092,6 +46125,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerCompetencyMethodHistoryRoutes(app, { authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess });
   // VeritaComp: the VeritaDC documents behind a method's competency, sent to its people through read-and-sign (B22, 2026-12-02)
   registerCompetencyMethodDocumentRoutes(app, { authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess, hasModuleEditAccess });
+  // VeritaComp: each method's training checklist, a person's training on it, and the trainer's and trainee's signatures (B16a)
+  registerCompetencyTrainingRoutes(app, {
+    authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess, hasModuleEditAccess,
+    employeeView: assembleEmployeeCompetencyView,
+    trainerOptions: (sqlite, labId, empId, complexity, department) => methodSignerOptions(loadCompetencySignerCandidates(sqlite, labId), complexity, department, empId),
+  });
 
   // VeritaLab CLIA site registry (/api/labs/:labId/veritalab/registry/*, /api/veritalab/sites-overview; St. Charles REQ-072)
   const { registerVeritaLabRegistryRoutes } = await import('./veritalabRegistry');

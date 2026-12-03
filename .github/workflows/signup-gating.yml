@@ -762,3 +762,6 @@ jobs:
       - name: Run VeritaComp assessor assignment integration test
         # B20: assessors assigned to an employee sign their observations and method sign-offs, with the director or designee; anyone else is refused.
         run: npm run test:competency-assessors
+      - name: Run VeritaComp method training checklist integration test
+        # B16a: each method's training checklist, versioned; a person's items marked done; the trainer and the trainee each sign as themselves; the initial sign-off warns.
+        run: npm run test:competency-training-checklist
