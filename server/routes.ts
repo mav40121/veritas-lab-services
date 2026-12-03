@@ -124,7 +124,7 @@ import { isValidIfuUrl } from "@shared/ifu";
 import { incompleteElementCells as compIncompleteCells, incompleteElementCellsByInstrument as compIncompleteCellsByInstrument, aggregateElementStatus as compAggregateElementStatus, itemElementStatus as compItemElementStatus, competencyCycleWindowDays, WAIVED_METHOD_NAMES, WAIVED_METHODS_REQUIRED, waivedMethodPassed, waivedPassedCount, methodGroupCoversInstrument, NEEDS_REVIEW, workingElementStatus, unmarkedElements, methodPassProblem, recordPassProblem } from "@shared/competencyStatus";
 import { competencyDueColumns, competencySeedAtCreate, nextCompetencyDue } from "./competencySchedule";
 import { annualDueChanges, applyAnnualDueChanges } from "./competencyAnnualMonth";
-import { methodSignerOptions, nextMilestoneAfter, milestonesForComplexity, MILESTONE_LABEL, alignAnnualToMonth, MONTH_NAMES, initialsOf, type SignerCandidate, type MethodMilestone } from "@shared/competencySignoff";
+import { methodSignerOptions, nextMilestoneAfter, milestonesForComplexity, MILESTONE_LABEL, alignAnnualToMonth, MONTH_NAMES, initialsOf, SIGNER_ROLE_LABEL, type SignerCandidate, type MethodMilestone } from "@shared/competencySignoff";
 import { isManualMethod, groupProblem, suggestGroups, groupKey } from "@shared/competencyGrouping";
 import { cleanEl5Samples, el5Columns, el5SamplesFromRow } from "@shared/competencyEl5Samples";
 import { programHoldsRecordsMessage, programHoldsQuizzesMessage } from "@shared/competencyProgramDelete";
@@ -281,6 +281,8 @@ import { programQuizCount, orphanQuizzes, planDeletedProgramRestore, applyDelete
 import { ownRosterRows, ownRosterRowForSession, labsForApprovals } from "./ownRoster";
 import { ownStaffIdInLab, signedAtText, loadObservationSignatures, observerStateFor, observerDisplayName, carriedObserverColumns, recordFingerprint } from "./competencySignatures";
 import { isObservedElement, observedDateColumn, observationContent, observersWaiting, observerPassProblem, OBSERVATION_SIGN_MAX, UNLOCK_REASON_MAX } from "@shared/competencyObservation";
+import { loadAssessorRows, loadLabAssessorRows, directorOrDesigneeIds, mayAssignAssessors, type AssessorRow } from "./competencyAssessors";
+import { assessorIdsForMethod, assignmentAllows, applyAssessorAssignment, assessorStanding, notAssignedMessage, assessorsLine, paperPredatesAssignment, ASSESSORS_MAX } from "@shared/competencyAssessors";
 import { quizScoreRows, rowsForPerson, buildQuizScoresWorkbook } from "./quizScores";
 import { filterQuizScores, type QuizScoreRow } from "../shared/quizScores";
 import { notApplicableRows, notApplicableIds, notApplicableProblem, NOT_APPLICABLE_REASON_MAX } from "./competencyNotApplicable";
@@ -30231,6 +30233,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       return { num: n, status: compAggregateElementStatus(rows, n), ...d };
     });
     const signerCandidates = loadCompetencySignerCandidates(sqlite, labId);
+    // B20 (shared/competencyAssessors.ts): the assessors assigned to this person. A method with any is signed only by one of them or
+    // the laboratory director or designee; a method with none keeps today's rule. Qualification still applies to everyone.
+    const assessorRows = loadAssessorRows(sqlite, labId, empId);
+    const directorIds = assessorRows.length ? directorOrDesigneeIds(sqlite, labId, signerCandidates) : new Set<number>();
     const today = labLocalDate(new Date().toISOString());
     // Passed waived methods on a set of rows, counted on the analyzer those rows were saved under.
     const waivedPassedOf = (rows: any[]) => { const w = rows.find((f: any) => f.waived_method_number != null); return w ? waivedPassedCount(rows, w.instrument_id) : null; };
@@ -30312,11 +30318,37 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         hireDate: schedCtx?.hire_date || null, accreditor: schedCtx?.accreditation_body || null,
         nys: schedCtx?.includes_nys === 1, annualMonth: Number(schedCtx?.competency_annual_month) || null,
       }, today);
+      const qualified = methodSignerOptions(signerCandidates, complexity, inst.category || null, empId);
+      // B20: the assessors assigned for this method, each with their standing today (an assigned assessor who left the lab or whose
+      // delegation ended reads inactive and can't sign), and the "Signed by" list narrowed to them and the director or designee.
+      const assignedIds = assessorIdsForMethod(assessorRows, inst.memberIds);
+      const assessors = assignedIds.length ? assignedIds.map((id) => {
+        const row = assessorRows.find((r) => r.assessorStaffEmployeeId === id)!;
+        return { staffEmployeeId: id, name: row.name, ...assessorStanding(qualified.find((o) => o.staffEmployeeId === id), row.onRoster) };
+      }) : null;
+      const activeNames = (assessors || []).filter((a) => a.active).map((a) => a.name);
+      // The lab's own date the earliest assignment now covering this method was made: a sign-off from paper dated before it is
+      // history from before the assessors and follows today's qualification rule alone (shared paperPredatesAssignment).
+      const memberSet = new Set((inst.memberIds as number[]).map(Number));
+      const sinceDates = assessorRows.filter((r) => r.instrumentId == null || memberSet.has(Number(r.instrumentId)))
+        .map((r) => labLocalDate(r.createdAt, false, observerCtx.tz)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
       return {
         signoffs, lastSignoff: last, nextMilestone, nextDue, overdue, needsRemediation,
         signedCurrent: !!lastPass && !needsRemediation && !overdue,
-        signers: methodSignerOptions(signerCandidates, complexity, inst.category || null, empId),
+        signers: applyAssessorAssignment(qualified, { assignedIds, directorOrDesigneeIds: directorIds, assignedNames: activeNames }),
+        assessors,
+        assessorsSince: assessors ? sinceDates[0] || null : null,
       };
+    };
+    // B20: an observer named on Element 1 or 4 of a working entry who isn't an assigned assessor for the method, nor the director or
+    // designee, can't sign it; the record says so (no names beyond the observer's own), so the evaluator names someone who can.
+    const markUnassignedObservers = (elements: any[], assessors: Array<{ staffEmployeeId: number }> | null) => {
+      if (!assessors) return;
+      const ids = assessors.map((a) => a.staffEmployeeId);
+      for (const e of elements) {
+        const o = e.observer;
+        if (o && !o.signed && o.observerStaffEmployeeId != null && !assignmentAllows(ids, o.observerStaffEmployeeId, directorIds.has(Number(o.observerStaffEmployeeId)))) e.observer = { ...o, notAssigned: true };
+      }
     };
 
     const testSystems = methods.map((inst: any) => {
@@ -30391,6 +30423,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // Needs review (Michael Q179 = 1); a signed set goes through signedElements and keeps its real result.
         elements.push({ num: el, status: workingElementStatus(st), ...elementData(instItems, el) });
       }
+      markUnassignedObservers(elements, signState.assessors);
       const incomplete = elements.some((e) => e.status === "incomplete");
       const complete = !incomplete && instItems.length > 0;
       // signable still means a sign-off of some kind can be recorded: Fail and Remediation Required stay allowed on unmarked
@@ -30435,7 +30468,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // on their OWN record, in a lab that can still take writes, who isn't the lab's owner or an admin.
   // Owners, admins and editors keep the evaluator's route below, unchanged.
   // Who may sign a method lists other people by name and role, for the evaluator's sign-off form. A Staff login never has that form.
-  const withoutSigners = (ts: any) => ({ ...ts, signers: [] });
+  // B20: nor who is assigned to assess them (owner decision: a Staff login sees no coworker's name it didn't see before).
+  const withoutSigners = (ts: any) => ({ ...ts, signers: [], assessors: null, assessorsSince: null });
   const staffMayEnterOwnData = (req: any, empId: number): boolean => {
     const sqlite = (db as any).$client;
     const seat = staffSelfSeat(sqlite, req.userId, req.scope.labId);
@@ -30931,6 +30965,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       signer = ts.signers.find((o: any) => o.staffEmployeeId != null && o.staffEmployeeId === ownId);
       if (!signer) return res.status(403).json({ error: `You can't sign ${ts.instrumentName}: your VeritaStaff™ record has no laboratory director, technical consultant, technical supervisor or general supervisor role.`, code: "NOT_A_SIGNER" });
     }
+    // B20: the person has assessors assigned for this method and the signer is qualified but isn't one of them, nor the laboratory
+    // director or designee. A sign-off entered from paper dated before the method's assessors were assigned (the lab's own date,
+    // ts.assessorsSince) is history from before them and follows today's qualification rule alone; one dated that day or after is
+    // held to the assignment like a signature made here.
+    if (signer.notAssigned && fromPaper && paperPredatesAssignment(String(b.signedDate || labToday(labTimeZoneById(sqlite, labId))).trim(), ts.assessorsSince)) {
+      signer = { ...signer, eligible: true, notAssigned: false, reason: null };
+    }
+    if (signer.notAssigned) {
+      const assignedNames = (ts.assessors || []).filter((a: any) => a.active).map((a: any) => a.name);
+      const paperNote = fromPaper && ts.assessorsSince ? ` Assessors were assigned for this method on ${ts.assessorsSince}; a sign-off from paper dated before then follows the qualification rule alone.` : "";
+      return res.status(403).json({ error: notAssignedMessage(signer.name, view.employee.name, ts.instrumentName, assignedNames) + paperNote, code: "NOT_ASSIGNED", assessors: assignedNames, assessorsSince: ts.assessorsSince || null });
+    }
     if (!signer.eligible) return res.status(403).json({ error: `${signer.name} cannot sign ${ts.instrumentName}: ${signer.reason}.`, code: "NOT_ELIGIBLE" });
 
     const allowed = milestonesForComplexity(ts.complexity);
@@ -31141,6 +31187,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (req.query?.part === "me" || !me) return res.json({ me, canRecordPaper, observations: [], methods: [] });
 
     const observations: any[] = [];
+    // B20: whose methods have assessors assigned, and whether this person is one of them for the method (the "Assigned to me" filter).
+    const labAssessors = loadLabAssessorRows(sqlite, labId);
+    const groupsForAssessors = loadInstrumentGroups(sqlite, labId);
+    const meDirector = labAssessors.size > 0 && directorOrDesigneeIds(sqlite, labId, loadCompetencySignerCandidates(sqlite, labId)).has(Number(meId));
+    const assignedToMe = (empId: number, instrumentId: number) =>
+      assessorIdsForMethod(labAssessors.get(empId) || [], methodOf(groupsForAssessors, instrumentId).memberIds).includes(Number(meId));
     if (meObserver) {
       const sigs = labObservationSignatures(sqlite, labId);
       for (const r of workingObservationRows(sqlite, labId)) {
@@ -31150,11 +31202,16 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         if (!named || named.employeeId !== meId) continue;
         const sig = r.observer_signature_id != null ? sigs.get(Number(r.observer_signature_id)) : null;
         if (sig && sig.signed_content === observationContent(r, el)) continue;
+        // B20: not listed when the person has assessors assigned for the method and this observer isn't one of them, nor the director
+        // or designee; the person's record tells the evaluator to name someone who can sign.
+        const assigned = assessorIdsForMethod(labAssessors.get(Number(r.emp_id)) || [], methodOf(groupsForAssessors, Number(r.instrument_id)).memberIds);
+        if (!assignmentAllows(assigned, Number(meId), meDirector)) continue;
         observations.push({
           itemId: Number(r.id), element: el, employeeId: Number(r.emp_id), employeeName: `${r.emp_first || ""} ${r.emp_last || ""}`.trim(),
           methodName: r.method_group_name || r.item_label || "", instrumentId: Number(r.instrument_id),
           watched: el === 1 ? (r.el1_specimen_id || "") : "", dateObserved: r[observedDateColumn(el)] || "",
           result: r.passed ? "pass" : null, required: Number(r.observer_sign_required) === 1, changedAfterSigning: !!sig,
+          assignedToMe: assigned.includes(Number(meId)),
         });
       }
       observations.sort((a, b) => a.employeeName.localeCompare(b.employeeName) || a.methodName.localeCompare(b.methodName) || a.element - b.element);
@@ -31169,8 +31226,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         for (const ts of v?.testSystems || []) {
           if (!ts.signable || ts.fromLegacyProgram) continue;
           const mine = (ts.signers || []).find((o: any) => o.staffEmployeeId === meId);
-          if (!mine?.eligible) continue;
-          methods.push({ employee: { id: v.employee.id, name: v.employee.name, title: v.employee.title }, testSystem: { ...ts, signers: [mine], signoffs: [], lastSignoff: null } });
+          if (!mine?.eligible) continue; // B20: a qualified person who isn't assigned reads not eligible here, so isn't listed
+          methods.push({
+            employee: { id: v.employee.id, name: v.employee.name, title: v.employee.title },
+            testSystem: { ...ts, signers: [mine], signoffs: [], lastSignoff: null, assessors: null },
+            assignedToMe: assignedToMe(Number(p.id), ts.instrumentId),
+          });
         }
       }
     }
@@ -31209,6 +31270,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const today = labLocalDate(new Date().toISOString());
     const rows = new Map(workingObservationRows(sqlite, labId).map((r) => [Number(r.id), r]));
     const sigs = labObservationSignatures(sqlite, labId);
+    // B20: a person with assessors assigned for the method has their observations signed only by one of them or the director or designee.
+    const labAssessors = loadLabAssessorRows(sqlite, labId);
+    const groupsForAssessors = loadInstrumentGroups(sqlite, labId);
+    const meDirector = labAssessors.size > 0 && directorOrDesigneeIds(sqlite, labId, loadCompetencySignerCandidates(sqlite, labId)).has(meId);
     const results = picked.map((p) => {
       const refuse = (message: string, code: string) => ({ itemId: p.itemId, ok: false, code, message, signatureId: null as number | null });
       const row = rows.get(p.itemId);
@@ -31219,6 +31284,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const named = matchObserver(observers, el === 1 ? row.el1_observer_initials : row.el4_observer_initials);
       if (!named) return refuse("Not signed. No observer is named on this element yet.", "NO_OBSERVER");
       if (named.employeeId !== meId) return refuse(`Not signed. ${observerDisplayName(named)} is the observer named on this element.`, "NOT_NAMED_OBSERVER");
+      const assessorRows: AssessorRow[] = labAssessors.get(Number(row.emp_id)) || [];
+      const assignedIds = assessorIdsForMethod(assessorRows, methodOf(groupsForAssessors, Number(row.instrument_id)).memberIds);
+      if (!assignmentAllows(assignedIds, meId, meDirector)) {
+        const qualifiedNow = new Set(observers.filter((o) => o.active).map((o) => o.employeeId));
+        const names = assignedIds.filter((id) => qualifiedNow.has(id)).map((id) => assessorRows.find((r) => r.assessorStaffEmployeeId === id)?.name || "").filter(Boolean);
+        return refuse(`Not signed. ${notAssignedMessage(myName, `${row.emp_first || ""} ${row.emp_last || ""}`.trim(), row.method_group_name || row.item_label || "this method", names)}`, "NOT_ASSIGNED");
+      }
       const existing = row.observer_signature_id != null ? sigs.get(Number(row.observer_signature_id)) : null;
       if (existing && existing.signed_content === observationContent(row, el)) return refuse("Already signed by the observer.", "ALREADY_SIGNED");
       if (el === 1 && !String(row.el1_specimen_id || "").trim()) return refuse("Not signed. Element 1 needs the specimen ID observed first.", "NO_SPECIMEN");
@@ -31262,6 +31334,172 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       return { itemId: p.itemId, ok: true, code: null, message: null, signatureId };
     });
     res.json({ results, signed: results.filter((r) => r.ok).length, refused: results.filter((r) => !r.ok).length });
+  });
+
+  // B20 (owner decision 2026-12-02, option 1; shared/competencyAssessors.ts, server/competencyAssessors.ts): the competency assessors
+  // assigned to one person.
+  //   GET .../assessors: the assignments, each assessor's standing on each method (inactive when they left the lab or no longer
+  //     qualify), the person's methods, whether this sign-in may change them, and (only then) who qualifies today for each method.
+  //     A Staff login limited to its own data is refused: the list names coworkers.
+  //   PUT .../assessors { assessors: [{ staffEmployeeId, methods: "all" | [instrumentId, ...] }] } replaces the set. The lab's owner
+  //     or an administrator, or the laboratory director or designee; never Veritas support or a Staff login. Each assessor qualifies
+  //     today for every method in their scope (shared/competencySignoff.ts) and is never the person. One audit row, before and after.
+  //     An empty list goes back to any qualified assessor. Signatures already on file are never touched.
+  const assessorMethods = (view: any, candidates: SignerCandidate[]) => {
+    const methods = (view.testSystems as any[]).map((ts) => ({
+      instrumentId: Number(ts.instrumentId), name: String(ts.instrumentName), complexity: ts.complexity, department: ts.department || null,
+      memberIds: ts.groupMembers?.length ? ts.groupMembers.map((m: any) => Number(m.id)) : [Number(ts.instrumentId)],
+    }));
+    // Who qualifies today for each method, before any assignment narrows it.
+    const qualified = new Map<number, Map<number, any>>();
+    for (const m of methods) {
+      const opts = methodSignerOptions(candidates, m.complexity, m.department, Number(view.employee.id)).filter((o) => o.staffEmployeeId != null);
+      qualified.set(m.instrumentId, new Map(opts.map((o) => [Number(o.staffEmployeeId), o])));
+    }
+    return { methods, qualified };
+  };
+  // The set on file, one entry per assessor: all methods, or the methods named (as the person's methods are now).
+  const describeAssessors = (rows: AssessorRow[], methods: Array<{ instrumentId: number; name: string; memberIds: number[] }>) => {
+    const out: Array<{ staffEmployeeId: number; name: string; onRoster: boolean; all: boolean; methodIds: number[]; methodNames: string[] }> = [];
+    for (const r of rows) {
+      let a = out.find((x) => x.staffEmployeeId === r.assessorStaffEmployeeId);
+      if (!a) { a = { staffEmployeeId: r.assessorStaffEmployeeId, name: r.name, onRoster: r.onRoster, all: false, methodIds: [], methodNames: [] }; out.push(a); }
+      if (r.instrumentId == null) { a.all = true; continue; }
+      const m = methods.find((x) => x.memberIds.includes(Number(r.instrumentId)));
+      if (m && !a.methodIds.includes(m.instrumentId)) { a.methodIds.push(m.instrumentId); a.methodNames.push(m.name); }
+    }
+    for (const a of out) if (a.all) { a.methodIds = methods.map((m) => m.instrumentId); a.methodNames = methods.map((m) => m.name); }
+    return out;
+  };
+  const assessorAuditShape = (list: Array<{ staffEmployeeId: number; name: string; all: boolean; methodIds: number[]; methodNames: string[] }>) =>
+    list.map((a) => ({ staff_employee_id: a.staffEmployeeId, name: a.name, methods: a.all ? "all" : a.methodIds.map((id, i) => ({ instrument_id: id, name: a.methodNames[i] })) }))
+      .sort((x, y) => x.staff_employee_id - y.staff_employee_id);
+  const assessorLabel = (list: Array<{ name: string; all: boolean; methodNames: string[] }>) =>
+    list.length ? list.map((a) => `${a.name} (${a.all ? "all methods" : a.methodNames.join(", ")})`).join("; ") : "any qualified assessor";
+
+  app.get("/api/labs/:labId/competency/employee/:employeeId/assessors", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    if (staffOwnIn(req)) return refuseStaffOwn(res);
+    const labId = req.scope.labId;
+    const sqlite = (db as any).$client;
+    const empId = Number(req.params.employeeId);
+    if (!Number.isInteger(empId) || empId <= 0) return res.status(400).json({ error: "Bad employeeId" });
+    const view = assembleEmployeeCompetencyView(sqlite, labId, empId);
+    if (!view) return res.status(404).json({ error: "Employee not found" });
+    const candidates = loadCompetencySignerCandidates(sqlite, labId);
+    const verdict = mayAssignAssessors(sqlite, labId, req.userId, req.scope, candidates);
+    const { methods, qualified } = assessorMethods(view, candidates);
+    const assessors = describeAssessors(loadAssessorRows(sqlite, labId, empId), methods).map((a) => {
+      // Each method's standing comes from the record's own read (assembleEmployeeCompetencyView), so the two never disagree.
+      const inactive = a.methodIds.map((id) => {
+        const ts = view.testSystems.find((t: any) => t.instrumentId === id);
+        const s = (ts?.assessors || []).find((x: any) => x.staffEmployeeId === a.staffEmployeeId);
+        return s && !s.active ? { method: ts.instrumentName, reason: s.reason } : null;
+      }).filter(Boolean) as Array<{ method: string; reason: string }>;
+      const offRoster = !a.onRoster ? [{ method: "all methods", reason: "No longer active in this laboratory's VeritaStaff™" }] : [];
+      const why = a.methodIds.length ? inactive : offRoster;
+      return { staffEmployeeId: a.staffEmployeeId, name: a.name, allMethods: a.all, methodIds: a.methodIds, methodNames: a.methodNames, active: a.onRoster && !inactive.length, inactive: why };
+    });
+    const roleText = (c: SignerCandidate) => Array.from(new Set(c.roles.map((r) => String(r.role).toUpperCase()))).map((r) => (SIGNER_ROLE_LABEL as any)[r] || r).join(", ");
+    const people = !verdict.ok ? [] : candidates
+      .filter((c) => c.staffEmployeeId != null && c.staffEmployeeId !== empId)
+      .map((c) => ({ staffEmployeeId: Number(c.staffEmployeeId), name: c.name, roles: roleText(c), qualifies: methods.filter((m) => qualified.get(m.instrumentId)?.get(Number(c.staffEmployeeId))?.eligible).map((m) => m.instrumentId) }))
+      .filter((c) => c.qualifies.length > 0)
+      .sort((x, y) => x.name.localeCompare(y.name));
+    res.json({
+      employee: { id: view.employee.id, name: view.employee.name },
+      line: assessorsLine(assessors.map((a) => a.name)),
+      canAssign: verdict.ok,
+      methods: methods.map(({ memberIds: _m, ...m }) => m),
+      assessors,
+      candidates: people,
+    });
+  });
+
+  app.put("/api/labs/:labId/competency/employee/:employeeId/assessors", authMiddleware, labScopeMiddleware, requireWriteAccess, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    const labId = req.scope.labId;
+    const sqlite = (db as any).$client;
+    const empId = Number(req.params.employeeId);
+    if (!Number.isInteger(empId) || empId <= 0) return res.status(400).json({ error: "Bad employeeId" });
+    const candidates = loadCompetencySignerCandidates(sqlite, labId);
+    const verdict = mayAssignAssessors(sqlite, labId, req.userId, req.scope, candidates);
+    if (!verdict.ok) return res.status(verdict.status).json(verdict.body);
+    const view = assembleEmployeeCompetencyView(sqlite, labId, empId);
+    if (!view) return res.status(404).json({ error: "Employee not found" });
+    const list = req.body?.assessors;
+    if (!Array.isArray(list)) return res.status(400).json({ error: "Send the assessors as a list.", code: "BAD_BODY" });
+    if (list.length > ASSESSORS_MAX) return res.status(400).json({ error: `Assign up to ${ASSESSORS_MAX} assessors.`, code: "TOO_MANY" });
+    const { methods, qualified } = assessorMethods(view, candidates);
+    const emp = view.employee.name;
+    const planned: Array<{ staffEmployeeId: number; name: string; onRoster: boolean; all: boolean; methodIds: number[]; methodNames: string[] }> = [];
+    const refuse = (status: number, error: string, code: string) => res.status(status).json({ error, code });
+    for (const raw of list) {
+      const id = Number(raw?.staffEmployeeId);
+      if (!Number.isInteger(id) || id <= 0) return refuse(400, "Choose each assessor from the list.", "BAD_ASSESSOR");
+      if (planned.some((p) => p.staffEmployeeId === id)) return refuse(400, "An assessor is listed twice.", "DUPLICATE");
+      if (id === empId) return refuse(400, `Nobody assesses their own competency, so ${emp} can't be their own assessor.`, "OWN_COMPETENCY");
+      const person = sqlite.prepare("SELECT first_name, last_name FROM staff_employees WHERE id = ? AND tier2_lab_id = ? AND status = 'active'").get(id, labId) as any;
+      if (!person) return refuse(400, "That person isn't active in this laboratory's VeritaStaff™.", "NOT_ON_ROSTER");
+      const name = `${person.first_name || ""} ${person.last_name || ""}`.trim();
+      const all = raw?.methods === "all";
+      let methodIds: number[] = [];
+      if (all) {
+        if (!methods.length) return refuse(409, `${emp} has no test systems assigned in VeritaStaff™ yet, so there is nothing to assess.`, "NO_METHODS");
+        methodIds = methods.map((m) => m.instrumentId);
+      } else {
+        if (!Array.isArray(raw?.methods) || !raw.methods.length) return refuse(400, `Choose all methods or at least one method for ${name}.`, "NO_METHODS_CHOSEN");
+        for (const x of raw.methods) {
+          const m = methods.find((mm) => mm.memberIds.includes(Number(x)));
+          if (!m) return refuse(400, `That method isn't one of ${emp}'s test systems.`, "BAD_METHOD");
+          if (!methodIds.includes(m.instrumentId)) methodIds.push(m.instrumentId);
+        }
+      }
+      for (const mid of methodIds) {
+        const o = qualified.get(mid)?.get(id);
+        if (!o?.eligible) {
+          const m = methods.find((mm) => mm.instrumentId === mid)!;
+          const why = o?.reason || "No laboratory director, technical consultant, technical supervisor or general supervisor role in VeritaStaff™";
+          return refuse(400, `${name} can't assess ${emp} on ${m.name} (${why}). Only people who qualify for a method today can be assigned to it.`, "NOT_QUALIFIED");
+        }
+      }
+      planned.push({ staffEmployeeId: id, name, onRoster: true, all, methodIds, methodNames: methodIds.map((mid) => methods.find((m) => m.instrumentId === mid)!.name) });
+    }
+    const before = describeAssessors(loadAssessorRows(sqlite, labId, empId), methods);
+    const beforeShape = assessorAuditShape(before);
+    const afterShape = assessorAuditShape(planned);
+    if (JSON.stringify(beforeShape) === JSON.stringify(afterShape)) return res.json({ ok: true, changed: false });
+    const now = new Date().toISOString();
+    // Only what changed: a row the new set keeps (same assessor, same scope) stays as it is, so it keeps the date it was made, which
+    // decides whether a sign-off from paper predates the assignment (paperPredatesAssignment).
+    const keyOf = (aid: number, inst: number | null) => `${aid}:${inst == null ? "all" : inst}`;
+    const wanted = new Set<string>();
+    for (const p of planned) {
+      if (p.all) wanted.add(keyOf(p.staffEmployeeId, null));
+      else for (const mid of p.methodIds) wanted.add(keyOf(p.staffEmployeeId, mid));
+    }
+    sqlite.transaction(() => {
+      const existing = sqlite.prepare("SELECT id, assessor_staff_employee_id AS aid, instrument_id FROM competency_assessor_assignments WHERE lab_id = ? AND staff_employee_id = ?").all(labId, empId) as any[];
+      const have = new Set<string>();
+      const drop = sqlite.prepare("DELETE FROM competency_assessor_assignments WHERE lab_id = ? AND staff_employee_id = ? AND id = ?");
+      for (const r of existing) {
+        const k = keyOf(Number(r.aid), r.instrument_id == null ? null : Number(r.instrument_id));
+        if (wanted.has(k) && !have.has(k)) have.add(k); else drop.run(labId, empId, r.id);
+      }
+      const ins = sqlite.prepare("INSERT INTO competency_assessor_assignments (lab_id, staff_employee_id, assessor_staff_employee_id, instrument_id, assigned_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+      for (const k of Array.from(wanted)) {
+        if (have.has(k)) continue;
+        const [aid, inst] = k.split(":");
+        ins.run(labId, empId, Number(aid), inst === "all" ? null : Number(inst), req.userId, now);
+      }
+    })();
+    logAudit({
+      userId: req.userId, ownerUserId: req.scope.lab?.owner_user_id ?? req.userId, module: "veritacomp", action: "update",
+      entityType: "competency_assessors", entityId: String(empId),
+      entityLabel: `${emp}: assessors ${assessorLabel(planned)} (were ${assessorLabel(before)})`,
+      before: { assessors: beforeShape }, after: { assessors: afterShape, assigned_as: verdict.as }, ipAddress: req.ip,
+    });
+    res.json({ ok: true, changed: true, line: assessorsLine(planned.map((p) => p.name)) });
   });
 
   // GET/PUT /api/labs/:labId/competency/annual-month : the lab's annual competency month (Michael Q157 = 1, 2026-10-13;
@@ -37457,6 +37695,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM tissue_units WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM tissue_catalog WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM staff_duty_change_events WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM competency_assessor_assignments WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM staff_position_descriptions WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM policy_quiz_questions WHERE lab_id = ?").run(id);
       // #55: VeritaScan custom questions (child of labs) and their per-scan

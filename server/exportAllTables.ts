@@ -132,6 +132,7 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   competency_reminder_log: lab("VeritaComp"),
   competency_method_signoffs: lab("VeritaComp"),
   competency_observation_signatures: lab("VeritaComp"),
+  competency_assessor_assignments: lab("VeritaComp"),
   competency_method_history: lab("VeritaComp"),
   competency_method_documents: lab("VeritaComp"), // the VeritaDC documents behind each method's competency (server/competencyMethodDocuments.ts)
   competency_instrument_groups: lab("VeritaComp"),

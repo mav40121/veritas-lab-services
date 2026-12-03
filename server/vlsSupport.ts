@@ -93,6 +93,8 @@ const ALWAYS: Record<string, string> = {
   // B22: which procedures a method's competency stands on, and so who owes them, is the lab's own decision.
   "POST /api/labs/:labId/competency/methods/:instrumentId/documents": "link a procedure to a method's competency",
   "DELETE /api/labs/:labId/competency/methods/:instrumentId/documents/:documentId": "unlink a procedure from a method's competency",
+  // B20: who assesses a person's competency is governance of who signs, the laboratory director's or the lab's own decision.
+  "PUT /api/labs/:labId/competency/employee/:employeeId/assessors": "assign competency assessors",
   "POST /api/labs/:labId/competency/assessments/bulk-commit": "commit signed competency records",
   "POST /api/labs/:labId/competency/assessments/cohort-commit": "commit signed competency records",
   // VeritaCheck

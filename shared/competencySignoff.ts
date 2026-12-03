@@ -31,6 +31,10 @@ export interface SignerOption {
   roleLabel: string;
   eligible: boolean;
   reason: string | null; // why not, when not eligible
+  // B20 (shared/competencyAssessors.ts): set only when the person has assessors assigned for this method. assigned: one of them.
+  // notAssigned: qualified, but not assigned and not the laboratory director or designee, so refused.
+  assigned?: boolean;
+  notAssigned?: boolean;
 }
 
 export const SIGNER_ROLE_LABEL: Record<SignerRoleCode, string> = {

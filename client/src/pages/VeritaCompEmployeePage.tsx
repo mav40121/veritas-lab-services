@@ -44,6 +44,7 @@ import type { ObserverState } from "@shared/competencyObservation";
 import { useStaffOwnScope } from "@/hooks/useStaffLogin";
 import { StaffOwnRefusal } from "@/components/StaffOwnCompetency";
 import { LinkedDocumentList } from "@/components/MethodDocuments";
+import CompetencyAssessors from "@/components/CompetencyAssessors";
 
 interface ElementData { num: number; status: string; passed?: boolean; na?: boolean; naJustification?: string; [k: string]: any; }
 // Element 5 can record more than one blind / PT sample for a test system (Michael Q71 = 1). The edit buffer keeps them
@@ -94,6 +95,14 @@ function observerBadge(o: ObserverState | null | undefined) {
   return <Badge className="text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" data-testid="observer-not-signed-chip">Not signed</Badge>;
 }
 function ObserverNote({ observer: o }: { observer: ObserverState | null | undefined }) {
+  // B20: this person has assessors assigned for the method and the observer named isn't one of them, nor the director or designee.
+  if (o && !o.signed && o.notAssigned) {
+    return (
+      <p className="text-[11px] mt-2 text-red-700 dark:text-red-300" data-testid="observer-not-assigned-note">
+        {o.observerName || "The observer named"} isn't an assigned assessor for this method, so they can't sign it. Name an assigned assessor, or the laboratory director or designee, and save.
+      </p>
+    );
+  }
   if (!o || (!o.signed && !o.required)) return null;
   if (o.signed) {
     return (
@@ -302,6 +311,9 @@ export default function VeritaCompEmployeePage() {
               <span> &middot; each method is signed off on its own.</span>
             </div>
           )}
+
+          {/* B20: who assesses this person (not shown to a Staff login, which sees no coworker's name it didn't before). */}
+          {!ownOnly && activeLabId && <CompetencyAssessors labId={activeLabId} employeeId={employeeId} />}
 
           {testSystems.length === 0 ? (
             <Card><CardContent className="p-6 text-sm text-muted-foreground">

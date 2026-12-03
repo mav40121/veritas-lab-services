@@ -86,7 +86,7 @@ export function signerFor(sqlite: Sqlite, labId: number | null | undefined, user
 // seat may make, server/qualifiedSigning.ts QUALIFIED_SIGNING_ROUTES (B4 review), because they decide by signerFor.
 
 /** A Staff login here: an active Staff seat in this lab and no other active seat, and not the lab's owner or admin. */
-function staffLoginOnly(sqlite: Sqlite, labId: number, userId: number): boolean {
+export function staffLoginOnly(sqlite: Sqlite, labId: number, userId: number): boolean {
   const seats = sqlite.prepare("SELECT seat_type FROM user_seats WHERE seat_user_id = ? AND lab_id = ? AND status = 'active'").all(userId, labId) as any[];
   if (!seats.some((s) => s.seat_type === "staff_portal") || seats.some((s) => s.seat_type !== "staff_portal")) return false;
   return !sqlite.prepare(
