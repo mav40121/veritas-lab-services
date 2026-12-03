@@ -94,25 +94,32 @@ const daysFrom = (fromIso: string, toIso: string): number =>
 // Methods with no sign-off yet have no deadline (the initial comes before patient testing, not by a date). The
 // VeritaStaff record still counts for them when it holds history of its own (Existing staff, or a 6-month or annual
 // entered there), which covers people moved over from another system.
-function mergeMethodStatus(e: any, today: Date, methods: PersonMethodClock[], base: CompetencyStatus): CompetencyStatus {
+// Each candidate carries a key, one per method (m<method id>) or the VeritaStaff record (r), so one person's own email can list them.
+type MethodCand = { key: string; date: string; overdue: boolean; reason: string };
+function methodCandidates(e: any, today: Date, methods: PersonMethodClock[], base: CompetencyStatus): MethodCand[] {
   const todayIso = isoDayOf(today);
-  type Cand = { date: string; overdue: boolean; reason: string };
-  const cands: Cand[] = [];
+  const cands: MethodCand[] = [];
   for (const m of methods) {
     if (!m.signed) continue;
     const c = m.clock;
     if (c.needsRemediation) {
       const t = (c.last?.remediationTargetDate as string | null) || null;
-      cands.push({ date: t || todayIso, overdue: !!t && t < todayIso, reason: `Reassessment after remediation due (${m.name})` });
+      cands.push({ key: `m${m.methodId}`, date: t || todayIso, overdue: !!t && t < todayIso, reason: `Reassessment after remediation due (${m.name})` });
     } else if (c.nextDue?.targetDate) {
-      cands.push({ date: c.nextDue.targetDate, overdue: c.overdue, reason: `${MILESTONE_LABEL[c.nextMilestone]} competency due (${m.name})` });
+      cands.push({ key: `m${m.methodId}`, date: c.nextDue.targetDate, overdue: c.overdue, reason: `${MILESTONE_LABEL[c.nextMilestone]} competency due (${m.name})` });
     }
   }
   const unsigned = methods.some((m) => !m.signed);
   const recordHistory = isExistingStaffRecord(e) || !!(e.six_month_completed_at || e.first_annual_completed_at || e.last_annual_completed_at);
   if (unsigned && recordHistory && base.nextDue) {
-    cands.push({ date: base.nextDue, overdue: base.bucket === "overdue", reason: base.reason });
+    cands.push({ key: "r", date: base.nextDue, overdue: base.bucket === "overdue", reason: base.reason });
   }
+  return cands;
+}
+
+function mergeMethodStatus(e: any, today: Date, methods: PersonMethodClock[], base: CompetencyStatus): CompetencyStatus {
+  const todayIso = isoDayOf(today);
+  const cands = methodCandidates(e, today, methods, base);
   if (!cands.length) return base;
   const over = cands.filter((c) => c.overdue).sort((a, b) => a.date.localeCompare(b.date));
   const pick = over[0] || cands.slice().sort((a, b) => a.date.localeCompare(b.date))[0];
@@ -292,10 +299,9 @@ export interface CompetencyDueItem {
   daysUntil: number; // negative = overdue by that many days
 }
 
-// Every active testing employee with a next due date, with days until due.
-export function computeCompetencyDue(sqlite: any, labId: number, todayIso: string): CompetencyDueItem[] {
-  const today = new Date(todayIso + "T00:00:00");
-  const rows = sqlite.prepare(
+// The active testing personnel the technical clock reads, with their VeritaStaff schedule.
+function testingPersonnelRows(sqlite: any, labId: number): any[] {
+  return sqlite.prepare(
     `SELECT e.id, e.first_name, e.last_name, e.title, e.hire_date, e.created_at,
             s.initial_completed_at, s.six_month_due_at, s.six_month_completed_at,
             s.first_annual_due_at, s.first_annual_completed_at, s.annual_due_at, s.last_annual_completed_at,
@@ -305,6 +311,12 @@ export function computeCompetencyDue(sqlite: any, labId: number, todayIso: strin
      WHERE e.tier2_lab_id = ? AND e.status = 'active' AND e.performs_testing = 1
      ORDER BY e.last_name, e.first_name`
   ).all(labId) as any[];
+}
+
+// Every active testing employee with a next due date, with days until due.
+export function computeCompetencyDue(sqlite: any, labId: number, todayIso: string): CompetencyDueItem[] {
+  const today = new Date(todayIso + "T00:00:00");
+  const rows = testingPersonnelRows(sqlite, labId);
   const clocks = loadLabMethodClocks(sqlite, labId, todayIso); // BUG-069: each method's own clock
   const out: CompetencyDueItem[] = [];
   for (const e of rows) {
@@ -319,6 +331,27 @@ export function computeCompetencyDue(sqlite: any, labId: number, todayIso: strin
       nextDue: st.nextDue,
       daysUntil,
     });
+  }
+  return out;
+}
+
+// One person's own technical items (B16c): one per signed method, plus the VeritaStaff record where it still counts, the same
+// candidates deriveCompetencyStatus picks its one date from; with no signed method, the record walk's one date. Keyed by
+// staff_employees.id; a person with no date is left out. computeCompetencyDue and the supervisor emails are unchanged.
+export interface OwnDueItem { key: string; reason: string; nextDue: string; daysUntil: number }
+export function computeOwnCompetencyDue(sqlite: any, labId: number, todayIso: string): Map<number, OwnDueItem[]> {
+  const today = new Date(todayIso + "T00:00:00");
+  const clocks = loadLabMethodClocks(sqlite, labId, todayIso);
+  const out = new Map<number, OwnDueItem[]>();
+  for (const e of testingPersonnelRows(sqlite, labId)) {
+    const methods = clocks.get(e.id);
+    const base = deriveRecordStatus(e, today);
+    const cands = methods && methods.some((m) => m.signed) ? methodCandidates(e, today, methods, base) : [];
+    const picked = cands.length
+      ? cands.map((c) => ({ key: c.key, reason: c.reason, nextDue: c.date }))
+      : base.nextDue ? [{ key: "r", reason: base.reason, nextDue: base.nextDue }] : [];
+    if (!picked.length) continue;
+    out.set(e.id, picked.map((p) => ({ ...p, daysUntil: daysFrom(todayIso, p.nextDue) })));
   }
   return out;
 }

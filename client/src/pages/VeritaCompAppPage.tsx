@@ -97,6 +97,7 @@ import { nextQuestionId, withUniqueQuestionIds } from "@shared/quizQuestionIds";
 import { ObserverInitialsField, type QualifiedObserver } from "@/components/ObserverInitialsField";
 import { PriorYearComparisonDialog } from "@/components/PriorYearComparisonDialog";
 import { CompetencyRemindersCard } from "@/components/CompetencyRemindersCard";
+import { CompetencyEmployeeDueEmailsCard } from "@/components/CompetencyEmployeeDueEmailsCard";
 import { programHoldsRecordsMessage, programHoldsQuizzesMessage } from "@shared/competencyProgramDelete";
 import { CompetencyAnnualMonthCard, CompetencyMethodGroupsLinkCard } from "@/components/CompetencyAnnualMonthCard";
 import { CompetencyNontechnicalFrequencyCard, useNontechnicalDue, useNontechnicalFrequency, nontechnicalDueText, nontechnicalDueClass } from "@/components/CompetencyNontechnicalFrequencyCard";
@@ -1267,6 +1268,8 @@ function ProgramListView() {
       <CompetenciesOwedSection />
       {/* 2026-10-08: weekly supervisor digest, director escalation, monthly 90/60/30 report */}
       <CompetencyRemindersCard />
+      {/* 2026-12-03 (B16c): each person emailed their own due dates, off until the owner or an admin turns it on */}
+      <CompetencyEmployeeDueEmailsCard />
       {/* 2026-10-13 (Michael Q157 = 1, Sampson REQ-057): optional month that every repeat annual moves into */}
       <CompetencyAnnualMonthCard />
       {/* 2026-11-06 (Michael 11/4, Q216 = 1): how often non-technical competency comes due at this site */}

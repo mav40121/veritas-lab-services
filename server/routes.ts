@@ -319,6 +319,8 @@ import {
   readCompetencyReminderConfig, writeCompetencyReminderConfig, planCompetencyReminders, runCompetencyReminders,
 } from "./competencyReminders";
 import { readNontechnicalFrequency, nontechnicalDueForLab } from "./competencyNontechnicalDue";
+import { readEmployeeDueEmailSettings, writeEmployeeDueEmailSettings, employeeDueEmailReach } from "./competencyEmployeeDueEmails";
+import { EMPLOYEE_DUE_LEAD_DAYS, parseEmployeeDueEmailSave, type EmployeeDueEmailResponse } from "@shared/competencyEmployeeDueEmails";
 import { accountChangeRefusal, emailChangedNotice } from "./memberAccountControl";
 import { computeLabReadiness } from "./labReadiness";
 import { openFindingsAcrossLabs } from "./systemFindings";
@@ -31579,6 +31581,41 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const all = nontechnicalDueForLab(sqlite, labId, today);
     const items = own ? all.filter((i) => own.employeeId != null && i.staffEmployeeId === own.employeeId) : all;
     res.json({ months: readNontechnicalFrequency(sqlite, labId), today, items, counts: nontechnicalDueCounts(items) });
+  });
+
+  // GET/PUT /api/labs/:labId/competency/employee-due-emails (B16c, owner go 2026-12-03): email each person their own competency due
+  // dates, 30, 60 or 90 days ahead, on the due date and weekly while overdue (server/competencyEmployeeDueEmails.ts). Off until the
+  // lab's owner or an admin turns it on, as the non-technical frequency and VeritaDC's email notices; Veritas support can't change it,
+  // since it mails the lab's own people. Any member reads it; only the owner or an admin gets the counts of who can be emailed.
+  app.get("/api/labs/:labId/competency/employee-due-emails", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    const sqlite = (db as any).$client;
+    const canEdit = !req.scope?.viaVlsSupport && canManageLabMembers(req.scope);
+    const body: EmployeeDueEmailResponse = { ...readEmployeeDueEmailSettings(sqlite, req.scope.labId), leadChoices: [...EMPLOYEE_DUE_LEAD_DAYS], canEdit };
+    if (canEdit) body.reach = employeeDueEmailReach(sqlite, req.scope.labId);
+    res.json(body);
+  });
+  app.put("/api/labs/:labId/competency/employee-due-emails", authMiddleware, labScopeMiddleware, requireWriteAccess, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    if (req.scope?.viaVlsSupport || !canManageLabMembers(req.scope)) {
+      return res.status(403).json({ error: "Only the lab's owner or an admin can change who is emailed their due dates.", code: "OWNER_OR_ADMIN_ONLY" });
+    }
+    const labId = req.scope.labId;
+    const sqlite = (db as any).$client;
+    const before = readEmployeeDueEmailSettings(sqlite, labId);
+    const after = parseEmployeeDueEmailSave(req.body, before);
+    if ("error" in after) return res.status(400).json({ error: after.error, code: "BAD_VALUE" });
+    if (after.enabled !== before.enabled || after.leadDays !== before.leadDays) {
+      writeEmployeeDueEmailSettings(sqlite, labId, after);
+      logAudit({
+        userId: req.userId, ownerUserId: req.scope.lab?.owner_user_id ?? req.userId, module: "veritacomp", action: "update",
+        entityType: "competency_employee_due_emails", entityId: String(labId),
+        entityLabel: `Email each person their own competency due dates: ${after.enabled ? `on, first notice ${after.leadDays} days before` : "off"}`,
+        before, after, ipAddress: req.ip,
+      });
+    }
+    const body: EmployeeDueEmailResponse = { ...after, leadChoices: [...EMPLOYEE_DUE_LEAD_DAYS], canEdit: true, reach: employeeDueEmailReach(sqlite, labId) };
+    res.json(body);
   });
 
   // Method groups (2026-10-14, Michael Q166/Q168 = 1): the lab's one list of which analyzers share a competency. Every
