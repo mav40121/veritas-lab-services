@@ -14,6 +14,7 @@
 import http from "node:http";
 import express from "express";
 import { createRequire } from "node:module";
+import { sweepText } from "./sweepText";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -737,6 +738,26 @@ async function main() {
       if (!r?.methods?.get) continue;
       for (const p of Array.isArray(r.path) ? r.path : [r.path]) if (typeof p === "string" && p.startsWith("/api/") && !/^\/api\/(admin|demo|pdf|zip)|\/export-all/.test(p)) gets.push(p);
     }
+    const LEAK = /Quillfeather|ZQ-[A-Z]+/;
+    // A zip, .docx or .xlsx is matched on its unpacked text, never its compressed bytes (tests/integration/sweepText.ts): the
+    // starter bundle's bytes read as "ZQ-Q" on 2 downloads in 60 with nobody's name in it. Both controls below must hold, so
+    // the sweep still finds a name inside an archive and no longer fails on noise.
+    {
+      const JSZip = (await import("jszip")).default;
+      const docx = new JSZip();
+      docx.file("word/document.xml", '<w:document><w:body><w:p><w:r><w:t>Observer: Zork Quillfeather, ZQ-STUDY</w:t></w:r></w:p></w:body></w:document>');
+      const named = new JSZip();
+      named.file("README.txt", "Starter documents.");
+      named.file("VeritaDC_001_starter.docx", await docx.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+      const namedZip = await named.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+      const noise = new JSZip();
+      noise.file("README.txt", "Starter documents.");
+      noise.file("word/media/image1.png", Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]), Buffer.from("ZQ-QXYZ"), Buffer.from([0x00])]));
+      const noiseZip = await noise.generateAsync({ type: "nodebuffer", compression: "STORE" });
+      const namedText = await sweepText(namedZip, "application/zip"), noiseText = await sweepText(noiseZip, "application/zip");
+      check("36a. control: a name inside a .docx inside a zip is found once unpacked (it isn't in the compressed bytes)", LEAK.test(namedText) && !LEAK.test(namedZip.toString("latin1")), namedText.slice(0, 120));
+      check("36b. control: \"ZQ-Q\" in an archive's bytes but in no text entry isn't a match", LEAK.test(noiseZip.toString("latin1")) && !LEAK.test(noiseText), noiseText.slice(0, 120));
+    }
     const leaks: string[] = [];
     let swept = 0;
     for (const path of gets) {
@@ -744,8 +765,8 @@ async function main() {
       if (!url || LEFT_ALONE.has(path)) continue;
       swept++;
       const r = await fetch(base + url, { headers: { Authorization: `Bearer ${ANN.token}` } });
-      const text = await r.text();
-      if (/Quillfeather|ZQ-[A-Z]+/.test(text)) leaks.push(`${r.status} ${path}`);
+      const text = await sweepText(Buffer.from(await r.arrayBuffer()), r.headers.get("content-type") || "");
+      if (LEAK.test(text)) leaks.push(`${r.status} ${path}`);
     }
     check(`36. no read (${swept} tried) shows a Staff login the coworker's name or entries`, swept > 200 && leaks.length === 0, leaks.join(" | "));
     for (const path of Array.from(LEFT_ALONE)) console.log(`INFO  stays open by decision: ${path}`);
