@@ -17,6 +17,8 @@
 // Not recorded: sign-in and account routes, the person's own shell calls (/api/me, /api/labs/me), public pages, Veritas admin routes (those have their own audit rows),
 // the public demo, failed reads, and the owner's own full export (its job requests are verified by exportAllContext and marked req.exportAllJob).
 
+import { aboutRowHeight } from "./excelAboutRow";
+
 const DEDUPE_MS = 10 * 60 * 1000;
 const KEEP_DAYS = 730;
 // The person's own shell calls (/api/me/..., /api/labs/me: who am I, my labs, my badges) are not lab records.
@@ -174,7 +176,7 @@ export async function accessReportExcel(report: { rows: AccessRow[]; from: strin
   id.border = border;
   let row = 3;
   const section = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", bold: true, size: 12, color: { argb: "FF0A3A3D" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE6F2F2" } }; c.alignment = { wrapText: true, indent: 1 }; c.border = border; row += 1; };
-  const body = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", size: 11, color: { argb: "FF28251D" } }; c.alignment = { vertical: "top", wrapText: true, indent: 1 }; c.border = border; about.getRow(row).height = Math.max(1, Math.ceil(s.length / 88)) * 16 + 4; row += 1; };
+  const body = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", size: 11, color: { argb: "FF28251D" } }; c.alignment = { vertical: "top", wrapText: true, indent: 1 }; c.border = border; about.getRow(row).height = aboutRowHeight(s); row += 1; };
   section("About this workbook");
   body(`Every time someone signed in opened records in this lab during the last ${ctx.days} days (from ${report.from.slice(0, 10)}), with who it was, when, which module and record, and the address they connected from. The same person opening the same page within 10 minutes is listed once. Changes, approvals and signatures are in the lab's audit trail, not here.`);
   section("How to use it");

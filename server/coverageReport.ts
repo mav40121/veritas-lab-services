@@ -13,6 +13,8 @@
 // workbook standard in CLAUDE.md (About sheet first, lab identity, brand colors,
 // protection).
 
+import { aboutRowHeight } from "./excelAboutRow";
+
 export interface CoverageReportRow {
   analyte: string;
   specialty: string;
@@ -171,7 +173,7 @@ export async function generateCoverageReportExcel(
     c.value = text;
     c.font = { name: "Calibri", size: 11, color: { argb: ink } };
     c.alignment = { vertical: "top", horizontal: "left", wrapText: true, indent: 1 };
-    about.getRow(r).height = Math.max(2, Math.ceil(String(text).length / 88)) * 16 + 4; r += 1;
+    about.getRow(r).height = aboutRowHeight(text, 2); r += 1;
   };
   const blank = () => { about.getRow(r).height = 8; r += 1; };
   section("About this report");

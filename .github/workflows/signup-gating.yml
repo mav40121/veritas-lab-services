@@ -178,6 +178,10 @@ jobs:
         # 2026-11-13: Excel opens a workbook with a longer header or footer only in repair mode; the license stamp now
         # shortens its own line to fit, keeps the sheet's lab identity and a demo lab's sample-data mark.
         run: npx tsx scripts/verify-license-footer-length.mts
+      - name: About sheet paragraphs keep their last line
+        # 2026-12-03: one rule for an About paragraph row's height (server/excelAboutRow.ts); a row sized on a guess of 88 to
+        # 100 characters a line cut off the last line in Excel. No other code may work out a row height from a text length.
+        run: npx tsx scripts/verify-about-row-height.mts
       - name: VeritaMap help text gives the library's real size
         # 2026-11-14: the help card's "library of N analyzers and M manual procedures" is written into five pages; it
         # must match client/src/lib/fdaInstrumentData.json, and "more than N" must stay true.

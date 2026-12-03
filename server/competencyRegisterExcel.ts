@@ -14,6 +14,7 @@ import { deriveCompetencyStatus, patientTestingClearance, isoDayOf } from "./com
 import { addMonthsIso, isWaivedComplexity } from "./competencySchedule";
 import type { PersonMethodClock } from "./competencyMethodClock";
 import { MILESTONE_LABEL } from "@shared/competencySignoff";
+import { aboutRowHeight } from "./excelAboutRow";
 
 export interface RegisterEmployeeInput {
   id: number;
@@ -262,7 +263,7 @@ export async function generateCompetencyRegisterExcel(
       about.getRow(r).height = 22;
     } else {
       c.font = { name: "Calibri", size: 11, color: { argb: ink } };
-      about.getRow(r).height = Math.max(1, Math.ceil(text.length / 92)) * 16 + 4;
+      about.getRow(r).height = aboutRowHeight(text);
     }
     r += 1;
   };

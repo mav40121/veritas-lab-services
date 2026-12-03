@@ -46,13 +46,24 @@ async function main() {
   const L = `/api/labs/${A.labId}`;
   sqlite.prepare("UPDATE labs SET clia_number = ? WHERE id = ?").run("22D7777001", A.labId);
   await call("POST", `${L}/staff/lab`, { labName: "Register Lab A", cliaNumber: "22D7777001", accreditationBody: "CLIA_ONLY", complexity: "high" }, A.token);
+  // Every competency date counts back from the lab's own today (the day the register reads), so the test can't age out:
+  // Eli's last annual was a fixed 2026-03-01, and from 2026-12-01 his next annual fell inside the 90-day window, so check 5
+  // read "Due within 90 days" and failed. The offsets are the ones the fixed dates had when the test was written (2026-10-11).
+  const { withLabClock, labToday, labTimeZoneOf, addLabDays } = await import("../../server/dateLocal");
+  const { addMonthsIso } = await import("../../server/competencySchedule");
+  const today = withLabClock(labTimeZoneOf(sqlite.prepare("SELECT time_zone, clia_number FROM labs WHERE id = ?").get(A.labId) as any), () => labToday());
+  const ago = (days: number) => addLabDays(today, -days);
+  // Nora: hired, trained, and her initial 188 days ago, so her 6-month is just past due and her 1st annual is ahead.
+  const noraHire = ago(280), noraTraining = ago(205), noraInitial = ago(188);
+  // Eli: last annual 224 days ago, so his next one is due in about 141 days, outside the 90-day window: Compliant.
+  const eliLastAnnual = ago(224), eliNextAnnual = addMonthsIso(eliLastAnnual, 12);
   const map = (await call("POST", `${L}/veritamap/maps`, { name: "Core" }, A.token)).j;
   const xn = (await call("POST", `${L}/veritamap/maps/${map.id}/instruments`, { instrument_name: "XN-1000", role: "Primary", category: "Hematology" }, A.token)).j.id;
   const diff = (await call("POST", `${L}/veritamap/maps/${map.id}/instruments`, { instrument_name: "Manual Differential", role: "Primary", category: "Hematology" }, A.token)).j.id;
   const mk = async (first: string, last: string, hire: string, testing = true) => (await call("POST", `${L}/staff/employees`, { lastName: last, firstName: first, title: "MLS", highestComplexity: "H", performsTesting: testing, hireDate: hire }, A.token)).j.id;
-  const nora = await mk("Nora", "Hale", "2026-01-05"), eli = await mk("Eli", "Moss", "2012-06-01"), office = await mk("Pat", "Office", "2020-01-01", false);
-  await call("PUT", `${L}/staff/competency/${nora}`, { recordedAs: "new_hire", trainingCompletedAt: "2026-03-20", trainingDocumentedBy: "J. Trainer", trainingRecordUrl: "https://example.sharepoint.com/t/nora.pdf", initialCompletedAt: "2026-04-06", initialSignedBy: "T. Supervisor" }, A.token);
-  await call("PUT", `${L}/staff/competency/${eli}`, { recordedAs: "existing", lastAnnualCompletedAt: "2026-03-01", lastAnnualSignedBy: "T. Supervisor" }, A.token);
+  const nora = await mk("Nora", "Hale", noraHire), eli = await mk("Eli", "Moss", ago(5300)), office = await mk("Pat", "Office", ago(2500), false);
+  await call("PUT", `${L}/staff/competency/${nora}`, { recordedAs: "new_hire", trainingCompletedAt: noraTraining, trainingDocumentedBy: "J. Trainer", trainingRecordUrl: "https://example.sharepoint.com/t/nora.pdf", initialCompletedAt: noraInitial, initialSignedBy: "T. Supervisor" }, A.token);
+  await call("PUT", `${L}/staff/competency/${eli}`, { recordedAs: "existing", lastAnnualCompletedAt: eliLastAnnual, lastAnnualSignedBy: "T. Supervisor" }, A.token);
   // Setup assignment (no event), then after the setup session an addition (a real duty change -> event).
   await call("PUT", `${L}/staff/employees/${nora}/instruments`, { instrumentIds: [xn] }, A.token);
   sqlite.prepare("UPDATE staff_employees SET duties_baseline_at = ? WHERE id = ?").run(new Date(Date.now() - 3 * 86400000).toISOString(), nora);
@@ -77,16 +88,16 @@ async function main() {
   const n = rowFor(/^Hale, Nora/);
   const link = n?.getCell(col("Training record")).value as any;
   check("4. new hire row: hire, recorded as, training date/by/link, initial, cleared, 6-month and 1st annual due",
-    !!n && ymd(n.getCell(col("Hire date")).value) === "2026-01-05" && n.getCell(col("Recorded as")).value === "New hire"
-      && ymd(n.getCell(col("Orientation / training completed")).value) === "2026-03-20" && n.getCell(col("Training documented by")).value === "J. Trainer"
-      && link?.hyperlink === "https://example.sharepoint.com/t/nora.pdf" && ymd(n.getCell(col("Initial competency")).value) === "2026-04-06"
-      && n.getCell(col("Cleared for patient testing")).value === "Yes" && ymd(n.getCell(col("6-month due")).value) === "2026-10-06"
-      && ymd(n.getCell(col("1st annual due")).value) === "2027-04-06" && /Manual Differential/.test(String(n.getCell(col("Test systems assigned")).value)) && n.getCell(col("Open reevaluations")).value === 1,
+    !!n && ymd(n.getCell(col("Hire date")).value) === noraHire && n.getCell(col("Recorded as")).value === "New hire"
+      && ymd(n.getCell(col("Orientation / training completed")).value) === noraTraining && n.getCell(col("Training documented by")).value === "J. Trainer"
+      && link?.hyperlink === "https://example.sharepoint.com/t/nora.pdf" && ymd(n.getCell(col("Initial competency")).value) === noraInitial
+      && n.getCell(col("Cleared for patient testing")).value === "Yes" && ymd(n.getCell(col("6-month due")).value) === addMonthsIso(noraInitial, 6)
+      && ymd(n.getCell(col("1st annual due")).value) === addMonthsIso(noraInitial, 12) && /Manual Differential/.test(String(n.getCell(col("Test systems assigned")).value)) && n.getCell(col("Open reevaluations")).value === 1,
     n ? JSON.stringify((n.values as any[]).slice(1).map(ymd)).slice(0, 400) : "row missing");
   const e = rowFor(/^Moss, Eli/);
-  check("5. existing staff row: cleared as existing staff, annual due 2027-03-01, Compliant",
+  check(`5. existing staff row: cleared as existing staff, annual due ${eliNextAnnual} (more than 90 days after ${today}), Compliant`,
     !!e && e.getCell(col("Recorded as")).value === "Existing staff" && e.getCell(col("Cleared for patient testing")).value === "Existing staff"
-      && ymd(e.getCell(col("Next annual due")).value) === "2027-03-01" && e.getCell(col("Status")).value === "Compliant",
+      && ymd(e.getCell(col("Next annual due")).value) === eliNextAnnual && e.getCell(col("Status")).value === "Compliant",
     e ? JSON.stringify((e.values as any[]).slice(1).map(ymd)).slice(0, 300) : "row missing");
   check("6. non-testing employee not listed", !rowFor(/^Office, Pat/) && tp.rowCount === 3, `rows ${tp.rowCount}`);
   const d2 = dc.getRow(2);

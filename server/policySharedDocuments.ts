@@ -37,6 +37,7 @@ import { staffOwnScope } from "./competencySelfEntry";
 import { isVlsSupportUser } from "./vlsSupport";
 import { documentPrintPdf, usDate, CannotCombine, type PrintStatus } from "./policyDocumentPrint";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
+import { aboutRowHeight } from "./excelAboutRow";
 
 // The audit trail's "nobody pressed anything": a version that arrived because the master's was approved.
 const SYSTEM_USER_ID = -1;
@@ -521,7 +522,7 @@ async function systemDocumentsWorkbook(rows: SystemDocumentRow[], about: { forWh
     c.font = { name: "Calibri", size: kind === "title" ? 14 : kind === "section" ? 12 : 11, bold: kind !== "body", color: { argb: kind === "title" ? "FFFFFFFF" : kind === "body" ? ink : accent } };
     if (kind !== "body") c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: kind === "title" ? teal : tint } };
     c.alignment = { vertical: kind === "title" ? "middle" : "top", wrapText: true, indent: 1 };
-    a.getRow(r).height = kind === "title" ? 30 : kind === "body" ? Math.max(1, Math.ceil(text.length / 100)) * 16 + 4 : 22;
+    a.getRow(r).height = kind === "title" ? 30 : kind === "body" ? aboutRowHeight(text) : 22;
     r += 1;
   };
   line("VeritaDC System Documents", "title");

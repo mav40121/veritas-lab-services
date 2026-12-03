@@ -8,6 +8,7 @@
 
 import type { AbgGroup, AbgRow, BelowThresholdMode } from "../shared/antibiogramRules";
 import { ORGANISM_GROUP_LABELS, percentSusceptible } from "../shared/antibiogramRules";
+import { aboutRowHeight } from "./excelAboutRow";
 
 export interface AntibiogramExportInput {
   antibiogram: any;
@@ -61,7 +62,7 @@ export async function generateAntibiogramExcel(input: AntibiogramExportInput, ct
   id.border = border;
   let row = 3;
   const section = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", bold: true, size: 12, color: { argb: DARK } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TINT } }; c.alignment = { wrapText: true, indent: 1 }; c.border = border; row += 1; };
-  const body = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", size: 11, color: { argb: TEXT } }; c.alignment = { vertical: "top", wrapText: true, indent: 1 }; c.border = border; about.getRow(row).height = Math.max(1, Math.ceil(s.length / 88)) * 16 + 4; row += 1; };
+  const body = (s: string) => { const c = about.getCell(`A${row}`); c.value = s; c.font = { name: "Calibri", size: 11, color: { argb: TEXT } }; c.alignment = { vertical: "top", wrapText: true, indent: 1 }; c.border = border; about.getRow(row).height = aboutRowHeight(s); row += 1; };
   section("This antibiogram");
   body(`${a.title}, version ${a.version}. Analysis period ${a.period_start} to ${a.period_end}. Specimen sources: ${a.source_filter || "not stated"}. ${status}. Exported ${ctx.today}.`);
   section("How it was built");
