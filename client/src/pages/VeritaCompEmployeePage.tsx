@@ -99,7 +99,7 @@ function ObserverNote({ observer: o }: { observer: ObserverState | null | undefi
   if (o && !o.signed && o.notAssigned) {
     return (
       <p className="text-[11px] mt-2 text-red-700 dark:text-red-300" data-testid="observer-not-assigned-note">
-        {o.observerName || "The observer named"} isn't an assigned assessor for this method, so can't sign it. Name an assigned assessor, or the laboratory director or designee, and save.
+        {o.observerName || "The observer named"} isn't an assigned assessor for this method, so they can't sign it. Name an assigned assessor, or the laboratory director or designee, and save.
       </p>
     );
   }
