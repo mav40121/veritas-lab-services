@@ -90,6 +90,9 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/competency/employee/:employeeId/test-system/:instrumentId/signoffs/:signoffId/revoke": "unlock a method's signed competency",
   // B5: the observer signs Elements 1 and 4 as themselves.
   "POST /api/labs/:labId/competency/observations/sign": "sign a competency observation",
+  // B22: which procedures a method's competency stands on, and so who owes them, is the lab's own decision.
+  "POST /api/labs/:labId/competency/methods/:instrumentId/documents": "link a procedure to a method's competency",
+  "DELETE /api/labs/:labId/competency/methods/:instrumentId/documents/:documentId": "unlink a procedure from a method's competency",
   "POST /api/labs/:labId/competency/assessments/bulk-commit": "commit signed competency records",
   "POST /api/labs/:labId/competency/assessments/cohort-commit": "commit signed competency records",
   // VeritaCheck

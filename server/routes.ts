@@ -309,6 +309,8 @@ import { assessmentTypeLabel, assessmentTypeProblem, isEvaluationProgram, normal
 import { normalizeSpecimen, normalizeReportableField, specimenLabel } from "@shared/veritamapSpecimen";
 import { buildCompetencyRegisterRows, generateCompetencyRegisterExcel } from "./competencyRegisterExcel";
 import { methodClock, loadInstrumentGroups, labGroupRefs, loadLabMethodClocks, loadImportedHistory, programNamedInstrumentIds, type InstrumentGroup } from "./competencyMethodClock";
+import { methodDocumentsForPerson, registerCompetencyMethodDocumentRoutes } from "./competencyMethodDocuments";
+import { unsignedAtSignoff, signoffWarningText } from "@shared/competencyMethodDocuments";
 import { labGroupsForRow } from "@shared/competencyQuizGroups";
 import {
   deriveCompetencyStatus, competencyView, labMethodClocks, competencyDashboardStats,
@@ -30254,6 +30256,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           recordedDate: Number(lead.from_paper) === 1 ? labLocalDate(lead.created_at) || null : null,
           fingerprint: lead.record_fingerprint || null,
           fingerprintHolds: lead.record_fingerprint ? recordFingerprint(lead, frozen) === lead.record_fingerprint : null,
+          // B22: linked procedures the person hadn't signed at their current version, and who acknowledged that at sign-off.
+          sopAcknowledged: lead.sop_unsigned_json ? {
+            documents: (() => { try { return JSON.parse(lead.sop_unsigned_json); } catch { return []; } })(),
+            byName: signedByName(lead.sop_ack_by_user_id), at: lead.sop_ack_at || null,
+          } : null,
           documentation: s.documentation || null,
           // BUG-051: rows signed before the determination existed could only be signed complete, so they read as pass.
           determination: s.determination || "pass",
@@ -30413,11 +30420,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       };
     });
 
+    // B22: the VeritaDC documents linked to each method, and where this person stands on each one's version in force.
+    const linkedDocs = methodDocumentsForPerson(sqlite, labId, empId);
     return {
       employee: { id: emp.id, name: `${emp.first_name || ""} ${emp.last_name || ""}`.trim(), title: emp.title || null, complexity: emp.highest_complexity || cLabel(0), hireDate: schedCtx?.hire_date || null },
       elementCount,
       latestAssessmentId,
-      testSystems,
+      testSystems: testSystems.map((ts: any, i: number) => ({ ...ts, linkedDocuments: linkedDocs(methods[i].memberIds) })),
     };
   };
 
@@ -30955,6 +30964,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (determination === "pass" && !fromPaper && ts.observerPassBlock) {
       return res.status(409).json({ error: ts.observerPassBlock, code: "OBSERVER_NOT_SIGNED", waiting: ts.observersWaiting });
     }
+    // B22 (owner decision 2026-12-02): a linked procedure the person hasn't signed at its current version doesn't block the sign-off,
+    // but the evaluator acknowledges it, and the acknowledgement is kept with the sign-off. Asked before the password is checked.
+    const sopUnsigned = unsignedAtSignoff(ts.linkedDocuments);
+    if (sopUnsigned.length && b.acknowledgeUnsignedDocuments !== true) {
+      const first = String(view.employee.name || "").split(" ")[0] || view.employee.name;
+      return res.status(409).json({ error: signoffWarningText(first, sopUnsigned), code: "SOP_NOT_SIGNED", documents: sopUnsigned });
+    }
     const remediationPlan = determination === "pass" ? null : (String(b.remediationPlan || "").trim().slice(0, 2000) || null);
     if (determination !== "pass" && !remediationPlan) return res.status(400).json({ error: "Enter the remediation action plan for a Fail or Remediation Required determination." });
     const remediationTargetDate = determination === "pass" ? null : (String(b.remediationTargetDate || "").trim().slice(0, 10) || null);
@@ -31007,6 +31023,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const lead = sqlite.prepare("SELECT * FROM competency_method_signoffs WHERE id = ?").get(id);
       fingerprint = recordFingerprint(lead, sqlite.prepare("SELECT * FROM competency_assessment_items WHERE signoff_id = ?").all(id) as any[]);
       sqlite.prepare("UPDATE competency_method_signoffs SET record_fingerprint = ? WHERE id = ? OR group_signoff_id = ?").run(fingerprint, id, id);
+      if (sopUnsigned.length) {
+        sqlite.prepare("UPDATE competency_method_signoffs SET sop_unsigned_json = ?, sop_ack_by_user_id = ?, sop_ack_at = ? WHERE id = ? OR group_signoff_id = ?")
+          .run(JSON.stringify(sopUnsigned), req.userId, now, id, id);
+      }
       return id;
     })();
 
@@ -31018,6 +31038,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       after: {
         signoff_id: signoffId, milestone, signed_date: signedDate, signer: signer.name, role: signer.role, determination, remediation_plan: remediationPlan, remediation_target_date: remediationTargetDate,
         typed_name: typedName, signed_with: signedWith[0], signed_with_provider: signedWith[1], from_paper: fromPaper, paper_location: fromPaper ? paperLocation : null, record_fingerprint: fingerprint,
+        ...(sopUnsigned.length ? { sop_unsigned_acknowledged: sopUnsigned, sop_acknowledged_by_user_id: req.userId } : {}),
       },
       ipAddress: req.ip,
     });
@@ -42736,6 +42757,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         "staff_portal_policy_signatures",
         "policy_attestations",
         "policy_read_sign_assignments",
+        "competency_method_documents", // B22: its links to methods' competency
         "policy_prior_signatures",
         "policy_review_reminders",
         "policy_carried_records",
@@ -45783,6 +45805,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // VeritaComp bulk import: past competency dates per person and method (Q164 = 1)
   const { registerCompetencyMethodHistoryRoutes } = await import('./competencyMethodHistory');
   registerCompetencyMethodHistoryRoutes(app, { authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess });
+  // VeritaComp: the VeritaDC documents behind a method's competency, sent to its people through read-and-sign (B22, 2026-12-02)
+  registerCompetencyMethodDocumentRoutes(app, { authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess, hasModuleEditAccess });
 
   // VeritaLab CLIA site registry (/api/labs/:labId/veritalab/registry/*, /api/veritalab/sites-overview; St. Charles REQ-072)
   const { registerVeritaLabRegistryRoutes } = await import('./veritalabRegistry');

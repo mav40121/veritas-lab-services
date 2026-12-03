@@ -20,6 +20,7 @@ import MethodSignOffPanel, { signoffSummary, type MethodSignState, type MethodSi
 import { MILESTONE_LABEL, type MethodMilestone } from "@shared/competencySignoff";
 import { ELEMENT_NAMES } from "@/lib/competencyElements";
 import { NEEDS_REVIEW, NEEDS_REVIEW_LABEL } from "@shared/competencyStatus";
+import { LinkedDocumentList, MethodDocumentsCard } from "@/components/MethodDocuments";
 
 // The one or two fields worth showing at a glance per element (read-only summary).
 const ELEMENT_SUMMARY: Record<number, Array<[string, string]>> = {
@@ -114,6 +115,9 @@ export default function VeritaCompInstrumentPage() {
             </p>
           </div>
 
+          {/* B22: the VeritaDC documents behind this method's competency; its people get them to read and sign. */}
+          <MethodDocumentsCard labId={activeLabId!} instrumentId={data.instrument.id} readOnly={readOnly} />
+
           {people.length === 0 ? (
             <Card><CardContent className="p-6 text-sm text-muted-foreground" data-testid="instrument-empty">
               Assign people to this instrument in VeritaStaff&trade;, and they will appear here.
@@ -156,6 +160,7 @@ export default function VeritaCompInstrumentPage() {
                       </Link>
                     </div>
                     <MethodSignOffPanel part="status" labId={activeLabId!} employeeId={current.employee.id} employeeName={current.employee.name} ts={ts} readOnly={readOnly} onChanged={refresh} />
+                    <LinkedDocumentList docs={ts.linkedDocuments} />
                     {ts.waived ? (
                       <div className="space-y-2">
                         {(showSigned ? (ts.lastSignoff!.waivedMethods || []) : (ts.waivedMethods || [])).map((m) => (

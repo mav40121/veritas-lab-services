@@ -15,7 +15,8 @@ import { includeAddendaLabel } from "@shared/systemDocuments";
 export type ReadSignScopeRef = { type: "document" | "manual" | "lab"; id: number | null; name: string };
 
 type Row = {
-  id: number; target_type: "group" | "person" | "everyone"; label: string; people: number;
+  // 'competency' (B22): the people who hold a linked method's competency; VeritaComp adds and takes it off, so it has no remove here.
+  id: number; target_type: "group" | "person" | "everyone" | "competency"; label: string; people: number;
   scope_type: "document" | "manual" | "lab"; scope_label: string; direct: boolean; origin: string;
 };
 type Payload = {
@@ -216,8 +217,9 @@ export function ReadSignDialog({ labId, scope, onClose, onAssignOnePerson }: {
                       <span className="font-medium">{r.label}</span>
                       {r.target_type !== "person" && <span className="ml-1 text-xs text-muted-foreground">{plural(r.people, "person", "people")}</span>}
                       {r.origin === "kept_as_it_was" && <span className="block text-xs text-muted-foreground" data-testid="readsign-kept">Set up for you so your staff keep seeing what they saw before groups were available. Take it off when your groups are ready.</span>}
+                      {r.target_type === "competency" && <span className="block text-xs text-muted-foreground" data-testid="readsign-competency">Linked to the method's competency in VeritaComp&trade;. To take it off, unlink it from the method there.</span>}
                     </span>
-                    {data.can_edit && (
+                    {data.can_edit && r.target_type !== "competency" && (
                       <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0" title={`Take ${r.label} off`} disabled={remove.isPending}
                         onClick={() => remove.mutate(r.id)} data-testid="readsign-remove"><Trash2 size={13} /></Button>
                     )}
@@ -241,7 +243,7 @@ export function ReadSignDialog({ labId, scope, onClose, onAssignOnePerson }: {
                           <span className="font-medium">{r.label}</span>
                           <span className="block text-xs text-muted-foreground">{r.scope_label}</span>
                         </span>
-                        {data.can_edit && (
+                        {data.can_edit && r.target_type !== "competency" && (
                           <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0" title={`Take ${r.label} off`} disabled={remove.isPending}
                             onClick={() => remove.mutate(r.id)}><Trash2 size={13} /></Button>
                         )}

@@ -43,6 +43,7 @@ import { NEEDS_REVIEW, NEEDS_REVIEW_LABEL } from "@shared/competencyStatus";
 import type { ObserverState } from "@shared/competencyObservation";
 import { useStaffOwnScope } from "@/hooks/useStaffLogin";
 import { StaffOwnRefusal } from "@/components/StaffOwnCompetency";
+import { LinkedDocumentList } from "@/components/MethodDocuments";
 
 interface ElementData { num: number; status: string; passed?: boolean; na?: boolean; naJustification?: string; [k: string]: any; }
 // Element 5 can record more than one blind / PT sample for a test system (Michael Q71 = 1). The edit buffer keeps them
@@ -351,6 +352,11 @@ export default function VeritaCompEmployeePage() {
                       </div>
                       <div className="mb-3">
                         <MethodSignOffPanel part="status" labId={activeLabId!} employeeId={employeeId} employeeName={data.employee.name} ts={current} readOnly={evaluatorLocked} onChanged={refresh} openSignoffId={linkedSignoff} />
+                      </div>
+                      {/* B22: the VeritaDC procedures linked to this method, and whether this person signed each one's current version. */}
+                      <div className="mb-3">
+                        <LinkedDocumentList docs={current.linkedDocuments} ownOnly={ownOnly}
+                          manageHref={!evaluatorLocked && !ownOnly ? labRoute(`/veritacomp-app/instrument/${current.instrumentId}`) : null} />
                       </div>
                       {selfEntry && (
                         <p className="text-xs mb-3 rounded px-2 py-1.5 bg-teal-50 dark:bg-teal-900/20 text-teal-900 dark:text-teal-200" data-testid="self-entry-note">

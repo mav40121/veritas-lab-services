@@ -103,6 +103,39 @@ export function unsignedDocumentsForStaff(sqlite: any, labId: number, staffEmplo
     .map((d) => ({ document_id: d.document_id, title: d.title, effective_date: d.effective_date }));
 }
 
+/**
+ * Where one roster person stands on a document's version in force: every signature they have on it (a Staff login signature, a
+ * completed attestation by one of their logins, a signature carried over from the prior system), newest first, the newest that still
+ * counts for `current_version_id`, and signed, older version or not signed. documentSignatureStatus reads each person through this, and
+ * so does a person's competency record for the documents linked to a method (B22, server/competencyMethodDocuments.ts).
+ */
+export function personDocumentStanding(sqlite: any, labId: number, doc: { id: number; current_version_id: number | null }, employeeId: number, users: number[]) {
+  // How a Staff login signature was made (BUG-188): name and password, the hospital's sign-in, or, before, a typed name alone (Q3).
+  const signed = (sqlite.prepare(
+    `SELECT s.version_id, s.signed_at, s.signed_with, s.signed_with_provider, s.signed_document_hash, v.file_hash_sha256 AS version_hash
+       FROM staff_portal_policy_signatures s LEFT JOIN policy_versions v ON v.id = s.version_id
+      WHERE s.lab_id = ? AND s.document_id = ? AND s.staff_employee_id = ?`
+  ).all(labId, doc.id, employeeId) as any[]).map((s) => ({
+    version_id: s.version_id, at: s.signed_at, how: "Staff login", label: null as string | null, prior: null as { system: string; version: string; signed_on: string } | null,
+    method: readSignHow(s.signed_with, s.signed_with_provider) as string | null, method_note: readSignNote(s.signed_with, s.signed_document_hash, s.version_hash) as string | null,
+  }));
+  const attested = users.flatMap((u) => (sqlite.prepare(
+    "SELECT version_id, completed_at FROM policy_attestations WHERE document_id = ? AND assigned_to_user_id = ? AND completed_at IS NOT NULL"
+  ).all(doc.id, u) as any[]).map((a) => ({ version_id: a.version_id, at: a.completed_at, how: "Attestation", label: null as string | null, prior: null as { system: string; version: string; signed_on: string } | null, method: null as string | null, method_note: null as string | null })));
+  // Signed in the prior system. The label is the version the report names, and the record says where it happened (Q207).
+  const carriedOver = priorSignaturesOfPerson(sqlite, labId, doc.id, employeeId).map((p) => ({
+    version_id: p.version_id as number, at: p.signed_on, how: priorHow(p.source_system), label: p.source_version as string | null,
+    prior: { system: p.source_system, version: p.source_version, signed_on: p.signed_on } as { system: string; version: string; signed_on: string } | null,
+    method: null as string | null, method_note: null as string | null,
+  }));
+  // A Staff login signature that closed an assignment appears in both; it is the same act, so the signature wins the tie.
+  const all = [...signed, ...attested, ...carriedOver].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const current = all.find((x) => signatureStillCurrent(sqlite, labId, x.version_id, doc.current_version_id));
+  const newest = current ?? all[0] ?? null;
+  const status: RosterSignStatus = current ? "signed" : newest ? "older_version" : "not_signed";
+  return { current, newest, status };
+}
+
 /** Every active roster person, where they stand on this document's current version, and who owes it. Not signed first, then who owes it, then by name. */
 export function documentSignatureStatus(sqlite: any, labId: number, doc: { id: number; current_version_id: number | null; manual_id?: number | null }, staffLabId: number | null) {
   const employees = staffLabId == null ? [] : sqlite.prepare(
@@ -123,29 +156,7 @@ export function documentSignatureStatus(sqlite: any, labId: number, doc: { id: n
   ).all(doc.id, doc.current_version_id) as any[]).map((r) => r.u));
   const people = employees.map((e) => {
     const users = [e.login_user_id, seatBy.get(e.id)].filter((u): u is number => u != null);
-    // How a Staff login signature was made (BUG-188): name and password, the hospital's sign-in, or, before, a typed name alone (Q3).
-    const signed = (sqlite.prepare(
-      `SELECT s.version_id, s.signed_at, s.signed_with, s.signed_with_provider, s.signed_document_hash, v.file_hash_sha256 AS version_hash
-         FROM staff_portal_policy_signatures s LEFT JOIN policy_versions v ON v.id = s.version_id
-        WHERE s.lab_id = ? AND s.document_id = ? AND s.staff_employee_id = ?`
-    ).all(labId, doc.id, e.id) as any[]).map((s) => ({
-      version_id: s.version_id, at: s.signed_at, how: "Staff login", label: null as string | null, prior: null as { system: string; version: string; signed_on: string } | null,
-      method: readSignHow(s.signed_with, s.signed_with_provider) as string | null, method_note: readSignNote(s.signed_with, s.signed_document_hash, s.version_hash) as string | null,
-    }));
-    const attested = users.flatMap((u) => (sqlite.prepare(
-      "SELECT version_id, completed_at FROM policy_attestations WHERE document_id = ? AND assigned_to_user_id = ? AND completed_at IS NOT NULL"
-    ).all(doc.id, u) as any[]).map((a) => ({ version_id: a.version_id, at: a.completed_at, how: "Attestation", label: null as string | null, prior: null as { system: string; version: string; signed_on: string } | null, method: null as string | null, method_note: null as string | null })));
-    // Signed in the prior system. The label is the version the report names, and the record says where it happened (Q207).
-    const carriedOver = priorSignaturesOfPerson(sqlite, labId, doc.id, e.id).map((p) => ({
-      version_id: p.version_id as number, at: p.signed_on, how: priorHow(p.source_system), label: p.source_version as string | null,
-      prior: { system: p.source_system, version: p.source_version, signed_on: p.signed_on } as { system: string; version: string; signed_on: string } | null,
-      method: null as string | null, method_note: null as string | null,
-    }));
-    // A Staff login signature that closed an assignment appears in both; it is the same act, so the signature wins the tie.
-    const all = [...signed, ...attested, ...carriedOver].sort((a, b) => String(b.at).localeCompare(String(a.at)));
-    const current = all.find((x) => signatureStillCurrent(sqlite, labId, x.version_id, doc.current_version_id));
-    const newest = current ?? all[0] ?? null;
-    const status: RosterSignStatus = current ? "signed" : newest ? "older_version" : "not_signed";
+    const { current, newest, status } = personDocumentStanding(sqlite, labId, doc, e.id, users);
     return {
       employee_id: e.id,
       name: [e.last_name, e.first_name].filter(Boolean).join(", ") + (e.middle_initial ? ` ${e.middle_initial}.` : ""),

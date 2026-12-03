@@ -73,6 +73,8 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
   policy_addenda: del(`lab_id ${IN("labs")}`),
   // B5: an observer's competency signature goes with the lab it was signed in (lab_id is never empty).
   competency_observation_signatures: del(`lab_id ${IN("labs")}`),
+  // B22: a method's links to VeritaDC documents go with the lab (lab_id is never empty).
+  competency_method_documents: del(`lab_id ${IN("labs")}`),
   // VeritaDC documents linked to a checklist item or a finding (server/inspectionLinks.ts) go with the lab, and a finding's
   // links with the finding.
   veritascan_item_policy_links: del(`lab_id ${IN("labs")}`),

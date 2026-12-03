@@ -349,7 +349,8 @@ export function overdueReadAndSign(sqlite: any, labId: number, days: number, tod
     for (const r of rulesForDocument(ctx, d)) {
       for (const emp of peopleOfRule(ctx, r)) {
         if (isSigned(d, emp)) continue;
-        const joined = r.target_type === "group" ? dayOf(ctx.groupSince.get(`${r.group_id}:${emp}`)) : r.target_type === "everyone" ? added.get(emp) ?? "" : "";
+        const joined = r.target_type === "group" ? dayOf(ctx.groupSince.get(`${r.group_id}:${emp}`)) : r.target_type === "everyone" ? added.get(emp) ?? ""
+          : r.target_type === "competency" ? dayOf(ctx.competency.since.get(`${d.id}:${emp}`)) : ""; // B22: from the link or their assignment to the method
         const since = latest(dayOf(r.assigned_at), joined, effect);
         if (since) owe(d.id, keyOfEmployee(emp), addLabDays(since, days), false);
       }
