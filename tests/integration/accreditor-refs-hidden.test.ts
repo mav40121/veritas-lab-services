@@ -4,10 +4,15 @@
 // AABB standard numbers VeritaAssure supplied were never checked against the COLA criteria or the AABB Standards, so until
 // each source is checked every place that prints one of OUR numbers prints "Being verified" instead. The numbers stay in the
 // data files. What a laboratory typed itself prints as typed. TJC, CAP and CFR references are unchanged.
+// 2026-12-03 (owner pick): VeritaScan's built-in items' COLA criteria were checked and now show (shared/accreditorRefs.ts
+// SCAN_ITEM_REFS; tests/integration/veritascan-cola-refs.test.ts pins them). Every other COLA number and every AABB number
+// still reads "Being verified", so sections 2, 3 and 7 below hide AABB on VeritaScan and expect the items' checked COLA.
 //   1. The switch itself, and the data still holding the numbers (the gap: before, these printed as they are).
-//   2. VeritaScan Excel: AABB and COLA columns read "Being verified", even when the browser sends the old numbers; TJC, CAP and
-//      CFR cells are exactly the data's; the About sheet says why; a lab's own custom question keeps its own AABB and COLA.
-//   3. VeritaScan PDF (full report): no number of ours, "Being verified" printed, TJC/CAP/CFR printed, the custom question's own.
+//   2. VeritaScan Excel: the AABB column reads "Being verified", even when the browser sends the old numbers; the COLA column
+//      is the checked data; TJC, CAP and CFR cells are exactly the data's; the About sheet says why; a lab's own custom
+//      question keeps its own AABB and COLA.
+//   3. VeritaScan PDF (full report): no AABB number of ours, "Being verified" printed, the checked COLA criteria, TJC/CAP/CFR
+//      printed, the custom question's own.
 //   4. VeritaDC master list: the tracker (screen and readiness PDF), the workbook, the CFR crosswalk API; a custom entry's own.
 //   5. VeritaDC documents generated from the master list: the Word file, and every house format, carry no COLA/AABB number.
 //   6. VeritaCheck study PDF: the regulatory references box.
@@ -89,7 +94,6 @@ async function main() {
 
   // Our numbers, as the data files hold them.
   const ourAabb = new Set(SCAN_ITEMS.map((i: any) => i.aabb).filter((v: string) => v && v !== "N/A"));
-  const ourCola = new Set(SCAN_ITEMS.map((i: any) => i.cola).filter((v: string) => v && v !== "N/A"));
   const AABB_NUM = /\bAABB \d+\.\d+/;
 
   // Lab A is accredited by all four; lab A's own custom question carries its own AABB and COLA references.
@@ -106,10 +110,11 @@ async function main() {
   check("1c. displayRefList: one Being verified for COLA/AABB; CAP's list unchanged", JSON.stringify(refs.displayRefList("COLA", ["LAB.022", "LAB.023"])) === JSON.stringify([BV]) && JSON.stringify(refs.displayRefList("CAP", ["COM.04250"])) === JSON.stringify(["COM.04250"]) && refs.displayRefList("CAP", null).length === 0);
   check("1d. the note names only the unchecked sources asked about", refs.unverifiedRefNote(["TJC", "AABB"]) === `AABB references read "${BV}" until they are checked against the source standards.` && refs.unverifiedRefNote(["TJC", "CAP"]) === "" && /^COLA and AABB/.test(refs.unverifiedRefNote(["AABB", "COLA"])));
   const item = (id: number) => (SCAN_ITEMS as any[]).find((i) => i.id === id);
+  // VeritaScan's COLA values are now the checked criteria (veritascan-cola-refs.test.ts); the unchecked ones are below.
   check("1e. the gap: the data still holds the numbers, sequence fill included (items 1-3, 47-49), nothing was deleted",
-    item(1).aabb === "AABB 5.1.1" && item(1).cola === "QC 1" && item(3).aabb === "AABB 5.1.3"
-    && [47, 48, 49].map((i) => item(i).aabb).join() === "AABB 5.10.8,AABB 5.10.9,AABB 5.10.10" && ourAabb.size > 100 && ourCola.size > 50
-    && VERITAPOLICY_MASTER_LIST.some((p) => p.cola_citations) && (CFR_REQUIREMENTS as any[]).some((r) => r.cola_ids?.length), `${ourAabb.size} ${ourCola.size}`);
+    item(1).aabb === "AABB 5.1.1" && item(3).aabb === "AABB 5.1.3"
+    && [47, 48, 49].map((i) => item(i).aabb).join() === "AABB 5.10.8,AABB 5.10.9,AABB 5.10.10" && ourAabb.size > 100
+    && VERITAPOLICY_MASTER_LIST.some((p) => p.cola_citations) && (CFR_REQUIREMENTS as any[]).some((r) => r.cola_ids?.length), `${ourAabb.size}`);
 
   // ── 2. VeritaScan Excel ───────────────────────────────────────────────────────────────────────────────────────────────
   const xl = await call(EDITOR, "POST", `/api/labs/${A}/veritascan/excel/${scan}`, { referenceItems: rawRefs });
@@ -118,14 +123,14 @@ async function main() {
   const head = main[0], body = main.slice(1);
   const col = (h: string) => head.indexOf(h);
   check("2a. the export answers and has all four accreditor columns", xl.s === 200 && ["TJC Standard", "CAP Requirement", "AABB Standard", "COLA Criterion"].every((h) => col(h) >= 0) && body.length === SCAN_ITEMS.length, `${xl.s} ${head.join("|")}`);
-  check("2b. every AABB and COLA cell reads Being verified, though the request carried the numbers", body.every((r) => r[col("AABB Standard")] === BV && r[col("COLA Criterion")] === BV));
-  const leaked = body.flat().filter((c) => ourAabb.has(c) || ourCola.has(c) || AABB_NUM.test(c));
-  check("2c. no cell of the sheet holds one of our AABB or COLA numbers", leaked.length === 0, leaked.slice(0, 5).join(" | "));
   const byId = new Map((SCAN_ITEMS as any[]).map((i) => [String(i.id), i]));
+  check("2b. every AABB cell reads Being verified, though the request carried the numbers; each COLA cell is the item's checked criteria (2026-12-03)", body.every((r) => r[col("AABB Standard")] === BV && r[col("COLA Criterion")] === (byId.get(r[0])?.cola ?? "")));
+  const leaked = body.flat().filter((c) => ourAabb.has(c) || AABB_NUM.test(c));
+  check("2c. no cell of the sheet holds one of our AABB numbers", leaked.length === 0, leaked.slice(0, 5).join(" | "));
   const tjcCapCfrSame = body.every((r) => { const it = byId.get(r[0]); const na = (v: string) => (v && v !== "N/A" ? v : ""); return it && r[col("TJC Standard")] === na(it.tjc) && r[col("CAP Requirement")] === na(it.cap) && r[col("42 CFR Citation")] === (it.cfr || ""); });
   check("2d. TJC, CAP and CFR cells are exactly the data's for all 173 items", tjcCapCfrSame);
   const about = sheetRows(wb.getWorksheet("About")!).flat().join("\n");
-  check("2e. the About sheet says COLA and AABB read Being verified until checked", about.includes(`COLA and AABB references read "${BV}" until they are checked against the source standards.`), about.slice(0, 300));
+  check("2e. the About sheet says AABB reads Being verified until checked (and no longer says it of COLA)", about.includes(`AABB references read "${BV}" until they are checked against the source standards.`) && !about.includes("COLA and AABB references read"), about.slice(0, 300));
   const custom = sheetRows(wb.getWorksheet("Custom Questions")!);
   const cRow = custom.find((r) => r.includes("Made-up custom: transfusion consent audit")) || [];
   check("2f. the lab's own custom question keeps its own AABB and COLA references", cRow[custom[0].indexOf("AABB Standard")] === LAB_AABB && cRow[custom[0].indexOf("COLA Criterion")] === LAB_COLA, JSON.stringify(cRow));
@@ -149,15 +154,12 @@ async function main() {
   const flat = pages.join("\n").replace(/-\n/g, "-").replace(/\s+/g, " ");
   const aabbHits = (flat.match(/AABB \d+\.\d+(\.\d+)?/g) || []).filter((m) => !LAB_AABB.startsWith(m));
   const bvCount = (flat.match(/Being verified/g) || []).length;
-  check("3a. the full report renders, with Being verified in the AABB and COLA cell of every one of the 173 items", pages.length > 1 && bvCount >= 2 * SCAN_ITEMS.length, `${tk.s} ${pdf.s} ${pages.length} pages, ${bvCount}`);
+  check("3a. the full report renders, with Being verified in the AABB cell of every one of the 173 items", pages.length > 1 && bvCount >= SCAN_ITEMS.length, `${tk.s} ${pdf.s} ${pages.length} pages, ${bvCount}`);
   check("3b. it prints none of our AABB numbers (only the lab's own custom one)", aabbHits.length === 0, aabbHits.slice(0, 5).join(", "));
-  // COLA numbers are short ("QC 1"); one that also occurs in a question's own words can't be told apart, so leave those out.
-  const questions = (SCAN_ITEMS as any[]).map((i) => i.question).join(" ");
-  const token = (s: string, c: string) => new RegExp(`(^|[^A-Za-z0-9.])${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9.]|$)`).test(s);
-  const colaHits = [...ourCola].filter((c) => token(flat, c) && !token(questions, c));
-  check("3c. it prints none of our COLA numbers", colaHits.length === 0, colaHits.slice(0, 8).join(", "));
+  // 2026-12-03: the items' COLA criteria are checked and print (veritascan-cola-refs.test.ts ties each to its row).
+  check("3c. it prints the items' checked COLA criteria (item 3: QC 16, QC 28, QC 25)", flat.includes(item(3).cola) && item(3).cola.startsWith("QC 16"), item(3).cola);
   check("3d. TJC, CAP and CFR references still print (items 1 and 2)", flat.includes("QSA.02.01.01 EP1") && flat.includes("QSA.02.01.01 EP2") && flat.includes("GEN.30000") && flat.includes("42 CFR §493.1256(d)"));
-  check("3e. the page says why", flat.includes(`COLA and AABB references read "${BV}" until they are checked`));
+  check("3e. the page says why, for AABB only", flat.includes(`AABB references read "${BV}" until they are checked`) && !flat.includes(`COLA and AABB references read`));
   check("3f. the lab's own custom question prints its own AABB and COLA", flat.includes(LAB_AABB) && flat.includes(LAB_COLA), flat.slice(flat.indexOf("Made-up custom"), flat.indexOf("Made-up custom") + 200));
 
   // ── 4. VeritaDC master list ───────────────────────────────────────────────────────────────────────────────────────────
@@ -236,7 +238,7 @@ async function main() {
   for (const [who, u] of [["a Staff login", STAFF], ["a view-only reviewer", VIEWER], ["Veritas support", SUPPORT]] as const) {
     const r = await call(u, "POST", `/api/labs/${A}/veritascan/excel/${scan}`, { referenceItems: rawRefs });
     let shown = false;
-    if (r.s === 200) { const b = new ExcelJS.Workbook(); await b.xlsx.load(r.buf as any); shown = sheetRows(b.getWorksheet("VeritaScan")!).flat().some((c) => ourAabb.has(c) || ourCola.has(c)); }
+    if (r.s === 200) { const b = new ExcelJS.Workbook(); await b.xlsx.load(r.buf as any); shown = sheetRows(b.getWorksheet("VeritaScan")!).flat().some((c) => ourAabb.has(c)); }
     check(`7d. ${who}: refused, or given the workbook with no number of ours (${r.s})`, r.s === 403 || (r.s === 200 && !shown));
     const t = await call(u, "GET", `/api/labs/${A}/veritapolicy/master-list`);
     const leak = t.s === 200 && (t.j?.rows || []).some((x: any) => !x.is_custom && (x.ao_citations || []).some((a: any) => (a.label === "COLA" || a.label === "AABB") && a.value !== BV));

@@ -16,7 +16,7 @@ import { optionIndexFor, shownOptions } from "@shared/quizOptions";
 import { hasRunDetails, runDetailRows } from "@shared/studyRunDetails";
 import { studyLotRows } from "@shared/studyLotRows";
 import { fileImportLines } from "@shared/studyFileImport";
-import { BEING_VERIFIED, displayRef, displayRefList, unverifiedRefNote } from "@shared/accreditorRefs";
+import { BEING_VERIFIED, displayRef, displayRefList, unverifiedRefNote, SCAN_ITEM_REFS } from "@shared/accreditorRefs";
 import { PT_CHECKLIST, parseTypeDetails, ptScorePercent, PATIENT_IMPACT, FDA_DISPOSITIONS, QC_CAUSES, saferPlacement, validateTjcEscFields } from "@shared/findingTypes";
 import { rootCauseLabel } from "@shared/ptFailure";
 import { assessmentTypeLabel, evaluationDueDate } from "@shared/competencyEvaluation";
@@ -5376,8 +5376,8 @@ function buildVeritaScanFullHTML(data: VeritaScanPDFData): string {
     const rows = domItems.map((item, idx) => {
       const sc = SCAN_STATUS_COLORS[item.status] || SCAN_STATUS_COLORS["Not Assessed"];
       const accreditorCells = selectedAccreditors.map((a) => {
-        // Built-in items: our AABB and COLA numbers read "Being verified" until each is checked (BUG-191).
-        const v = displayRef(a.label, (item as any)[a.key] as string | undefined);
+        // Built-in items: our AABB numbers read "Being verified" until checked; the COLA criteria are checked (BUG-191).
+        const v = displayRef(a.label, (item as any)[a.key] as string | undefined, SCAN_ITEM_REFS);
         const display = v && v !== "N/A" ? v : "-";
         return `<td style="font-size:6.5pt">${display}</td>`;
       }).join("");
@@ -5477,7 +5477,7 @@ function buildVeritaScanFullHTML(data: VeritaScanPDFData): string {
     </div>
 
     <div style="margin-top:14px;font-size:7.5pt;color:${MUTED};font-style:italic;line-height:1.5;">This report is for internal use only. It is designed to assist the laboratory in identifying compliance gaps before an inspection. It does not constitute an accreditation submission or regulatory filing.</div>
-    ${unverifiedRefNote(selectedAccreditors.map((a) => a.label)) ? `<div style="margin-top:4px;font-size:7.5pt;color:${MUTED};font-style:italic;line-height:1.5;">${unverifiedRefNote(selectedAccreditors.map((a) => a.label))}</div>` : ""}
+    ${unverifiedRefNote(selectedAccreditors.map((a) => a.label), SCAN_ITEM_REFS) ? `<div style="margin-top:4px;font-size:7.5pt;color:${MUTED};font-style:italic;line-height:1.5;">${unverifiedRefNote(selectedAccreditors.map((a) => a.label), SCAN_ITEM_REFS)}</div>` : ""}
 
     <!-- Page 2+: domain detail sections, natural flow -->
     <div style="page-break-before:always"></div>

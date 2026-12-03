@@ -4,7 +4,8 @@
 // AABB reference numbers VeritaAssure supplied read "Being verified" on screen until each source is checked. On a local
 // production build with a scratch DB and made-up rows written through the app's own routes, never production:
 //   R1. VeritaScan, a CAP and AABB lab: an item's citations show CAP's number and "AABB Being verified", never AABB 5.1.1
-//   R2. VeritaScan, a COLA lab: "COLA Being verified", never QC 1; the badge's tooltip says why
+//   R2. VeritaScan, a COLA lab: since 2026-12-03 the item's checked COLA criteria show ("COLA QC 1-2, ORG 15"), never
+//       "Being verified", with no tooltip (scripts/verify-veritascan-cola-refs-ui.mjs covers light, dark and phone width)
 //   R3. the evidence library's Inspection Proof AABB tab: the citation column reads Being verified, with the note
 //   R4. a VeritaResponse finding: the standard the lab typed itself shows as typed
 //   R5. phone width (390): no sideways scroll on either screen
@@ -120,7 +121,7 @@ for (const scheme of ["light", "dark"]) {
 const c = await openAs(CO, CL, `/labs/${CL}/veritascan-app/${scanCL}`);
 await showCitations(c);
 const cola1 = c.getByTestId("ref-cola-1");
-check("R2. item 1 shows \"COLA Being verified\", never QC 1, and its tooltip says why", (await cola1.innerText()).trim() === "COLA Being verified" && /being verified|until they are checked/i.test((await cola1.getAttribute("title")) || "") && !(await c.locator("body").innerText()).includes("QC 1 "), await cola1.innerText());
+check("R2. item 1 shows its checked COLA criteria, \"COLA QC 1-2, ORG 15\", not Being verified, with no tooltip", (await cola1.innerText()).trim() === "COLA QC 1-2, ORG 15" && !(await cola1.getAttribute("title")), await cola1.innerText());
 await cola1.scrollIntoViewIfNeeded();
 await c.screenshot({ path: path.join(OUT, "veritascan-cola-light-1280.png") });
 await c.context().close();
