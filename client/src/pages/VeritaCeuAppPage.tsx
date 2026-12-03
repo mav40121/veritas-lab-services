@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { GraduationCap, Lock, ChevronRight, ArrowUpDown, ExternalLink, Plus, Pencil, Archive, RotateCcw } from "lucide-react";
 import { FREE_CE_PROVIDERS, CE_CATEGORY_ORDER, FREE_CE_TIP } from "@/lib/freeCeProviders";
+import { OutsideTrainingImport } from "@/components/OutsideTrainingImport";
 
 interface RosterRow {
   employeeId: number;
@@ -65,7 +66,7 @@ interface CeProfile {
 }
 
 type SortKey = "status" | "name";
-type Tab = "status" | "directory" | "requirements";
+type Tab = "status" | "directory" | "requirements" | "import";
 
 export default function VeritaCeuAppPage({ embedded = false }: { embedded?: boolean } = {}) {
   const labId = useActiveLabId();
@@ -193,10 +194,21 @@ export default function VeritaCeuAppPage({ embedded = false }: { embedded?: bool
         >
           Requirements
         </button>
+        {/* B16b: outside training from a learning system's file (server/outsideTraining.ts). A Staff login's view is their own record only. */}
+        {data && !ownOnly && (
+          <button
+            onClick={() => setTab("import")}
+            className={`px-3 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${tab === "import" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            data-testid="ce-tab-import"
+          >
+            Import
+          </button>
+        )}
       </div>
 
       {tab === "directory" && <FreeCeDirectory />}
       {tab === "requirements" && <RequirementsTab labId={labId} isReadOnly={isReadOnly} ownOnly={ownOnly} />}
+      {tab === "import" && !ownOnly && <OutsideTrainingImport labId={labId} />}
 
       {tab === "status" && <>
       {/* Summary band */}

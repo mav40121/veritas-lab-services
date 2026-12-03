@@ -212,7 +212,7 @@ function realDate(y: number, m: number, d: number): string | null {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? `${y}-${p2(m)}-${p2(d)}` : null;
 }
 const fullYear = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y));
-const ORDER_WORDS: Record<DateOrder, string> = { mdy: "month, day, year", dmy: "day, month, year", ymd: "year, month, day" };
+export const ORDER_WORDS: Record<DateOrder, string> = { mdy: "month, day, year", dmy: "day, month, year", ymd: "year, month, day" };
 
 /** A time of day as HH:MM, or HH:MM:SS when the file gives seconds. Null when it isn't one. */
 export function readTime(text: string): string | null {
@@ -275,7 +275,8 @@ function zoned(date: string, time: string, zone: string, tz: string): ReadWhen |
   return Number.isFinite(ms) ? wallClock(ms, tz) : null;
 }
 
-function readDay(text: string, order: DateOrder): string | null {
+/** A day written as text, in the order the mapping says (also used by the outside training import, shared/outsideTraining.ts). */
+export function readDay(text: string, order: DateOrder): string | null {
   const t = text.trim();
   let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t);
   if (m) return realDate(Number(m[1]), Number(m[2]), Number(m[3]));

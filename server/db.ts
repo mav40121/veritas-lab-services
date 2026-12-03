@@ -2081,6 +2081,11 @@ const newStaffDocCols: [string, string][] = [
   // earned and the activity date, so the cycle meter can total them.
   ["credits", "REAL"],
   ["activity_date", "TEXT"],
+  // B16b outside training (server/outsideTraining.ts): the course's provider, and the file import a record came from (row number
+  // as the file shows it). NULL on typed records and on rows from before.
+  ["course_provider", "TEXT"],
+  ["import_id", "INTEGER"],
+  ["import_row", "INTEGER"],
 ];
 for (const [col, colType] of newStaffDocCols) {
   if (!staffDocCols.includes(col)) {
@@ -10695,6 +10700,94 @@ try {
   ensureProf("updated_at",       "ALTER TABLE veritaceu_requirement_profiles ADD COLUMN updated_at TEXT");
 }
 try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_veritaceu_profiles_lab ON veritaceu_requirement_profiles(lab_id, status)"); } catch {}
+
+// Outside training records (B16b, 2026-12-03; server/outsideTraining.ts, shared/outsideTraining.ts). An outside training record is a
+// continuing-education entry on staff_employee_documents (doc_type 'ce_credit'); these three tables add to it:
+//   - outside_training_files: the record's certificate or completion file, stored as VeritaMaintain keeps a service report
+//     (equipment_files): the bytes in the row, so the database copies carry them and "Download all of this lab's records" writes
+//     them to Files/. hipaa_acknowledged / hipaa_ack_at are the uploader's no-patient-information confirmation. A removed file keeps
+//     its row (who, when, why) and loses its bytes. employee_id and document_id carry no declared reference, so deleting a record
+//     never trips on its removed files.
+//   - outside_training_imports: one row per file loaded from a learning system or a course provider: its name and SHA-256, the
+//     mapping and the people chosen, the counts and the row numbers left out, and who took it back, when and why. The file is
+//     never kept. Each record it made carries import_id and import_row on staff_employee_documents.
+//   - outside_training_import_mappings: the lab's remembered column mapping, one per lab.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS outside_training_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    document_id INTEGER NOT NULL,
+    original_filename TEXT NOT NULL,
+    mime_type TEXT,
+    file_size INTEGER,
+    file_data BLOB,
+    hipaa_acknowledged INTEGER NOT NULL DEFAULT 0,
+    hipaa_ack_at TEXT,
+    uploaded_by_user_id INTEGER,
+    uploaded_by_name TEXT,
+    uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+    removed_at TEXT,
+    removed_by_user_id INTEGER,
+    removed_by_name TEXT,
+    removal_reason TEXT,
+    FOREIGN KEY (lab_id) REFERENCES labs(id)
+  );
+  CREATE TABLE IF NOT EXISTS outside_training_imports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    file_name TEXT NOT NULL,
+    file_sha256 TEXT NOT NULL,
+    mapping_json TEXT NOT NULL,
+    people_json TEXT,
+    imported_by_user_id INTEGER NOT NULL,
+    imported_by_name TEXT NOT NULL,
+    imported_at TEXT NOT NULL,
+    record_count INTEGER NOT NULL DEFAULT 0,
+    duplicate_count INTEGER NOT NULL DEFAULT 0,
+    unplaced_count INTEGER NOT NULL DEFAULT 0,
+    duplicate_rows_json TEXT,
+    unplaced_rows_json TEXT,
+    undone_at TEXT,
+    undone_by_user_id INTEGER,
+    undone_by_name TEXT,
+    undo_reason TEXT,
+    undone_count INTEGER,
+    FOREIGN KEY (lab_id) REFERENCES labs(id)
+  );
+  CREATE TABLE IF NOT EXISTS outside_training_import_mappings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL UNIQUE,
+    mapping_json TEXT NOT NULL,
+    updated_by_user_id INTEGER,
+    updated_by_name TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (lab_id) REFERENCES labs(id)
+  );
+`);
+{
+  const fileCols = (sqlite.prepare("PRAGMA table_info(outside_training_files)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["employee_id", "INTEGER"], ["document_id", "INTEGER"], ["original_filename", "TEXT"], ["mime_type", "TEXT"], ["file_size", "INTEGER"],
+    ["file_data", "BLOB"], ["hipaa_acknowledged", "INTEGER NOT NULL DEFAULT 0"], ["hipaa_ack_at", "TEXT"], ["uploaded_by_user_id", "INTEGER"], ["uploaded_by_name", "TEXT"],
+    ["uploaded_at", "TEXT"], ["removed_at", "TEXT"], ["removed_by_user_id", "INTEGER"], ["removed_by_name", "TEXT"], ["removal_reason", "TEXT"]] as const) {
+    if (!fileCols.includes(col)) { try { sqlite.exec(`ALTER TABLE outside_training_files ADD COLUMN ${col} ${ddl}`); } catch {} }
+  }
+  const importCols = (sqlite.prepare("PRAGMA table_info(outside_training_imports)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["file_name", "TEXT"], ["file_sha256", "TEXT"], ["mapping_json", "TEXT"], ["people_json", "TEXT"], ["imported_by_user_id", "INTEGER"],
+    ["imported_by_name", "TEXT"], ["imported_at", "TEXT"], ["record_count", "INTEGER NOT NULL DEFAULT 0"], ["duplicate_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["unplaced_count", "INTEGER NOT NULL DEFAULT 0"], ["duplicate_rows_json", "TEXT"], ["unplaced_rows_json", "TEXT"], ["undone_at", "TEXT"], ["undone_by_user_id", "INTEGER"],
+    ["undone_by_name", "TEXT"], ["undo_reason", "TEXT"], ["undone_count", "INTEGER"]] as const) {
+    if (!importCols.includes(col)) { try { sqlite.exec(`ALTER TABLE outside_training_imports ADD COLUMN ${col} ${ddl}`); } catch {} }
+  }
+  const mappingCols = (sqlite.prepare("PRAGMA table_info(outside_training_import_mappings)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["mapping_json", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_by_name", "TEXT"], ["created_at", "TEXT"], ["updated_at", "TEXT"]] as const) {
+    if (!mappingCols.includes(col)) { try { sqlite.exec(`ALTER TABLE outside_training_import_mappings ADD COLUMN ${col} ${ddl}`); } catch {} }
+  }
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_outside_training_files_doc ON outside_training_files(lab_id, employee_id, document_id)"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_outside_training_imports_lab ON outside_training_imports(lab_id)"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_staff_employee_documents_import ON staff_employee_documents(import_id)"); } catch {}
+}
 
 // 2026-06-09 Auth unification: link a Staff Portal seat invite to the
 // specific VeritaStaff row it was created for. On accept, the new

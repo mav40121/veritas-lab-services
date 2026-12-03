@@ -159,6 +159,10 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   staff_portal_policy_signatures: lab("VeritaStaff"),
   staff_roster_prompt_hidden: lab("VeritaStaff"),
   veritaceu_requirement_profiles: lab("VeritaStaff"),
+  // B16b outside training (server/outsideTraining.ts): certificate files with their bytes, file imports (never the file) and the mapping.
+  outside_training_files: lab("VeritaStaff"),
+  outside_training_imports: lab("VeritaStaff"),
+  outside_training_import_mappings: lab("VeritaStaff"),
 
   // VeritaPolicy
   policy_manuals: lab("VeritaDC"),

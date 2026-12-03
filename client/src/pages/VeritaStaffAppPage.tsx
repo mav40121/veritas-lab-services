@@ -29,9 +29,12 @@ import {
   Plus, Trash2, ChevronLeft, Users, Lock, FileDown, Building2,
   CheckCircle2, AlertTriangle, Clock, UserPlus, Edit2, Calendar,
   Download, X, Upload, FileSpreadsheet, FileText, ExternalLink, Archive, FlaskConical,
-  GraduationCap,
+  GraduationCap, Paperclip,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useStaffOwnScope } from "@/hooks/useStaffLogin";
+import { AttachCertificateDialog, CertificateAttestation, CertificateFiles, trainingFilesKey, uploadCertificate, useTrainingFiles } from "@/components/OutsideTrainingFiles";
+import { OT_FILE_ACCEPT, OT_FILE_MAX_MB, OT_FILE_TYPES } from "@shared/outsideTraining";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DocumentLinkDialog, STAFF_DOC_TYPES, expirationStatus } from "@/components/DocumentLinkDialog";
 import { EmployeeInstrumentsPickerDialog, type LabInstrument, instrumentLabel } from "@/components/EmployeeInstrumentsPickerDialog";
@@ -2288,6 +2291,12 @@ type CeuEntry = {
   activityDate: string | null;
   createdAt: string;
   inCycle: boolean;
+  // B16b outside training: the course's provider, its expiration, and the file import it came from.
+  provider?: string | null;
+  expirationDate?: string | null;
+  importId?: number | null;
+  importRow?: number | null;
+  importFile?: string | null;
 };
 type CeuSummary = {
   required: number;
@@ -2305,13 +2314,24 @@ type CeuSummary = {
 function VeritaCeuCard({ employeeId }: { employeeId: number }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
   const activeLabId = useActiveLabId();
   const readOnly = useIsReadOnly('veritastaff');
+  // B16b: a Staff login adds outside training and its certificate to their own record (server/outsideTraining.ts ownTrainingOrEdit).
+  const { ownOnly, ownEmployeeId } = useStaffOwnScope();
+  const ownRecord = ownOnly && ownEmployeeId === employeeId;
+  const canAdd = !readOnly || ownRecord;
+  const { byRecord: filesByRecord } = useTrainingFiles(activeLabId, employeeId);
+  const [attachFor, setAttachFor] = useState<CeuEntry | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [credits, setCredits] = useState("");
   const [activityDate, setActivityDate] = useState("");
+  const [provider, setProvider] = useState("");
+  const [expirationDate, setExpirationDate] = useState("");
+  const [certFile, setCertFile] = useState<File | null>(null);
+  const [certAck, setCertAck] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [transcriptLoading, setTranscriptLoading] = useState(false);
@@ -2349,14 +2369,16 @@ function VeritaCeuCard({ employeeId }: { employeeId: number }) {
   });
 
   function reset() {
-    setTitle(""); setUrl(""); setCredits(""); setActivityDate(""); setError(null);
+    setTitle(""); setUrl(""); setCredits(""); setActivityDate(""); setProvider(""); setExpirationDate(""); setCertFile(null); setCertAck(false); setError(null);
   }
 
   async function submitEntry() {
     setError(null);
     if (!activeLabId) { setError("Active lab required."); return; }
-    if (!url.trim()) { setError("Paste the URL to the certificate."); return; }
-    if (!/^https?:\/\//i.test(url.trim())) { setError("URL must start with http:// or https://"); return; }
+    if (!url.trim() && !certFile) { setError("Paste the link to the certificate, or attach its file."); return; }
+    if (url.trim() && !/^https?:\/\//i.test(url.trim())) { setError("URL must start with http:// or https://"); return; }
+    if (certFile && !certAck) { setError("Confirm the file contains no patient information."); return; }
+    if (certFile && certFile.size > OT_FILE_MAX_MB * 1024 * 1024) { setError(`The file is too large (the limit is ${OT_FILE_MAX_MB} MB).`); return; }
     const creditsNum = Number(credits);
     if (!credits.trim() || !Number.isFinite(creditsNum) || creditsNum <= 0) { setError("Enter the credits earned (a number greater than 0)."); return; }
     setSubmitting(true);
@@ -2370,13 +2392,25 @@ function VeritaCeuCard({ employeeId }: { employeeId: number }) {
           url: url.trim(),
           credits: creditsNum,
           activityDate: activityDate.trim(),
+          provider: provider.trim(),
+          expirationDate: expirationDate.trim(),
         }),
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({}));
         throw new Error(err.error || `HTTP ${r.status}`);
       }
-      toast({ title: "CE credit logged" });
+      const made = await r.json().catch(() => ({}));
+      // The certificate file goes on the record just made; if it fails, the record stays and the file can be attached again.
+      if (certFile && made?.id) {
+        const up = await uploadCertificate(activeLabId, employeeId, made.id, certFile);
+        queryClient.invalidateQueries({ queryKey: [trainingFilesKey(activeLabId, employeeId)] });
+        if (up.error) toast({ title: "CE credit logged, but the certificate wasn't attached", description: up.error, variant: "destructive" });
+        else if (up.phiWarning) toast({ title: "Check the file for patient information", description: up.phiWarning, variant: "destructive" });
+        else toast({ title: "CE credit logged with its certificate" });
+      } else {
+        toast({ title: "CE credit logged" });
+      }
       reset();
       setAddOpen(false);
       queryClient.invalidateQueries({ queryKey: [summaryUrl] });
@@ -2411,16 +2445,16 @@ function VeritaCeuCard({ employeeId }: { employeeId: number }) {
   return (
     <Card className="lg:col-span-2">
       <CardContent className="p-5">
-        <div className="flex justify-between items-center mb-3">
+        <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
           <div className="flex items-center gap-2">
             <GraduationCap size={16} className="text-primary" />
             <h3 className="font-semibold">Continuing Education</h3>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={downloadTranscript} disabled={transcriptLoading} title="Download the CE transcript (PDF)">
               <FileText size={14} className="mr-1.5" /> {transcriptLoading ? "Generating…" : "Transcript"}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setAddOpen(true)} disabled={readOnly}>
+            <Button variant="outline" size="sm" onClick={() => setAddOpen(true)} disabled={!canAdd} data-testid="ce-add-credit">
               <Plus size={14} className="mr-1.5" /> Add CE Credit
             </Button>
           </div>
@@ -2448,23 +2482,43 @@ function VeritaCeuCard({ employeeId }: { employeeId: number }) {
 
         {(summary?.entries.length ?? 0) === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No CE credits logged yet. Add an entry for each completed activity: the credits earned, the date, and a link to the certificate in your own storage. We store the credits and URL, never the file.
+            No CE credits logged yet. Add an entry for each completed activity: the credits earned, the date, and a link to the certificate or the certificate file itself.
           </p>
         ) : (
           <div className="space-y-2">
             {summary!.entries.map(e => (
-              <div key={e.id} className="flex items-center gap-2 border border-border rounded-md p-2">
-                <Badge variant="outline" className="text-[10px] whitespace-nowrap">{e.credits} cr</Badge>
+              <div key={e.id} className="flex items-start gap-2 border border-border rounded-md p-2" data-testid={`ce-entry-${e.id}`}>
+                <Badge variant="outline" className="text-[10px] whitespace-nowrap mt-0.5">{e.credits} cr</Badge>
                 <div className="flex-1 min-w-0">
-                  <a href={e.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline truncate inline-flex items-center gap-1">
-                    <ExternalLink size={12} />
-                    {e.title || e.url}
-                  </a>
-                  <div className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                  {e.url ? (
+                    <a href={e.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline break-words inline-flex items-center gap-1">
+                      <ExternalLink size={12} className="shrink-0" />
+                      {e.title || e.url}
+                    </a>
+                  ) : (
+                    <span className="text-sm font-medium break-words">{e.title || "Outside training"}</span>
+                  )}
+                  <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-1 mt-0.5">
                     <Calendar size={10} />
                     {e.activityDate || labDayOf(e.createdAt)}
+                    {e.provider && <span>· {e.provider}</span>}
+                    {e.expirationDate && <span>· expires {e.expirationDate}</span>}
                     {!e.inCycle && <span className="ml-1 italic">outside current cycle</span>}
                   </div>
+                  {e.importFile && (
+                    <div className="text-[11px] text-muted-foreground mt-0.5" data-testid={`ce-entry-imported-${e.id}`}>Imported from {e.importFile}, row {e.importRow}.</div>
+                  )}
+                  {activeLabId && (
+                    <CertificateFiles
+                      labId={activeLabId} employeeId={employeeId} docId={e.id} files={filesByRecord[e.id] ?? []}
+                      canRemove={(f) => !readOnly || (ownRecord && f.uploaded_by_user_id === user?.id)}
+                    />
+                  )}
+                  {canAdd && activeLabId && (
+                    <button type="button" className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground underline" onClick={() => setAttachFor(e)} data-testid={`ce-attach-${e.id}`}>
+                      <Paperclip size={11} /> {(filesByRecord[e.id] ?? []).length ? "Attach another file" : "Attach certificate"}
+                    </button>
+                  )}
                 </div>
                 <ConfirmDialog
                   title="Remove CE credit?"
@@ -2484,40 +2538,57 @@ function VeritaCeuCard({ employeeId }: { employeeId: number }) {
         <FreeCeuResources />
 
         <Dialog open={addOpen} onOpenChange={(v) => { if (!v) reset(); setAddOpen(v); }}>
-          <DialogContent className="max-w-md">
+          <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto" data-testid="ce-add-dialog">
             <DialogHeader>
               <DialogTitle>Add CE Credit</DialogTitle>
             </DialogHeader>
             <div className="space-y-3 pt-2">
               <p className="text-xs text-muted-foreground">
-                Log a completed continuing-education activity. VeritaAssure stores the credits, date, and a link to the certificate; the file stays in your own SharePoint, Drive, or OneDrive.
+                Log a completed continuing-education activity or outside course: the credits, the date, and the certificate as a link to your own storage or as the file itself.
               </p>
               <div>
                 <label className="text-xs font-medium">Activity</label>
-                <Input placeholder="e.g. Hematology case studies, ASCP" value={title} onChange={e => setTitle(e.target.value)} />
+                <Input placeholder="e.g. Hematology case studies" value={title} onChange={e => setTitle(e.target.value)} data-testid="ce-add-title" />
               </div>
               <div>
-                <label className="text-xs font-medium">Certificate URL *</label>
-                <Input placeholder="https://..." value={url} onChange={e => setUrl(e.target.value)} />
+                <label className="text-xs font-medium">Provider</label>
+                <Input placeholder="Who gave the course" value={provider} onChange={e => setProvider(e.target.value)} data-testid="ce-add-provider" />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-medium">Credits *</label>
-                  <Input type="number" step="0.25" min="0" placeholder="1.0" value={credits} onChange={e => setCredits(e.target.value)} />
+                  <Input type="number" step="0.25" min="0" placeholder="1.0" value={credits} onChange={e => setCredits(e.target.value)} data-testid="ce-add-credits" />
                 </div>
                 <div>
                   <label className="text-xs font-medium">Activity date</label>
-                  <Input type="date" value={activityDate} onChange={e => setActivityDate(e.target.value)} />
+                  <Input type="date" value={activityDate} onChange={e => setActivityDate(e.target.value)} data-testid="ce-add-date" />
                 </div>
               </div>
+              <div>
+                <label className="text-xs font-medium">Expiration</label>
+                <Input type="date" value={expirationDate} onChange={e => setExpirationDate(e.target.value)} data-testid="ce-add-expiration" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Certificate link</label>
+                <Input placeholder="https://..." value={url} onChange={e => setUrl(e.target.value)} data-testid="ce-add-url" />
+              </div>
+              <div>
+                <label className="text-xs font-medium" htmlFor="ce-add-file">Or the certificate file</label>
+                <Input id="ce-add-file" type="file" accept={OT_FILE_ACCEPT} className="h-9 text-xs mt-1" onChange={e => setCertFile(e.target.files?.[0] ?? null)} data-testid="ce-add-file" />
+                <p className="text-[11px] text-muted-foreground mt-1">{OT_FILE_TYPES}, up to {OT_FILE_MAX_MB} MB. A link, a file or both.</p>
+              </div>
+              {certFile && <CertificateAttestation checked={certAck} onChange={setCertAck} testId="ce-add-ack" />}
               {error && <div className="text-xs text-destructive">{error}</div>}
               <div className="flex justify-end gap-2 pt-2">
                 <Button variant="outline" onClick={() => { reset(); setAddOpen(false); }} disabled={submitting}>Cancel</Button>
-                <Button onClick={submitEntry} disabled={submitting}>{submitting ? "Saving..." : "Add"}</Button>
+                <Button onClick={submitEntry} disabled={submitting} data-testid="ce-add-save">{submitting ? "Saving..." : "Add"}</Button>
               </div>
             </div>
           </DialogContent>
         </Dialog>
+        {attachFor && activeLabId && (
+          <AttachCertificateDialog labId={activeLabId} employeeId={employeeId} docId={attachFor.id} title={attachFor.title || "Outside training"} onClose={() => setAttachFor(null)} />
+        )}
       </CardContent>
     </Card>
   );
