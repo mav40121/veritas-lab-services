@@ -2,7 +2,7 @@ export default function PrivacyPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
       <h1 className="font-serif text-3xl font-bold mb-2">Privacy Policy</h1>
-      <p className="text-sm text-muted-foreground mb-8">Effective Date: March 27, 2026 · Updated November 13, 2026 · Veritas Lab Services, LLC</p>
+      <p className="text-sm text-muted-foreground mb-8">Effective Date: March 27, 2026 · Updated December 3, 2026 · Veritas Lab Services, LLC</p>
 
       <div className="prose prose-sm dark:prose-invert max-w-none space-y-6 text-sm leading-relaxed">
 
@@ -48,6 +48,7 @@ export default function PrivacyPage() {
             <li><strong>Stripe</strong> - Payment processing. Subject to <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Stripe's Privacy Policy</a></li>
             <li><strong>Railway</strong> - Server hosting. Subject to <a href="https://railway.app/legal/privacy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Railway's Privacy Policy</a></li>
             <li><strong>Resend</strong> - Transactional email delivery</li>
+            <li><strong>Cloudflare Turnstile</strong> - Checks that a newsletter or download signup comes from a person and not an automated program, using information from your browser on pages that have a signup form. Subject to <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Cloudflare's Privacy Policy</a></li>
           </ul>
         </section>
 
