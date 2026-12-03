@@ -29,6 +29,7 @@ import { db } from "../../server/db";
 import { issueSession } from "../../server/sessionAuth";
 import { readSignMailer } from "../../server/policyReadSign";
 import { indexRoster, matchPerson, personKey, priorDate, priorVersionRelation } from "../../shared/policyPriorSignature";
+import { sweepText, sweepTextControls } from "./sweepText";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -334,12 +335,19 @@ async function main() {
       if (!r?.methods?.get) continue;
       for (const p of Array.isArray(r.path) ? r.path : [r.path]) if (typeof p === "string" && (p.startsWith("/api/labs/:labId/veritapolicy") || p.startsWith("/api/staff-portal-session"))) routes.push(p);
     }
+    // A zip, .docx or .xlsx is searched unpacked, never its compressed bytes (tests/integration/sweepText.ts).
+    const LEAK = /Quillfeather|Oldname|2025-04-01/;
+    {
+      const named = await sweepTextControls(LEAK, "Oldname, signed 2025-04-01"), noise = await sweepTextControls(LEAK, "Quillfeather");
+      check("9a. control: a coworker's carried-over row inside a .docx inside a zip is found once unpacked", named.findsInside, named.detail);
+      check("9b. control: the same words in an archive's bytes but in no text entry aren't a match", noise.ignoresBytes, noise.detail);
+    }
     const leaks: string[] = [];
     for (const r of routes) {
       const url = r.replace(/:labId/g, String(labA)).replace(/:employeeId|:employee_id/g, String(ann.emp)).replace(/:[A-Za-z_]+/g, String(mu2.id));
       const joiner = url.includes("?") ? "&" : "?";
       const out = await fetch(`${base}${url}${joiner}employee_id=${ann.emp}&scope=lab`, { headers: { Authorization: `Bearer ${ann.token}` } });
-      if (/Quillfeather|Oldname|2025-04-01/.test(await out.text())) leaks.push(`${out.status} ${r}`);
+      if (LEAK.test(await sweepText(Buffer.from(await out.arrayBuffer()), out.headers.get("content-type") || ""))) leaks.push(`${out.status} ${r}`);
     }
     check(`9. no VeritaDC or staff read (${routes.length}) shows a Staff login a coworker's row`, routes.length > 40 && leaks.length === 0, leaks.join(" | "));
 

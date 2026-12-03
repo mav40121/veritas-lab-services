@@ -28,6 +28,7 @@ import { db } from "../../server/db";
 import { issueSession } from "../../server/sessionAuth";
 import { readSignMailer } from "../../server/policyReadSign";
 import { seedLabsAlreadyWorkingTheOldWay } from "../../server/policyReadSignSeed";
+import { sweepText, sweepTextControls } from "./sweepText";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -326,12 +327,19 @@ async function main() {
       for (const p of Array.isArray(r.path) ? r.path : [r.path]) if (typeof p === "string" && p.startsWith("/api/labs/:labId/veritapolicy")) routes.push(p);
     }
     const fill = (p: string, docId: number) => p.replace(/:labId/g, String(A.labId)).replace(/:versionId/g, String(oldV)).replace(/:manualId/g, String(chemManual)).replace(/:[A-Za-z_]+/g, String(docId));
+    // A zip, .docx or .xlsx is searched unpacked, never its compressed bytes (tests/integration/sweepText.ts).
+    const LEAK = /Quillfeather|SECRETDRAFT/;
+    {
+      const named = await sweepTextControls(LEAK, "Zork Quillfeather, SECRETDRAFT title"), noise = await sweepTextControls(LEAK, "SECRETDRAFT");
+      check("6a. control: a name or draft title inside a .docx inside a zip is found once unpacked", named.findsInside, named.detail);
+      check("6b. control: the same words in an archive's bytes but in no text entry aren't a match", noise.ignoresBytes, noise.detail);
+    }
     const leaks: string[] = [];
     for (const r of routes) {
       for (const id of [docSafety, draft.id]) {
         const out = await fetch(base + fill(r, id) + (r.endsWith("/read-sign") || r.includes("/read-sign/") ? "?scope=lab" : ""), { headers: { Authorization: `Bearer ${ann.token}` } });
-        const text = await out.text();
-        if (/Quillfeather|SECRETDRAFT/.test(text)) leaks.push(`${out.status} ${r}`);
+        const text = await sweepText(Buffer.from(await out.arrayBuffer()), out.headers.get("content-type") || "");
+        if (LEAK.test(text)) leaks.push(`${out.status} ${r}`);
       }
     }
     check(`6. no VeritaDC read (${routes.length} routes) shows a Staff login a coworker's name or a draft`, routes.length > 40 && leaks.length === 0, leaks.join(" | "));
@@ -347,7 +355,7 @@ async function main() {
     const draftLeaks: string[] = [];
     for (const r of labReads) {
       const out = await fetch(base + r.replace(":labId", String(A.labId)), { headers: { Authorization: `Bearer ${ann.token}` } });
-      if (/SECRETDRAFT/.test(await out.text())) draftLeaks.push(`${out.status} ${r}`);
+      if (/SECRETDRAFT/.test(await sweepText(Buffer.from(await out.arrayBuffer()), out.headers.get("content-type") || ""))) draftLeaks.push(`${out.status} ${r}`);
     }
     check(`6. no lab-wide read (${labReads.length} tried) shows a Staff login a draft's title`, labReads.length > 100 && draftLeaks.length === 0, draftLeaks.join(" | "));
 

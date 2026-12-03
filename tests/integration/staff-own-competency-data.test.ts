@@ -14,6 +14,7 @@
 import http from "node:http";
 import express from "express";
 import { createRequire } from "node:module";
+import { sweepText, sweepTextControls } from "./sweepText";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -737,6 +738,15 @@ async function main() {
       if (!r?.methods?.get) continue;
       for (const p of Array.isArray(r.path) ? r.path : [r.path]) if (typeof p === "string" && p.startsWith("/api/") && !/^\/api\/(admin|demo|pdf|zip)|\/export-all/.test(p)) gets.push(p);
     }
+    const LEAK = /Quillfeather|ZQ-[A-Z]+/;
+    // A zip, .docx or .xlsx is matched on its unpacked text, never its compressed bytes (tests/integration/sweepText.ts): the
+    // starter bundle's bytes read as "ZQ-Q" on 2 downloads in 60 with nobody's name in it. Both controls below must hold, so
+    // the sweep still finds a name inside an archive and no longer fails on noise.
+    {
+      const named = await sweepTextControls(LEAK, "Zork Quillfeather, ZQ-STUDY"), noise = await sweepTextControls(LEAK, "ZQ-QXYZ");
+      check("36a. control: a name inside a .docx inside a zip is found once unpacked (it isn't in the compressed bytes)", named.findsInside, named.detail);
+      check("36b. control: \"ZQ-Q\" in an archive's bytes but in no text entry isn't a match", noise.ignoresBytes, noise.detail);
+    }
     const leaks: string[] = [];
     let swept = 0;
     for (const path of gets) {
@@ -744,8 +754,8 @@ async function main() {
       if (!url || LEFT_ALONE.has(path)) continue;
       swept++;
       const r = await fetch(base + url, { headers: { Authorization: `Bearer ${ANN.token}` } });
-      const text = await r.text();
-      if (/Quillfeather|ZQ-[A-Z]+/.test(text)) leaks.push(`${r.status} ${path}`);
+      const text = await sweepText(Buffer.from(await r.arrayBuffer()), r.headers.get("content-type") || "");
+      if (LEAK.test(text)) leaks.push(`${r.status} ${path}`);
     }
     check(`36. no read (${swept} tried) shows a Staff login the coworker's name or entries`, swept > 200 && leaks.length === 0, leaks.join(" | "));
     for (const path of Array.from(LEFT_ALONE)) console.log(`INFO  stays open by decision: ${path}`);
