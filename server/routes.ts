@@ -8,7 +8,7 @@ import fs from "fs";
 import os from "os";
 import { storage } from "./storage";
 import { resolveFloor } from "./backfillAbsoluteFloor";
-import { isReservedTestAddress, isHoneypotFilled, newsletterRateLimitOk, newsletterDedupeKey, isGmailAddress, issueNewsletterFormToken, newsletterFormTokenRefusal, countNewsletterFormToken, newsletterGuardCounts, NEWSLETTER_FORM_TOKEN_FIELD } from "./newsletterGuards";
+import { isReservedTestAddress, isHoneypotFilled, newsletterRateLimitOk, newsletterDedupeKey, isGmailAddress, issueNewsletterFormToken, newsletterFormTokenRefusal, countNewsletterFormToken, newsletterGuardCounts, NEWSLETTER_FORM_TOKEN_FIELD, turnstileSiteKey, turnstileBootLine, checkNewsletterTurnstile, countNewsletterTurnstile, NEWSLETTER_TURNSTILE_FIELD } from "./newsletterGuards";
 import { blockNonOperatorSeat } from "./seatAccess";
 import { isDelegationPosition, isDelegationComplexity, sanitizeResponsibilities, DELEGATION_CATALOG, DELEGATION_POSITIONS, DELEGATION_COMPLEXITIES } from "./directorDelegation";
 import { mayAttestAsDirectorOrDesignee, complexityForAnalyte, labHighestComplexity, isLabOwnerUser } from "./delegationGate";
@@ -20490,9 +20490,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
   // ── NEWSLETTER ────────────────────────────────────────────────────────────
   // The token every signup form fetches when it first renders and sends as formToken (NL2; server/newsletterGuards.ts).
+  // NL3: the reply also carries the public Turnstile site key the forms render the widget with (null when Turnstile is
+  // off), read at run time so a key set in Railway needs no rebuild.
+  console.log(turnstileBootLine());
   app.get("/api/newsletter/form-token", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json({ token: issueNewsletterFormToken() });
+    res.json({ token: issueNewsletterFormToken(), turnstileSiteKey: turnstileSiteKey() });
   });
 
   app.post("/api/newsletter/subscribe", async (req, res) => {
@@ -20510,6 +20513,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const formTokenRefusal = newsletterFormTokenRefusal(req.body?.[NEWSLETTER_FORM_TOKEN_FIELD]);
     countNewsletterFormToken(formTokenRefusal);
     if (formTokenRefusal) return res.json({ success: true, message: "subscribed" });
+    // Cloudflare Turnstile (NL3, Michael 2026-12-03): when both keys are set, Cloudflare must pass the form's turnstileToken
+    // for the "newsletter" action on our own host (server/newsletterGuards.ts). Anything else: the same answer, nothing
+    // stored, not counted by the rate limit. Off (either key unset): skipped, as before.
+    const turnstile = await checkNewsletterTurnstile(req.body?.[NEWSLETTER_TURNSTILE_FIELD]);
+    if (turnstile) countNewsletterTurnstile(turnstile);
+    if (turnstile && turnstile !== "passed") return res.json({ success: true, message: "subscribed" });
     // Bot guard 2: at most NEWSLETTER_SIGNUPS_PER_IP_PER_HOUR attempts per IP per hour. clientIp reads the first
     // X-Forwarded-For entry (Railway's proxy; trust proxy is on in server/index.ts), then req.ip.
     if (!newsletterRateLimitOk(clientIp(req) || "unknown")) {

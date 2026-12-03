@@ -6,6 +6,8 @@ import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneypot";
 import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
+import { NewsletterTurnstile, useNewsletterTurnstile } from "@/components/NewsletterTurnstile";
+import { useState } from "react";
 
 const CHAPTERS = [
   "Understanding US Lab Law",
@@ -37,6 +39,8 @@ const CREDENTIALS = [
 function NotifyForm() {
   const { toast } = useToast();
   useNewsletterFormToken();
+  const turnstile = useNewsletterTurnstile();
+  const [waiting, setWaiting] = useState(false);
   return (
     <div className="bg-primary/5 border border-primary/20 rounded-xl p-6 text-center">
       <div className="text-2xl mb-2">📬</div>
@@ -45,16 +49,21 @@ function NotifyForm() {
         The book is in final production. Leave your email and we'll reach out the moment it's ready to ship. You'll also receive The Lab Director's Briefing newsletter. Unsubscribe anytime.
       </p>
       <form
-        onSubmit={e => {
+        onSubmit={async e => {
           e.preventDefault();
+          if (waiting) return;
           const input = e.currentTarget.elements.namedItem("email") as HTMLInputElement;
           const email = input.value;
           const website = honeypotValue(e.currentTarget);
+          // At once unless Cloudflare asks this visitor for a click (NL3, components/NewsletterTurnstile.tsx).
+          setWaiting(true);
+          const turnstileToken = await turnstile.token();
+          setWaiting(false);
           newsletterFormToken().then((formToken) => fetch("/api/newsletter/subscribe", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, source: "book", website, formToken }),
-          })).catch(() => {});
+            body: JSON.stringify({ email, source: "book", website, formToken, turnstileToken }),
+          })).catch(() => {}).finally(turnstile.reset);
           toast({
             title: "You're on the list!",
             description: "We'll notify you when Lab Management 101 launches.",
@@ -72,12 +81,14 @@ function NotifyForm() {
         />
         <button
           type="submit"
+          disabled={waiting}
           className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap"
         >
           Notify Me
         </button>
         <NewsletterHoneypot />
       </form>
+      <NewsletterTurnstile turnstile={turnstile} className="mt-3 justify-center" />
     </div>
   );
 }

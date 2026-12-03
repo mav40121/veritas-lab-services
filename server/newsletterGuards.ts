@@ -150,7 +150,110 @@ export function countNewsletterFormToken(outcome: NewsletterFormTokenRefusal | n
   formTokenCounts[outcome ?? "passed"]++;
 }
 
+// NL3 (Michael 2026-12-03, Q4 option 1): the form token stopped none of the bots (since 00:12Z on 12/3 it passed 122 and
+// refused 0; about 4 an hour, no name, mostly real people's addresses). They load our page in a real browser and get a
+// token. Cloudflare Turnstile, Cloudflare's free bot check, runs in the page (client/src/components/NewsletterTurnstile.tsx); the
+// form sends its answer as turnstileToken and this asks Cloudflare's siteverify whether it passed, for this widget action
+// on our own host. On only when TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are both set; either unset, the check is
+// skipped and the forms render as before. The secret goes nowhere but the body of the siteverify POST: never logged, never
+// in a reply. Anything but a pass (no token, a failed one, another action or host, Cloudflare unreachable) gets the same
+// answer a real signup gets and no row, as the guards above. tests/integration/newsletter-turnstile.test.ts pins it.
+
+/** The body field a signup form sends its Turnstile answer in. */
+export const NEWSLETTER_TURNSTILE_FIELD = "turnstileToken";
+/** The action every signup widget renders with; a token made for another action is refused. */
+export const NEWSLETTER_TURNSTILE_ACTION = "newsletter";
+/** Cloudflare doesn't answer within this, the signup is refused as unreachable. */
+export const NEWSLETTER_TURNSTILE_TIMEOUT_MS = 5000;
+const TURNSTILE_HOSTS = ["www.veritaslabservices.com", "veritaslabservices.com"];
+const TURNSTILE_LOCAL_HOSTS = ["localhost", "127.0.0.1"]; // only when NODE_ENV isn't production
+const CLOUDFLARE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+let siteverifyUrl = CLOUDFLARE_SITEVERIFY_URL;
+
+/** Tests point the check at a local stand-in for Cloudflare. Null puts Cloudflare's own URL back. */
+export function setTurnstileSiteverifyUrl(url: string | null): void {
+  siteverifyUrl = url || CLOUDFLARE_SITEVERIFY_URL;
+}
+
+// Cloudflare's published test secrets (developers.cloudflare.com/turnstile/troubleshooting/testing). They accept only
+// Cloudflare's dummy token, and their answer has no action and the hostname example.com, so with one of them the action and
+// hostname checks are skipped: that is the only way a local build on the test keys can store a row. The boot line says so.
+const CLOUDFLARE_TEST_SECRETS = new Set([
+  "1x0000000000000000000000000000000AA",
+  "2x0000000000000000000000000000000AA",
+  "3x0000000000000000000000000000000AA",
+]);
+const CLOUDFLARE_TEST_SITE_KEY = /^[123]x0{20}(AA|AB|BB|FF)$/;
+
+// Read at every request, so a key set or removed in Railway takes effect at the restart with no rebuild.
+function turnstileKeys(): { siteKey: string; secret: string } | null {
+  const siteKey = (process.env.TURNSTILE_SITE_KEY || "").trim();
+  const secret = (process.env.TURNSTILE_SECRET_KEY || "").trim();
+  return siteKey && secret ? { siteKey, secret } : null;
+}
+
+/** The public site key the signup forms render the widget with (GET /api/newsletter/form-token), or null when off. */
+export function turnstileSiteKey(): string | null {
+  return turnstileKeys()?.siteKey ?? null;
+}
+
+/** One line for the boot log: on or off, and whether the keys are Cloudflare's test keys. Never a key value. */
+export function turnstileBootLine(): string {
+  const keys = turnstileKeys();
+  if (!keys) return "[newsletter] Turnstile is off (TURNSTILE_SITE_KEY or TURNSTILE_SECRET_KEY unset): signups skip the Cloudflare check";
+  const testSecret = CLOUDFLARE_TEST_SECRETS.has(keys.secret);
+  const testSite = CLOUDFLARE_TEST_SITE_KEY.test(keys.siteKey);
+  if (testSecret !== testSite) return "[newsletter] Turnstile is on, but one key is a Cloudflare test key and the other is not: no signup will pass";
+  if (testSecret) return "[newsletter] Turnstile is on with Cloudflare's test keys: the dummy token passes, so this is for local testing only";
+  return "[newsletter] Turnstile is on: signups need a Cloudflare Turnstile pass";
+}
+
+export type NewsletterTurnstileOutcome = "passed" | "missing" | "failed" | "wrongAction" | "wrongHost" | "unreachable";
+
+/**
+ * Null when Turnstile is off. Otherwise asks Cloudflare's siteverify about the form's token (5-second timeout) and says
+ * whether it passed or why not. Never throws, and sends nothing but the secret and the token (no IP).
+ */
+export async function checkNewsletterTurnstile(token: unknown): Promise<NewsletterTurnstileOutcome | null> {
+  const keys = turnstileKeys();
+  if (!keys) return null;
+  if (typeof token !== "string" || token.trim() === "") return "missing";
+  if (token.length > 2048) return "failed"; // Cloudflare's own limit on a token
+  let data: any = null;
+  try {
+    const r = await fetch(siteverifyUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ secret: keys.secret, response: token }).toString(),
+      signal: AbortSignal.timeout(NEWSLETTER_TURNSTILE_TIMEOUT_MS),
+    });
+    data = await r.json().catch(() => null);
+  } catch {
+    return "unreachable";
+  }
+  if (!data || typeof data.success !== "boolean") return "unreachable";
+  if (data.success !== true) return "failed";
+  if (CLOUDFLARE_TEST_SECRETS.has(keys.secret)) return "passed";
+  if (data.action !== NEWSLETTER_TURNSTILE_ACTION) return "wrongAction";
+  const host = String(data.hostname || "").toLowerCase();
+  const hosts = process.env.NODE_ENV === "production" ? TURNSTILE_HOSTS : [...TURNSTILE_HOSTS, ...TURNSTILE_LOCAL_HOSTS];
+  if (!hosts.includes(host)) return "wrongHost";
+  return "passed";
+}
+
+// Like the form token counts: by outcome since this process started, no address, no IP, no token.
+const turnstileCounts: Record<NewsletterTurnstileOutcome, number> = { passed: 0, missing: 0, failed: 0, wrongAction: 0, wrongHost: 0, unreachable: 0 };
+
+export function countNewsletterTurnstile(outcome: NewsletterTurnstileOutcome): void {
+  turnstileCounts[outcome]++;
+}
+
 export function newsletterGuardCounts() {
   const refused = Object.entries(formTokenCounts).filter(([k]) => k !== "passed").reduce((n, [, v]) => n + v, 0);
-  return { since: countsSince, formToken: { ...formTokenCounts, refused } };
+  const turnstileRefused = Object.entries(turnstileCounts).filter(([k]) => k !== "passed").reduce((n, [, v]) => n + v, 0);
+  return {
+    since: countsSince,
+    formToken: { ...formTokenCounts, refused },
+    turnstile: { on: turnstileKeys() !== null, ...turnstileCounts, refused: turnstileRefused },
+  };
 }

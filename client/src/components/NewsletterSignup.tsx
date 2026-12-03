@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { CheckCircle2, Mail, Loader2 } from "lucide-react";
 import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneypot";
 import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
+import { NewsletterTurnstile, useNewsletterTurnstile } from "@/components/NewsletterTurnstile";
 
 interface NewsletterSignupProps {
   variant?: "inline" | "card" | "banner";
@@ -16,6 +17,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error" | "exists">("idle");
   const [errorMsg, setErrorMsg] = useState("");
   useNewsletterFormToken();
+  const turnstile = useNewsletterTurnstile();
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -24,11 +26,12 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
     setStatus("loading");
     try {
       const formToken = await newsletterFormToken();
+      const turnstileToken = await turnstile.token();
       const res = await fetch("/api/newsletter/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), name: name.trim() || undefined, source, website, formToken }),
-      });
+        body: JSON.stringify({ email: email.trim(), name: name.trim() || undefined, source, website, formToken, turnstileToken }),
+      }).finally(turnstile.reset);
       const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.error || "Something went wrong.");
@@ -98,6 +101,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
           </Button>
           <NewsletterHoneypot />
         </form>
+        <NewsletterTurnstile turnstile={turnstile} className="mt-3 justify-center" />
         {status === "error" && <p className="text-red-300 text-xs mt-2">{errorMsg}</p>}
         <p className="text-xs text-primary-foreground/50 mt-3">Join lab directors and quality managers across the country.</p>
       </div>
@@ -129,6 +133,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
               </Button>
               <NewsletterHoneypot />
             </form>
+            <NewsletterTurnstile turnstile={turnstile} className="mt-2" />
             {status === "error" && <p className="text-red-500 text-xs mt-1">{errorMsg}</p>}
           </div>
         </div>
@@ -167,6 +172,7 @@ export function NewsletterSignup({ variant = "card", source = "website" }: Newsl
         </Button>
         <NewsletterHoneypot />
       </form>
+      <NewsletterTurnstile turnstile={turnstile} className="mt-2 justify-center" />
       {status === "error" && <p className="text-red-500 text-xs mt-2">{errorMsg}</p>}
       <p className="text-xs text-muted-foreground text-center mt-2">Join lab directors and quality managers across the country.</p>
     </div>

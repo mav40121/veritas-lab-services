@@ -11,14 +11,21 @@ const MIN_AGE_MS = 3 * 1000 + 250; // the server refuses one under 3 seconds; a 
 
 let held: { token: string; receivedAt: number } | null = null;
 let inFlight: Promise<void> | null = null;
+let tried = false;
+// NL3: the same reply carries the public Cloudflare Turnstile site key (null when Turnstile is off), read at run time.
+let turnstileSiteKey: string | null = null;
 
 const fresh = () => !!held && Date.now() - held.receivedAt < REFRESH_AFTER_MS;
 
 function fetchToken(): Promise<void> {
+  tried = true;
   inFlight ??= fetch("/api/newsletter/form-token", { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
-      if (d && typeof d.token === "string") held = { token: d.token, receivedAt: Date.now() };
+      if (d && typeof d.token === "string") {
+        held = { token: d.token, receivedAt: Date.now() };
+        turnstileSiteKey = typeof d.turnstileSiteKey === "string" && d.turnstileSiteKey ? d.turnstileSiteKey : null;
+      }
     })
     .catch(() => {})
     .finally(() => {
@@ -46,4 +53,14 @@ export async function newsletterFormToken(): Promise<string | undefined> {
   const wait = MIN_AGE_MS - (Date.now() - held.receivedAt);
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
   return held.token;
+}
+
+/**
+ * The Turnstile site key from the last token reply, null when Turnstile is off or no reply has come. Waits for a fetch in
+ * flight, and starts one only when none was ever made, so a failed fetch is tried again at submit, not here.
+ */
+export async function newsletterTurnstileSiteKey(): Promise<string | null> {
+  if (!tried) void fetchToken();
+  if (inFlight) await inFlight;
+  return turnstileSiteKey;
 }

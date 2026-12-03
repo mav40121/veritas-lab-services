@@ -5,6 +5,7 @@ import { CheckCircle2, Download, FileText } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
 import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneypot";
 import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
+import { NewsletterTurnstile, useNewsletterTurnstile } from "@/components/NewsletterTurnstile";
 
 // Contextual, page-specific email-gated content upgrade (lead-capture
 // experiment, handoff 2026-07-29). Reuses the existing /api/newsletter/subscribe
@@ -29,6 +30,7 @@ export function ContentUpgrade({
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
   useNewsletterFormToken();
+  const turnstile = useNewsletterTurnstile();
 
   const triggerDownload = () => {
     const a = document.createElement("a");
@@ -47,11 +49,12 @@ export function ContentUpgrade({
     setStatus("loading");
     try {
       const formToken = await newsletterFormToken();
+      const turnstileToken = await turnstile.token();
       const res = await fetch("/api/newsletter/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), source, website, formToken }),
-      });
+        body: JSON.stringify({ email: email.trim(), source, website, formToken, turnstileToken }),
+      }).finally(turnstile.reset);
       if (!res.ok) throw new Error("subscribe failed");
       trackEvent("lead_capture", { source });
       triggerDownload();
@@ -96,6 +99,7 @@ export function ContentUpgrade({
         </Button>
         <NewsletterHoneypot />
       </form>
+      <NewsletterTurnstile turnstile={turnstile} className="mt-2" />
       {status === "error" && (
         <p className="text-xs text-destructive mt-2">Please enter a valid email and try again.</p>
       )}
