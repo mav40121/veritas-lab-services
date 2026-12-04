@@ -116,6 +116,26 @@ const complexityLabel = (c?: string | null): string => {
   return c ? String(c) : "";
 };
 
+/** A person's status on the register, from the shared walk and the clearance (the read-only API reads the same words, B19). */
+export function registerPersonStatus(bucket: string, cleared: boolean): string {
+  if (bucket === "overdue") return "Overdue";
+  if (!cleared) return "Not cleared";
+  if (bucket === "dueSoon30") return "Due within 30 days";
+  if (bucket === "dueSoon90") return "Due within 90 days";
+  return "Compliant";
+}
+
+/** One method's status on the register's By Method sheet, from its own clock on the lab's day (B19 reads it too). */
+export function registerMethodStatus(m: PersonMethodClock, todayIso: string): string {
+  const c = m.clock;
+  const days = c.nextDue?.targetDate ? Math.round((Date.parse(`${c.nextDue.targetDate}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86400000) : null;
+  return !m.signed ? "Initial not signed"
+    : c.needsRemediation ? "Remediation open"
+    : c.overdue ? "Overdue"
+    : days != null && days <= 30 ? "Due within 30 days"
+    : days != null && days <= 90 ? "Due within 90 days" : "Current";
+}
+
 export function buildCompetencyRegisterRows(
   input: { employees: RegisterEmployeeInput[]; testSystems: Map<number, string[]>; events: RegisterEventInput[]; nys: boolean; methods?: Map<number, PersonMethodClock[]> },
   today: Date,
@@ -137,12 +157,7 @@ export function buildCompetencyRegisterRows(
     // run hire-anchored dates and keep the stored value.
     const firstAnnualDue = waived ? WAIVED_NA
       : ymd(e.first_annual_due_at) ?? (initial && !input.nys ? addMonthsIso(initial, 12) : null);
-    let status: string;
-    if (st.bucket === "overdue") status = "Overdue";
-    else if (!clr.cleared) status = "Not cleared";
-    else if (st.bucket === "dueSoon30") status = "Due within 30 days";
-    else if (st.bucket === "dueSoon90") status = "Due within 90 days";
-    else status = "Compliant";
+    const status = registerPersonStatus(st.bucket, clr.cleared);
     const recordedAs = e.recorded_as === "existing" ? "Existing staff" : e.recorded_as === "new_hire" ? "New hire" : "Not set";
     return {
       name,
@@ -178,12 +193,7 @@ export function buildCompetencyRegisterRows(
     for (const m of input.methods?.get(e.id) || []) {
       const c = m.clock;
       const last = c.last;
-      const days = c.nextDue?.targetDate ? Math.round((Date.parse(`${c.nextDue.targetDate}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86400000) : null;
-      const status = !m.signed ? "Initial not signed"
-        : c.needsRemediation ? "Remediation open"
-        : c.overdue ? "Overdue"
-        : days != null && days <= 30 ? "Due within 30 days"
-        : days != null && days <= 90 ? "Due within 90 days" : "Current";
+      const status = registerMethodStatus(m, todayIso);
       byMethod.push({
         name: nameById.get(e.id) || personName(e),
         method: m.name,

@@ -11537,3 +11537,68 @@ sqlite.exec(`
   ]);
   addMissing("ecfr_clia_alerts", sqlite.prepare("PRAGMA table_info(ecfr_clia_alerts)").all() as { name: string }[], [["check_id", "INTEGER"], ["ecfr_as_of", "TEXT"], ["item", "TEXT"], ["subject", "TEXT"], ["sent_to", "TEXT"]]);
 }
+
+// The read-only API for a health system's own systems (B19, 2026-12-04; server/apiKeys.ts, server/apiV1.ts). An organization's
+// owner makes an API key; it reads the organization's laboratories (all of them, or the ones chosen in api_key_labs) under
+// /api/v1/ and nothing else. The key itself is shown once and never stored: key_hash is its SHA-256, key_prefix its first
+// characters for the list. created_signed_with / revoked_signed_with say how the owner's password (or hospital sign-in) was asked
+// again. api_key_uses is the use log: one row per request a known key makes (key id, route, laboratory, answer, time). No foreign
+// keys, as with B16a's tables; the lab purge and the customer purge clear these rows by literal statements. NEW DB TABLE RULE:
+// CREATE + PRAGMA-checked ALTERs below.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    organization_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    key_prefix TEXT NOT NULL,
+    key_hash TEXT NOT NULL,
+    lab_scope TEXT NOT NULL DEFAULT 'all',
+    created_by_user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    created_signed_with TEXT,
+    expires_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at TEXT,
+    revoked_by_user_id INTEGER,
+    revoked_signed_with TEXT
+  );
+  CREATE TABLE IF NOT EXISTS api_key_labs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    api_key_id INTEGER NOT NULL,
+    lab_id INTEGER NOT NULL,
+    UNIQUE(api_key_id, lab_id)
+  );
+  CREATE TABLE IF NOT EXISTS api_key_uses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    api_key_id INTEGER NOT NULL,
+    organization_id INTEGER,
+    lab_id INTEGER,
+    method TEXT NOT NULL,
+    route TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    ip_address TEXT,
+    used_at TEXT NOT NULL
+  );
+`);
+{
+  const addMissing = (table: string, rows: { name: string }[], required: Array<[string, string]>) => {
+    const have = rows.map((c) => c.name);
+    for (const [c, ddl] of required) if (!have.includes(c)) { try { sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${ddl}`); } catch {} }
+  };
+  addMissing("api_keys", sqlite.prepare("PRAGMA table_info(api_keys)").all() as { name: string }[], [
+    ["organization_id", "INTEGER NOT NULL DEFAULT 0"], ["name", "TEXT NOT NULL DEFAULT ''"], ["key_prefix", "TEXT NOT NULL DEFAULT ''"],
+    ["key_hash", "TEXT NOT NULL DEFAULT ''"], ["lab_scope", "TEXT NOT NULL DEFAULT 'all'"], ["created_by_user_id", "INTEGER NOT NULL DEFAULT 0"],
+    ["created_at", "TEXT"], ["created_signed_with", "TEXT"], ["expires_at", "TEXT"], ["last_used_at", "TEXT"], ["revoked_at", "TEXT"],
+    ["revoked_by_user_id", "INTEGER"], ["revoked_signed_with", "TEXT"],
+  ]);
+  addMissing("api_key_labs", sqlite.prepare("PRAGMA table_info(api_key_labs)").all() as { name: string }[], [["api_key_id", "INTEGER NOT NULL DEFAULT 0"], ["lab_id", "INTEGER NOT NULL DEFAULT 0"]]);
+  addMissing("api_key_uses", sqlite.prepare("PRAGMA table_info(api_key_uses)").all() as { name: string }[], [
+    ["api_key_id", "INTEGER NOT NULL DEFAULT 0"], ["organization_id", "INTEGER"], ["lab_id", "INTEGER"], ["method", "TEXT NOT NULL DEFAULT ''"],
+    ["route", "TEXT NOT NULL DEFAULT ''"], ["status", "INTEGER NOT NULL DEFAULT 0"], ["ip_address", "TEXT"], ["used_at", "TEXT"],
+  ]);
+}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_keys_org ON api_keys(organization_id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(key_prefix)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_key_labs_lab ON api_key_labs(lab_id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_key_uses_key ON api_key_uses(api_key_id, used_at)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_key_uses_lab ON api_key_uses(lab_id)`); } catch {}

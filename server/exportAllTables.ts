@@ -367,6 +367,12 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   // They belong to the organization or that person, not to any one lab, and hold no lab record.
   rollup_groups: exclude("A readiness roll-up grouping that belongs to an organization or one person's network, not to one lab."),
   rollup_group_labs: exclude("Which labs a roll-up grouping holds; the grouping belongs to an organization or one person, not to one lab."),
+  // The read-only API (B19, server/apiKeys.ts): an organization's API keys hold a key's hash, a sign-in secret, and are never
+  // exported; which labs a key reaches belongs to the organization's key. Each request a key made in this lab is the lab's
+  // access log, beside record_views (no key, no hash: the key's id, route, answer, address and time).
+  api_keys: exclude("An organization's API keys: each holds a key's hash, a sign-in secret. Never exported."),
+  api_key_labs: exclude("Which labs an organization's API key reaches; the key belongs to the organization, not to one lab."),
+  api_key_uses: lab("Access log"),
   contact_messages: exclude(VLS_BUSINESS),
   discount_codes: exclude(VLS_BUSINESS),
   founding_lab_applications: exclude(VLS_BUSINESS),

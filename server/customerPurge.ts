@@ -109,6 +109,8 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
     OR id IN (SELECT completed_result_id FROM competency_quiz_assignments WHERE lab_id ${IN("labs")})
     OR employee_id IN (SELECT id FROM competency_employees WHERE ${LAB_OR_OWNER("user_id")})`),
   scan_events: del(`account_id ${IN("accounts")} OR inventory_item_id IN (SELECT id FROM inventory_items WHERE ${LAB_OR_OWNER("account_id")})`),
+  // B19: an API key's use log goes with the lab it read, and every line of the organization's keys (a list of labs has no lab).
+  api_key_uses: del(`lab_id ${IN("labs")} OR organization_id ${IN("orgs")} OR api_key_id IN (SELECT id FROM api_keys WHERE organization_id ${IN("orgs")})`),
 };
 
 /** A rule for every table the export leaves out. */
@@ -135,6 +137,9 @@ export const PURGE_EXCLUDED: Record<string, PurgeRule> = {
   // Roll-up groups: the customer's own groupings go, and any grouping's rows naming the customer's labs go with them.
   rollup_groups: del(`organization_id ${IN("orgs")} OR owner_user_id ${IN("people")}`),
   rollup_group_labs: del(`lab_id ${IN("labs")} OR group_id IN (SELECT id FROM rollup_groups WHERE organization_id ${IN("orgs")} OR owner_user_id ${IN("people")})`),
+  // B19: an organization's API keys go with the organization; which labs a key reaches goes with the key and with the lab.
+  api_keys: del(`organization_id ${IN("orgs")}`),
+  api_key_labs: del(`lab_id ${IN("labs")} OR api_key_id IN (SELECT id FROM api_keys WHERE organization_id ${IN("orgs")})`),
   // An organization's quality indicators and their versions go with the organization; a laboratory's own numbers go with the lab.
   org_quality_indicators: del(`organization_id ${IN("orgs")}`),
   org_quality_indicator_versions: del(`indicator_id IN (SELECT id FROM org_quality_indicators WHERE organization_id ${IN("orgs")})`),

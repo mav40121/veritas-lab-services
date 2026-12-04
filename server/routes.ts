@@ -331,6 +331,8 @@ import { accountChangeRefusal, emailChangedNotice } from "./memberAccountControl
 import { computeLabReadiness } from "./labReadiness";
 import { openFindingsAcrossLabs } from "./systemFindings";
 import { registerCrossLabRoutes } from "./crossLabMenu";
+import { registerApiKeyRoutes } from "./apiKeys";
+import { registerApiV1Routes } from "./apiV1";
 import { ptSummaryForLab } from "./ptSummary";
 import { policyComplianceHeadline, policyOverdueDocuments, policyDueSoonDocuments } from "./policyComplianceCounts";
 import { scanStatusCounts } from "./veritascanCounts";
@@ -32114,6 +32116,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // The test menu and the missing verification studies across labs (B23, 2026-12-03; server/crossLabMenu.ts): the same
   // system leader and the same labs as the findings list above, read only, each with an Excel twin.
   registerCrossLabRoutes(app, { authMiddleware, sqlite: () => (db as any).$client, rollupLabsForRequest });
+  // The read-only API for a health system's own systems (B19, 2026-12-04): an organization's owner makes an API key on the API
+  // access page (server/apiKeys.ts), and the key reads the organization's laboratories under /api/v1/ (server/apiV1.ts), on the
+  // same plan allowlist as the roll-up above. A key opens nothing else, and a sign-in session opens nothing under /api/v1/.
+  registerApiKeyRoutes(app, { authMiddleware, sqlite: () => (db as any).$client, planOk: readinessPlanOk });
+  registerApiV1Routes(app, { sqlite: () => (db as any).$client, planOk: readinessPlanOk });
 
   // Roll-up groups, Phase 1 (Michael 2026-11-16; server/rollupGroups.ts): named groups of labs the command center above is
   // broken out by (a region, a consultant's labs). Presentation only: a group never opens a lab to anyone, and every read is
@@ -37857,6 +37864,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM competency_trainings WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM competency_training_checklist_items WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM competency_training_checklist_versions WHERE lab_id = ?").run(id);
+      // B19: the lab leaves every API key's chosen laboratories, and its lines of the keys' use log go (the keys themselves stay).
+      // No foreign key to labs either; above the block below for the same reason.
+      sqlite.prepare("DELETE FROM api_key_labs WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM api_key_uses WHERE lab_id = ?").run(id);
       // Defensive: clear every lab-scoped child of labs before deleting the lab.
       // These are all no-ops here (the 409 guard above rejects any non-empty lab),
       // but they make this DELETE FROM labs safe by construction and keep the

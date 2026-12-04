@@ -124,6 +124,8 @@ const SystemFindingsPage = lazy(() => import("@/pages/SystemFindingsPage"));
 const SystemQualityPage = lazy(() => import("@/pages/SystemQualityPage"));
 const SystemTestMenuPage = lazy(() => import("@/pages/SystemTestMenuPage"));
 const SystemDocumentsPage = lazy(() => import("@/pages/SystemDocumentsPage"));
+const ApiAccessPage = lazy(() => import("@/pages/ApiAccessPage"));
+const ApiDocsPage = lazy(() => import("@/pages/ApiDocsPage"));
 const DigestPage = lazy(() => import("@/pages/DigestPage"));
 const SystemRepositoryPage = lazy(() => import("@/pages/SystemRepositoryPage"));
 const VeritaQCDailyReviewPage = lazy(() => import("@/pages/VeritaQCDailyReviewPage"));
@@ -545,6 +547,8 @@ function AppContent() {
           <Route path="/readiness/quality">{wrapLegacy(SystemQualityPage)}</Route>
           <Route path="/readiness/test-menu">{wrapLegacy(SystemTestMenuPage)}</Route>
           <Route path="/readiness/system-documents">{wrapLegacy(SystemDocumentsPage)}</Route>
+          <Route path="/readiness/api-access">{wrapLegacy(ApiAccessPage)}</Route>
+          <Route path="/readiness/api-docs">{wrapLegacy(ApiDocsPage)}</Route>
           <Route path="/readiness">{wrapLegacy(ReadinessDashboardPage)}</Route>
           {/* The nav's Compliance Digest entry off a lab page: resolves the active lab, as /readiness does. */}
           <Route path="/digest">{wrapLegacy(DigestPage)}</Route>
@@ -658,6 +662,9 @@ function AppContent() {
           <Route path="/labs/:labId/readiness/test-menu" component={SystemTestMenuPage} />
           {/* The system's controlled documents across its labs, by the roll-up's own access (server/policySharedDocuments.ts). */}
           <Route path="/labs/:labId/readiness/system-documents" component={SystemDocumentsPage} />
+          {/* The read-only API (B19): an organization's owner makes and revokes keys, and reads how to use them (server/apiKeys.ts). */}
+          <Route path="/labs/:labId/readiness/api-access" component={ApiAccessPage} />
+          <Route path="/labs/:labId/readiness/api-docs" component={ApiDocsPage} />
           <Route path="/labs/:labId/readiness" component={ReadinessDashboardPage} />
           {/* Compliance digest (Q281 = 1, PR 4): reached from Inspection Readiness; not a module. */}
           <Route path="/labs/:labId/digest/:issueId" component={DigestPage} />

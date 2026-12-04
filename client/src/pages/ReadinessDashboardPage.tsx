@@ -8,7 +8,7 @@ import { useMemberships } from "@/hooks/useMemberships";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Building2, Gauge, Lock, CheckCircle2, AlertTriangle, XCircle, Newspaper, CircleDashed, ListChecks, BarChart3, FlaskConical, ClipboardX } from "lucide-react";
+import { Building2, Gauge, Lock, CheckCircle2, AlertTriangle, XCircle, Newspaper, CircleDashed, ListChecks, BarChart3, FlaskConical, ClipboardX, KeyRound } from "lucide-react";
 import { summarizeRollup, badModules, groupsInRollup, filterRollupByGroup, groupSections, moduleWork, moduleCount, onlyUndated, ROLLUP_GROUP_KIND_LABEL, type RollupStatus } from "@/lib/readinessRollup";
 import { RollupGroupsDialog, type RollupGroupsData } from "@/components/RollupGroupsDialog";
 
@@ -70,11 +70,16 @@ export default function ReadinessDashboardPage() {
   const [groupFilter, setGroupFilter] = useState<"all" | "none" | number>("all");
   const [breakout, setBreakout] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  // B19: an organization's owner gets the API access button (the server answers the key list to owners only).
+  const [apiOwner, setApiOwner] = useState(false);
 
   async function loadGroups() {
     try {
       const gRes = await fetch(`${API_BASE}/api/rollup-groups`, { headers: authHeaders() });
-      if (gRes.ok) setGroupsData(await gRes.json());
+      if (!gRes.ok) return;
+      const g: RollupGroupsData = await gRes.json();
+      setGroupsData(g);
+      if (g.can_build.organizations.length) setApiOwner((await fetch(`${API_BASE}/api/api-keys`, { headers: authHeaders() })).ok);
     } catch { /* groups are an extra; the roll-up stands without them */ }
   }
 
@@ -296,6 +301,12 @@ export default function ReadinessDashboardPage() {
                       <Button asChild size="sm" variant="outline" data-testid="crosslab-missing-link">
                         <Link href={`/labs/${activeLabId}/readiness/test-menu?${["view=missing", findingsQuery].filter(Boolean).join("&")}`}><ClipboardX className="h-4 w-4 mr-1.5" />Missing studies</Link>
                       </Button>
+                      {/* B19: the organization's API keys, for its owners only (server/apiKeys.ts). */}
+                      {apiOwner && (
+                        <Button asChild size="sm" variant="outline" data-testid="api-access-link">
+                          <Link href={`/labs/${activeLabId}/readiness/api-access`}><KeyRound className="h-4 w-4 mr-1.5" />API access</Link>
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>
