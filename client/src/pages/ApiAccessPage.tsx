@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import {
-  API_KEY_EXPIRY_CHOICES, API_KEY_EXPIRY_DAYS_DEFAULT, API_KEY_NAME_MAX, API_RATE_LIMIT_PER_MINUTE, type ApiKeyView,
+  API_KEY_EXPIRY_CHOICES, API_KEY_EXPIRY_DAYS_DEFAULT, API_KEY_NAME_MAX, API_ORG_RATE_LIMIT_PER_MINUTE, API_RATE_LIMIT_PER_MINUTE, type ApiKeyView,
 } from "@shared/apiAccess";
 
 interface OrgKeys { id: number; name: string; labs: { id: number; name: string; clia_number: string | null }[]; keys: ApiKeyView[] }
@@ -132,7 +132,7 @@ export default function ApiAccessPage() {
             </Card>
           ))}
           <p className="text-xs text-muted-foreground">
-            A key lasts up to two years and stops at once when revoked. Each key may make {API_RATE_LIMIT_PER_MINUTE} requests a minute.
+            A key lasts up to two years and stops at once when revoked. Each key may make {API_RATE_LIMIT_PER_MINUTE} requests a minute, and the organization's keys {API_ORG_RATE_LIMIT_PER_MINUTE} between them.
             Every use is recorded with the key, the endpoint and the time. A key keeps working if the person who made it stops being an
             owner; any owner of the organization can revoke it.
           </p>

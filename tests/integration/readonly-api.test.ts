@@ -25,6 +25,9 @@
 //   7. audit: make and revoke write audit_log rows (no key, no hash); every request a known key makes writes an api_key_uses
 //      row (key, route, lab, answer, time) and last_used_at
 //   8. nothing else changes and nothing leaks: another organization's records and any account name never appear in an answer
+//  10. the security review's fixes (2026-12-04): a revoked, expired or orphaned key counts against its address and writes one
+//      use-log row a minute at most; the address limit reads the last X-Forwarded-For entry and never holds back a good key; one
+//      organization's keys share 120 requests a minute; competency and coverage are cached 60 seconds per organization and lab
 //   9. purge and export: the three tables are classified; the orphan-lab purge and the organization's customer purge take
 //      their rows; the key hash is never exported
 // Run: rm -f .tmp-readonly-api.db && DB_PATH=.tmp-readonly-api.db JWT_SECRET=test-jwt-secret ADMIN_SECRET=test-admin-secret STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_dummy npx tsx tests/integration/readonly-api.test.ts
@@ -44,12 +47,18 @@ async function main() {
   const { db } = await import("../../server/db");
   const { registerRoutes } = await import("../../server/routes");
   const { withLabClock, labToday, addLabDays } = await import("../../server/dateLocal");
-  const { API_ENDPOINTS, API_KEY_PATTERN, API_RATE_LIMIT_PER_MINUTE, API_FAILED_AUTH_PER_MINUTE } = await import("../../shared/apiAccess");
+  const { API_ENDPOINTS, API_KEY_PATTERN, API_RATE_LIMIT_PER_MINUTE, API_ORG_RATE_LIMIT_PER_MINUTE, API_FAILED_AUTH_PER_MINUTE } = await import("../../shared/apiAccess");
   const { buildCompetencyRegisterRows } = await import("../../server/competencyRegisterExcel");
   const { labMethodClocks } = await import("../../server/competencyReminders");
   const { EXPORT_TABLES } = await import("../../server/exportAllTables");
   const { purgeRule, planCustomerPurge, applyCustomerPurge } = await import("../../server/customerPurge");
   const bcrypt = (await import("bcryptjs")).default;
+  // The limits and the cache are minute windows on Date.now(); each section that counts starts a new minute by moving the clock
+  // ahead, so no section depends on how fast the one before it ran.
+  const realNow = Date.now.bind(Date);
+  let shiftMs = 0;
+  Date.now = () => realNow() + shiftMs;
+  const nextMinute = () => { shiftMs += 61_000; };
   const sqlite = (db as any).$client;
   sqlite.pragma("foreign_keys = OFF");
   const cols = (t: string) => sqlite.prepare(`PRAGMA table_info(${t})`).all() as { name: string; notnull: number; dflt_value: any }[];
@@ -244,6 +253,7 @@ async function main() {
       JSON.stringify(audits));
 
     // ── 2. Every endpoint's shape ──
+    nextMinute();
     const snap0 = snapshot();
     const labs = await v1("/api/v1/labs", K1);
     const x1 = (labs.j.data || []).find((l: any) => l.id === X1);
@@ -325,6 +335,7 @@ async function main() {
     const snap1 = snapshot();
 
     // ── 3. Reach ──
+    nextMinute();
     const out = await Promise.all([Y1, XT, XR, XRET, S1, Z1, 999999].map((id) => v1(`/api/v1/labs/${id}/findings`, K1)));
     const odd = await Promise.all(["abc", "-1", `${X1}x`].map((id) => v1(`/api/v1/labs/${id}/readiness`, K1)));
     check("3a. a lab the key doesn't reach answers 404 LAB_NOT_FOUND, the same as one that doesn't exist: another organization's, a trial that ended, a repository, retired, standalone, off-plan, unknown, malformed",
@@ -341,6 +352,7 @@ async function main() {
     check("3d. another organization's key reads only its own lab, and X1 is 404 to it", made2.s === 201 && ids(...ky.j.data.map((l: any) => l.id)) === ids(Y1) && kyX1.s === 404, `${show(ky)} | ${show(kyX1)}`);
 
     // ── 4. Who ──
+    nextMinute();
     const viaSession = await v1("/api/v1/labs", tok(OWNER), { ip: "198.51.100.4" });
     const viaGarbage = await v1("/api/v1/labs", "garbage", { ip: "198.51.100.4" });
     const viaUnknown = await v1("/api/v1/labs", `vla_${"A".repeat(43)}`, { ip: "198.51.100.4" });
@@ -369,6 +381,7 @@ async function main() {
     check("4d. a path that isn't an endpoint answers 404 JSON, never the app's page; HEAD reads as GET", unknown.s === 404 && unknown.j.code === "NOT_FOUND" && root.s === 404 && head.s === 200, `${show(unknown)} | ${show(root)} | ${head.s}`);
 
     // ── 5. Revoke and expiry ──
+    nextMinute();
     const twoId = Number(twoYears.j.api_key.id), K3: string = twoYears.j.key;
     const rvNoPw = await revoke(OWNER, ORG1, twoId, { typedName: "Pat Quillon" });
     const rvWrong = await revoke(OWNER, ORG1, twoId, { typedName: "Pat Quillon", password: "nope" });
@@ -403,15 +416,18 @@ async function main() {
       makerGone.s === 200 && makerList.s === 403 && k4ok.s === 200 && k4gone.s === 401 && k4gone.j.code === "API_KEY_INVALID", `${show(makerGone)} | ${show(makerList)} | ${show(k4ok)} | ${show(k4gone)}`);
 
     // ── 6. Rate limit ──
+    nextMinute();
     const fresh = await make(OWNER, ORG1, { name: "Busy system" });
     const KR: string = fresh.j.key;
     let firstRefused = 0;
     for (let i = 1; i <= API_RATE_LIMIT_PER_MINUTE; i++) { const r = await v1("/api/v1/labs", KR); if (r.s !== 200 && !firstRefused) firstRefused = i; }
     const over = await v1("/api/v1/labs", KR), other = await v1("/api/v1/labs", K1);
+    let more429 = 0;
+    for (let i = 0; i < 40; i++) if ((await v1("/api/v1/labs", KR)).s === 429) more429++;
     const retry = Number(over.h.get("retry-after"));
     const logged429 = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM api_key_uses WHERE api_key_id = ? AND status = 429").get(fresh.j.api_key.id) as any).n);
-    check(`6a. ${API_RATE_LIMIT_PER_MINUTE} requests in a minute pass; the next answers 429 RATE_LIMITED with Retry-After (1 to 60 seconds), logged; another key is unaffected`,
-      firstRefused === 0 && over.s === 429 && over.j.code === "RATE_LIMITED" && retry >= 1 && retry <= 60 && logged429 === 1 && other.s === 200, `${firstRefused} ${show(over)} retry=${retry} logged=${logged429} other=${other.s}`);
+    check(`6a. ${API_RATE_LIMIT_PER_MINUTE} requests in a minute pass; the next answers 429 RATE_LIMITED with Retry-After (1 to 60 seconds); 41 refusals write one row on the use log; another key is unaffected`,
+      firstRefused === 0 && over.s === 429 && over.j.code === "RATE_LIMITED" && retry >= 1 && retry <= 60 && more429 === 40 && logged429 === 1 && other.s === 200, `${firstRefused} ${show(over)} retry=${retry} more=${more429} logged=${logged429} other=${other.s}`);
 
     // ── 7. Audit ──
     const k1Id = Number(k1Row.id);
@@ -421,7 +437,7 @@ async function main() {
     const refusedUse = uses.find((u) => u.route === "/api/v1/labs/:id/findings" && u.status === 404 && u.lab_id === null);
     check("7a. every request a key made is on its use log (route, lab, answer, time, address), refusals too; last_used_at is set; a 405 and a call elsewhere are not a use",
       !!readinessUse && !!refusedUse && uses.every((u) => u.used_at && u.method && u.route.startsWith("/api/v1")) && !uses.some((u) => u.status === 405)
-        && !!k1After?.last_used_at && Date.now() - Date.parse(k1After.last_used_at) < 120000,
+        && !!k1After?.last_used_at && realNow() - Date.parse(k1After.last_used_at) < 120000,
       JSON.stringify(uses.slice(0, 5)));
     const list2 = await session("GET", "/api/api-keys", OWNER);
     const k1Listed = list2.j.organizations[0].keys.find((k: any) => k.id === k1Id);
@@ -432,7 +448,77 @@ async function main() {
     check("8a. reads changed nothing but the use log: records, labs, organizations, keys and audit rows the same before and after section 2's reads", snap0 === snap1, `${snap0} | ${snap1}`);
     check("8b. no answer carries another organization's records, a lab outside the key, or any account's name (only the roster's own names)", !FOREIGN.test(allAnswers) && !NAMES.test(allAnswers), (allAnswers.match(FOREIGN) || allAnswers.match(NAMES) || [""])[0]);
 
+    // ── 10. The security review's three fixes ──
+    // 10a, 10b. A key that can't be used (revoked, expired, orphaned) is counted against its address like a wrong key, and writes at
+    // most one row a minute on its use log.
+    nextMinute();
+    const rowsOfKey = (id: number) => Number((sqlite.prepare("SELECT COUNT(*) AS n FROM api_key_uses WHERE api_key_id = ?").get(id) as any).n);
+    const burst = async (key: string, ip: string, n: number) => {
+      const st: Record<number, number> = {};
+      let first429 = 0;
+      for (let i = 1; i <= n; i++) { const r = await v1("/api/v1/labs", key, { ip }); st[r.s] = (st[r.s] || 0) + 1; if (r.s === 429 && !first429) first429 = i; }
+      return { st, first429 };
+    };
+    const rv0 = rowsOfKey(twoId);
+    const rvBurst = await burst(K3, "203.0.113.30", 300);
+    const rvAdded = rowsOfKey(twoId) - rv0;
+    check(`10a. 300 calls with a revoked key from one address: ${API_FAILED_AUTH_PER_MINUTE} answer 401, then 429 (counted as a key that can't be used), and the use log gains one row, not 300`,
+      rvBurst.st[401] === API_FAILED_AUTH_PER_MINUTE && rvBurst.st[429] === 300 - API_FAILED_AUTH_PER_MINUTE && rvBurst.first429 === API_FAILED_AUTH_PER_MINUTE + 1 && rvAdded === 1,
+      `${JSON.stringify(rvBurst.st)} first429=${rvBurst.first429} rows=${rvAdded}`);
+    const chosenId = Number(chosen.j.api_key.id), orphanId = Number(made4.j.api_key.id);
+    sqlite.prepare("UPDATE api_keys SET expires_at = ? WHERE id = ?").run("2026-01-01T00:00:00.000Z", chosenId);
+    const ex0 = rowsOfKey(chosenId), or0 = rowsOfKey(orphanId);
+    const exBurst = await burst(K2, "203.0.113.32", 40), orBurst = await burst(made4.j.key, "203.0.113.33", 40);
+    const exAdded = rowsOfKey(chosenId) - ex0, orAdded = rowsOfKey(orphanId) - or0;
+    sqlite.prepare("UPDATE api_keys SET expires_at = ? WHERE id = ?").run(new Date(realNow() + 86400000).toISOString(), chosenId);
+    nextMinute();
+    const rvNext = await v1("/api/v1/labs", K3, { ip: "203.0.113.31" });
+    const rvAddedNext = rowsOfKey(twoId) - rv0;
+    check("10b. an expired key and an orphaned key go the same way (40 calls each: 30 answer 401, 10 answer 429, one row each); the next minute the revoked key may write one more row",
+      exBurst.st[401] === 30 && exBurst.st[429] === 10 && exAdded === 1 && orBurst.st[401] === 30 && orBurst.st[429] === 10 && orAdded === 1 && rvNext.s === 401 && rvAddedNext === 2,
+      `${JSON.stringify(exBurst.st)} ${exAdded} | ${JSON.stringify(orBurst.st)} ${orAdded} | ${show(rvNext)} ${rvAddedNext}`);
+    // 10c. The limiter reads the address the proxy appends (the last X-Forwarded-For entry), and a good key is never held back by it.
+    nextMinute();
+    const LAST = "203.0.113.40";
+    for (let i = 0; i < API_FAILED_AUTH_PER_MINUTE; i++) await v1("/api/v1/labs", `vla_${String(i).padStart(43, "C")}`, { ip: `10.9.${i}.1, ${LAST}` });
+    const forgedBad = await v1("/api/v1/labs", `vla_${"D".repeat(43)}`, { ip: `10.9.250.1, ${LAST}` });
+    const forgedGood = await v1("/api/v1/labs", K1, { ip: `10.9.251.1, ${LAST}` });
+    const lastUse = sqlite.prepare("SELECT ip_address FROM api_key_uses WHERE api_key_id = ? ORDER BY id DESC LIMIT 1").get(k1Id) as any;
+    check(`10c. ${API_FAILED_AUTH_PER_MINUTE} wrong keys under ${API_FAILED_AUTH_PER_MINUTE} different forged first X-Forwarded-For entries all count against the address the proxy appended (the next wrong key 429); a good key from that address still reads (200); the use log records that address, never the forged one`,
+      forgedBad.s === 429 && Number(forgedBad.h.get("retry-after")) >= 1 && forgedGood.s === 200 && lastUse?.ip_address === LAST, `${show(forgedBad)} | ${show(forgedGood)} | ${JSON.stringify(lastUse)}`);
+    // 10d. One organization's keys share 120 requests a minute.
+    nextMinute();
+    const oa = await make(OWNER, ORG1, { name: "Org limit A" }), ob = await make(OWNER, ORG1, { name: "Org limit B" }), oc = await make(OWNER, ORG1, { name: "Org limit C" });
+    let orgOk = 0;
+    for (const k of [oa.j.key, ob.j.key]) for (let i = 0; i < API_RATE_LIMIT_PER_MINUTE; i++) if ((await v1("/api/v1/labs", k)).s === 200) orgOk++;
+    const orgOver = await v1("/api/v1/labs", oc.j.key), otherOrg = await v1("/api/v1/labs", KY);
+    const orgRetry = Number(orgOver.h.get("retry-after"));
+    check(`10d. one organization's keys share ${API_ORG_RATE_LIMIT_PER_MINUTE} requests a minute: two keys make ${API_ORG_RATE_LIMIT_PER_MINUTE}, a third key's next request answers 429 with Retry-After; another organization's key is unaffected`,
+      orgOk === API_ORG_RATE_LIMIT_PER_MINUTE && orgOver.s === 429 && orgOver.j.code === "RATE_LIMITED" && /organization/.test(orgOver.j.error) && orgRetry >= 1 && orgRetry <= 60 && otherOrg.s === 200,
+      `${orgOk} ${show(orgOver)} retry=${orgRetry} other=${otherOrg.s}`);
+    // 10e, 10f. Competency and verification coverage are kept 60 seconds, per organization, laboratory, endpoint and day.
+    nextMinute();
+    const totalOf = async (key: string, lab: number, ep: string) => { const r = await v1(`/api/v1/labs/${lab}/${ep}`, key); return r.s === 200 ? Number(r.j.total) : -r.s; };
+    const c0 = await totalOf(K1, X1, "competency"), cv0 = await totalOf(K1, X1, "verification-coverage");
+    emp(SL1, X1, "Made-up", "Cached");
+    test(m1, B, "Chloride");
+    const c1 = await totalOf(K1, X1, "competency"), cv1 = await totalOf(K1, X1, "verification-coverage");
+    nextMinute();
+    const c2 = await totalOf(K1, X1, "competency"), cv2 = await totalOf(K1, X1, "verification-coverage");
+    check("10e. competency and verification coverage are kept 60 seconds: a person and a test added meanwhile show only once the minute has passed",
+      c0 > 0 && c1 === c0 && cv1 === cv0 && c2 === c0 + 1 && cv2 > cv0, `competency ${c0} ${c1} ${c2}; coverage ${cv0} ${cv1} ${cv2}`);
+    nextMinute();
+    const m0 = await totalOf(K1, X2, "competency");
+    emp(SL1, X2, "Made-up", "Moved");
+    sqlite.prepare("UPDATE labs SET organization_id = ? WHERE id = ?").run(ORG2, X2);
+    const yRead = await totalOf(KY, X2, "competency"), k1Gone = await totalOf(K1, X2, "competency");
+    sqlite.prepare("UPDATE labs SET organization_id = ? WHERE id = ?").run(ORG1, X2);
+    const k1Back = await totalOf(K1, X2, "competency");
+    check("10f. the cache is kept per organization: once the lab moves to another organization, that organization's key works it out fresh (sees the person added) and the first organization's key gets 404; moved back, the first reads its own copy",
+      m0 === 0 && yRead === 1 && k1Gone === -404 && k1Back === 0, `${m0} ${yRead} ${k1Gone} ${k1Back}`);
+
     // ── 9. Purge and export ──
+    nextMinute();
     check("9a. the three tables are classified: keys and their labs never exported (the hash is a sign-in secret); the use log is the lab's access log",
       EXPORT_TABLES.api_keys?.scope.kind === "exclude" && EXPORT_TABLES.api_key_labs?.scope.kind === "exclude" && EXPORT_TABLES.api_key_uses?.scope.kind === "lab"
         && ["api_keys", "api_key_labs", "api_key_uses"].every((t) => purgeRule(t)?.kind === "delete"), JSON.stringify([EXPORT_TABLES.api_keys, EXPORT_TABLES.api_key_uses]));
@@ -455,12 +541,14 @@ async function main() {
     check("9c. the organization's customer purge plans and takes its keys and use log, and leaves another organization's keys", ok && org2Keys === 1 && org2Uses > 0 && left2 === 0 && left1 === org1Keys,
       `${JSON.stringify(planned.plan?.rowsByTable ? { k: planned.plan.rowsByTable.api_keys, u: planned.plan.rowsByTable.api_key_uses } : planned)} org2 ${org2Keys}/${org2Uses} left ${left2} org1 ${org1Keys}->${left1}`);
 
-    // ── 6b (last: it slows this address for a minute). Wrong keys from one address ──
+    // ── 6b. Wrong keys from one address ──
+    nextMinute();
     const ADDR = "203.0.113.9";
     for (let i = 0; i < API_FAILED_AUTH_PER_MINUTE; i++) await v1("/api/v1/labs", `vla_${String(i).padStart(43, "B")}`, { ip: ADDR });
-    const slowed = await v1("/api/v1/labs", K1, { ip: ADDR }), elsewhereOk = await v1("/api/v1/labs", K1, { ip: "203.0.113.10" });
-    check(`6b. after ${API_FAILED_AUTH_PER_MINUTE} wrong keys from one address in a minute, that address waits (429 with Retry-After), even with a good key; another address is unaffected`,
-      slowed.s === 429 && Number(slowed.h.get("retry-after")) >= 1 && elsewhereOk.s === 200, `${show(slowed)} | ${elsewhereOk.s}`);
+    const slowed = await v1("/api/v1/labs", `vla_${"E".repeat(43)}`, { ip: ADDR });
+    const goodFromSlowed = await v1("/api/v1/labs", K1, { ip: ADDR }), elsewhereBad = await v1("/api/v1/labs", `vla_${"F".repeat(43)}`, { ip: "203.0.113.10" });
+    check(`6b. after ${API_FAILED_AUTH_PER_MINUTE} wrong keys from one address in a minute, the next wrong key from it answers 429 with Retry-After; a good key from that address still reads (200), so nobody's bad attempts lock a working system out; another address is still told 401`,
+      slowed.s === 429 && Number(slowed.h.get("retry-after")) >= 1 && goodFromSlowed.s === 200 && elsewhereBad.s === 401, `${show(slowed)} | ${goodFromSlowed.s} | ${elsewhereBad.s}`);
   } finally {
     server.close();
   }

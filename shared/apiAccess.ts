@@ -29,8 +29,12 @@ export const API_KEYS_PER_ORGANIZATION_MAX = 25;
 
 /** Requests one key may make in a minute; the next answers 429 with Retry-After. */
 export const API_RATE_LIMIT_PER_MINUTE = 60;
-/** Requests with a wrong or unknown key from one address in a minute before that address is told to wait. */
+/** Requests one organization's keys may make in a minute between them (security review, 2026-12-04). */
+export const API_ORG_RATE_LIMIT_PER_MINUTE = 120;
+/** Requests from one address in a minute with a key that can't be used (unknown, revoked, expired) before the address waits. */
 export const API_FAILED_AUTH_PER_MINUTE = 30;
+/** How long competency and verification coverage, which work out a whole laboratory, are kept before they are worked out again. */
+export const API_CACHE_SECONDS = 60;
 export const API_PAGE_SIZE_DEFAULT = 100;
 export const API_PAGE_SIZE_MAX = 500;
 /** How long each use of a key is kept on the key's use log. */
@@ -214,5 +218,5 @@ export const API_ERRORS: ReadonlyArray<{ status: number; code: string; when: str
   { status: 401, code: "API_KEY_EXPIRED", when: "The key has passed its expiry date." },
   { status: 404, code: "LAB_NOT_FOUND", when: "The laboratory isn't one this key reaches." },
   { status: 405, code: "READ_ONLY", when: "Anything but GET. The API never changes a record." },
-  { status: 429, code: "RATE_LIMITED", when: `More than ${API_RATE_LIMIT_PER_MINUTE} requests in a minute with one key. Wait the seconds in Retry-After.` },
+  { status: 429, code: "RATE_LIMITED", when: `More than ${API_RATE_LIMIT_PER_MINUTE} requests in a minute with one key, more than ${API_ORG_RATE_LIMIT_PER_MINUTE} across your organization's keys, or too many keys that can't be used from one address. Wait the seconds in Retry-After.` },
 ];

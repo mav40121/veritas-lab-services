@@ -21,9 +21,16 @@
 // Who: Authorization: Bearer <key> and nothing else. A sign-in session (the browser's token) is refused here (401
 // API_KEY_REQUIRED), and a key is refused everywhere else (authMiddleware reads sign-in tokens only, and a key is no token).
 // A laboratory the key doesn't reach answers 404, the same as one that doesn't exist. Any method but GET (and HEAD) answers 405.
-// Each key makes at most API_RATE_LIMIT_PER_MINUTE requests a minute (429, Retry-After); an address sending wrong keys is slowed
-// the same way. Every request a known key makes is logged in api_key_uses (key, route, laboratory, answer, address, time), kept
-// API_USE_LOG_KEEP_DAYS days.
+// Limits (security review of 504ad5c1, 2026-12-04): each key makes at most API_RATE_LIMIT_PER_MINUTE requests a minute and each
+// organization API_ORG_RATE_LIMIT_PER_MINUTE across its keys (429, Retry-After). A request with a wrong key, or a revoked, expired
+// or orphaned one, counts against its address (apiAddress: the last X-Forwarded-For entry, the one the proxy in front of us
+// appends; never the first, which the caller writes), and after API_FAILED_AUTH_PER_MINUTE of them that address waits; a live key
+// is never held back by the address limit, so nobody's bad attempts can lock a working system out. The limiters' maps are kept in
+// window order and pruned from the front, and capped, so a lookup stays constant however many addresses there are.
+// Every request a live key makes is logged in api_key_uses (key, route, laboratory, answer, address, time), kept
+// API_USE_LOG_KEEP_DAYS days; a refusal of a known key (revoked, expired, orphaned, over a limit) writes at most one row per key a
+// minute, so a key can't fill the log. Competency and verification coverage, which work out the whole laboratory, are kept
+// API_CACHE_SECONDS by organization, laboratory, endpoint and the laboratory's day; the reach check runs before the cache.
 //
 // B24's export switch (shared/functionPermissions.ts): it limits an editing seat in one laboratory. A key is no seat: only an
 // organization's owner makes one, and owners keep every function, so /api/v1/ is outside the switches
@@ -39,12 +46,12 @@ import { gapsFromCoverage } from "./crossLabMenu";
 import { LIVE_RUN } from "./qcRuns";
 import { approvedReadVersionId } from "./policyApprovedVersion";
 import { labTimeZoneOf, labToday, withLabClock } from "./dateLocal";
-import { clientIp } from "./sessionAuth";
 import { isFindingOpen, isFindingPastDue } from "@shared/findingCounts";
 import { MILESTONE_LABEL } from "@shared/competencySignoff";
 import { versionLabel } from "@shared/policyVersion";
 import {
-  API_FAILED_AUTH_PER_MINUTE, API_KEY_PREFIX, API_PAGE_SIZE_DEFAULT, API_PAGE_SIZE_MAX, API_RATE_LIMIT_PER_MINUTE, API_USE_LOG_KEEP_DAYS,
+  API_CACHE_SECONDS, API_FAILED_AUTH_PER_MINUTE, API_KEY_PREFIX, API_ORG_RATE_LIMIT_PER_MINUTE, API_PAGE_SIZE_DEFAULT, API_PAGE_SIZE_MAX,
+  API_RATE_LIMIT_PER_MINUTE, API_USE_LOG_KEEP_DAYS,
 } from "@shared/apiAccess";
 
 type Sqlite = any;
@@ -56,20 +63,65 @@ class ApiError extends Error {
 // ── Rate limits (one fixed window a minute, in memory, as the sign-in limiter in routes.ts) ─────────────────────────────────
 
 const WINDOW_MS = 60_000;
+const MAX_TRACKED = 10_000;
 type Window = { start: number; count: number };
 const perKey = new Map<number, Window>();
+const perOrg = new Map<number, Window>();
 const failedByAddress = new Map<string, Window>();
+const refusalLogged = new Map<number, Window>();
 
-function hit<K>(map: Map<K, Window>, key: K, limit: number, now = Date.now()): { ok: boolean; retryAfter: number } {
+/**
+ * Drops expired windows and, past MAX_TRACKED, the oldest. A window is re-inserted when it starts, so the map is in order of
+ * start and the expired ones sit at the front: each call removes only what it finds there, never scans the rest.
+ */
+function prune<K>(map: Map<K, { start: number }>, now: number, ttl: number, max: number) {
+  for (const [k, v] of map) {
+    if (now - v.start < ttl && map.size <= max) break;
+    map.delete(k);
+  }
+}
+
+function hit<K>(map: Map<K, Window>, key: K, limit: number, now = Date.now()): { ok: boolean; count: number; retryAfter: number } {
   let w = map.get(key);
-  if (!w || now - w.start >= WINDOW_MS) { w = { start: now, count: 0 }; map.set(key, w); }
+  if (!w || now - w.start >= WINDOW_MS) { map.delete(key); w = { start: now, count: 0 }; map.set(key, w); }
   w.count++;
-  if (map.size > 10000) for (const [k, v] of map) if (now - v.start >= WINDOW_MS) map.delete(k);
-  return { ok: w.count <= limit, retryAfter: Math.max(1, Math.ceil((w.start + WINDOW_MS - now) / 1000)) };
+  prune(map, now, WINDOW_MS, MAX_TRACKED);
+  return { ok: w.count <= limit, count: w.count, retryAfter: Math.max(1, Math.ceil((w.start + WINDOW_MS - now) / 1000)) };
 }
 function waiting<K>(map: Map<K, Window>, key: K, limit: number, now = Date.now()): number {
   const w = map.get(key);
   return w && now - w.start < WINDOW_MS && w.count >= limit ? Math.max(1, Math.ceil((w.start + WINDOW_MS - now) / 1000)) : 0;
+}
+
+/**
+ * The address a request came from, for the API's limits and its use log. The app trusts every proxy (index.ts trust proxy true),
+ * so req.ip and sessionAuth.ts clientIp read the FIRST X-Forwarded-For entry, which the caller can write. Railway's edge sits in
+ * front of us and the address it saw is the entry it adds at the end; Railway documents X-Real-IP for the client's address and
+ * doesn't document X-Forwarded-For, so the last entry is used here and nothing else in the app changes. With no header (a direct
+ * connection), the socket's address.
+ */
+export function apiAddress(req: any): string {
+  const raw = req?.headers?.["x-forwarded-for"];
+  const parts = (Array.isArray(raw) ? raw.join(",") : String(raw ?? "")).split(",").map((s) => s.trim()).filter(Boolean);
+  return (parts.length ? parts[parts.length - 1] : String(req?.socket?.remoteAddress || "")).slice(0, 64) || "unknown";
+}
+
+// ── The cache for the two endpoints that work out a whole laboratory ──────────────────────────────────────────────────────
+
+const CACHE_MAX = 500;
+const cache = new Map<string, { start: number; value: unknown }>();
+/** One organization's read of one laboratory's endpoint on one lab day, kept API_CACHE_SECONDS. Callers have checked reach. */
+function cached<T>(parts: { orgId: number; labId: number; endpoint: string; labDay: string }, work: () => T): T {
+  const now = Date.now();
+  const key = `${parts.orgId}|${parts.labId}|${parts.endpoint}|${parts.labDay}`;
+  prune(cache, now, API_CACHE_SECONDS * 1000, CACHE_MAX);
+  const hitEntry = cache.get(key);
+  if (hitEntry && now - hitEntry.start < API_CACHE_SECONDS * 1000) return hitEntry.value as T;
+  const value = work();
+  cache.delete(key);
+  cache.set(key, { start: now, value });
+  prune(cache, now, API_CACHE_SECONDS * 1000, CACHE_MAX);
+  return value;
 }
 
 // ── The use log ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -291,28 +343,44 @@ export function registerApiV1Routes(app: Express, deps: { sqlite: () => Sqlite; 
   function apiKeyAuth(req: any, res: any, next: any) {
     const sqlite = deps.sqlite();
     res.setHeader("Cache-Control", "no-store");
-    const ip = clientIp(req);
-    const addr = ip || "unknown";
-    const slow = waiting(failedByAddress, addr, API_FAILED_AUTH_PER_MINUTE);
-    if (slow) { res.setHeader("Retry-After", String(slow)); return refuse(res, 429, "RATE_LIMITED", `Too many requests with a wrong key. Wait ${slow} seconds.`); }
+    const addr = apiAddress(req);
     const header = String(req.headers.authorization || "");
     const m = header.match(/^Bearer\s+(\S+)\s*$/);
-    const failed = (code: string, error: string) => { hit(failedByAddress, addr, API_FAILED_AUTH_PER_MINUTE); return refuse(res, 401, code, error); };
+    // A key that can't be used: counted against its address, which waits once it has sent API_FAILED_AUTH_PER_MINUTE of them.
+    const failed = (code: string, error: string): number => {
+      const slow = waiting(failedByAddress, addr, API_FAILED_AUTH_PER_MINUTE);
+      if (slow) {
+        res.setHeader("Retry-After", String(slow));
+        refuse(res, 429, "RATE_LIMITED", `Too many requests with a key that can't be used. Wait ${slow} seconds.`);
+        return 429;
+      }
+      hit(failedByAddress, addr, API_FAILED_AUTH_PER_MINUTE);
+      refuse(res, 401, code, error);
+      return 401;
+    };
     if (!m) return refuse(res, 401, "API_KEY_REQUIRED", "Send an API key: Authorization: Bearer <key>. A sign-in session doesn't work here.");
-    if (!m[1].startsWith(API_KEY_PREFIX)) return failed("API_KEY_REQUIRED", "That isn't an API key. This API takes only an organization's API key; a sign-in session doesn't work here.");
+    if (!m[1].startsWith(API_KEY_PREFIX)) { failed("API_KEY_REQUIRED", "That isn't an API key. This API takes only an organization's API key; a sign-in session doesn't work here."); return; }
     const key = findApiKey(sqlite, m[1]);
-    if (!key) return failed("API_KEY_INVALID", "That API key isn't one we know.");
-    const use = (status: number) => logUse(sqlite, { keyId: key.id, orgId: key.organization_id ?? null, labId: req.apiLabId ?? null, method: req.method, route: req.route?.path || req.path, status, ip });
+    if (!key) { failed("API_KEY_INVALID", "That API key isn't one we know."); return; }
+    const use = (status: number) => logUse(sqlite, { keyId: key.id, orgId: key.organization_id ?? null, labId: req.apiLabId ?? null, method: req.method, route: req.route?.path || req.path, status, ip: addr });
+    // A known key refused: one row on its use log a minute at most, whatever the refusal.
+    const useRefused = (status: number) => { if (hit(refusalLogged, Number(key.id), 1).count === 1) use(status); };
     const org = sqlite.prepare("SELECT id FROM organizations WHERE id = ?").get(key.organization_id);
     const state = apiKeyStatus(key);
-    if (!org) { use(401); return refuse(res, 401, "API_KEY_INVALID", "That API key's organization no longer exists."); }
-    if (state === "revoked") { use(401); return refuse(res, 401, "API_KEY_REVOKED", "That API key was revoked."); }
-    if (state === "expired") { use(401); return refuse(res, 401, "API_KEY_EXPIRED", "That API key has expired. Ask your organization's owner for a new one."); }
+    if (!org) { useRefused(failed("API_KEY_INVALID", "That API key's organization no longer exists.")); return; }
+    if (state === "revoked") { useRefused(failed("API_KEY_REVOKED", "That API key was revoked.")); return; }
+    if (state === "expired") { useRefused(failed("API_KEY_EXPIRED", "That API key has expired. Ask your organization's owner for a new one.")); return; }
     const rate = hit(perKey, Number(key.id), API_RATE_LIMIT_PER_MINUTE);
     if (!rate.ok) {
-      use(429);
+      useRefused(429);
       res.setHeader("Retry-After", String(rate.retryAfter));
       return refuse(res, 429, "RATE_LIMITED", `More than ${API_RATE_LIMIT_PER_MINUTE} requests in a minute with this key. Wait ${rate.retryAfter} seconds.`);
+    }
+    const orgRate = hit(perOrg, Number(key.organization_id), API_ORG_RATE_LIMIT_PER_MINUTE);
+    if (!orgRate.ok) {
+      useRefused(429);
+      res.setHeader("Retry-After", String(orgRate.retryAfter));
+      return refuse(res, 429, "RATE_LIMITED", `More than ${API_ORG_RATE_LIMIT_PER_MINUTE} requests in a minute across your organization's keys. Wait ${orgRate.retryAfter} seconds.`);
     }
     req.apiKey = key;
     req.apiLabs = apiKeyLabs(sqlite, key, deps.planOk);
@@ -347,14 +415,18 @@ export function registerApiV1Routes(app: Express, deps: { sqlite: () => Sqlite; 
     return { lab: labRef(req.apiLab), as_of: labToday(), modules: r.modules, overall: r.overall };
   }));
 
+  // The cache's key for this request: the key's organization, the laboratory (reach already checked), the endpoint and its day.
+  const cacheKey = (req: any, endpoint: string) => ({ orgId: Number(req.apiKey.organization_id), labId: Number(req.apiLab.id), endpoint, labDay: labToday() });
+
   app.get("/api/v1/labs/:id/competency", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
     paging(req.query);
-    return { lab: labRef(req.apiLab), as_of: labToday(), ...pageOf(competencyAnswer(sqlite, req.apiLab.id), req.query) };
+    const people = cached(cacheKey(req, "competency"), () => competencyAnswer(sqlite, req.apiLab.id));
+    return { lab: labRef(req.apiLab), as_of: labToday(), ...pageOf(people, req.query) };
   }));
 
   app.get("/api/v1/labs/:id/verification-coverage", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
     paging(req.query);
-    const c = coverageAnswer(sqlite, req.apiLab.id);
+    const c = cached(cacheKey(req, "verification-coverage"), () => coverageAnswer(sqlite, req.apiLab.id));
     return { lab: labRef(req.apiLab), as_of: labToday(), has_map: c.has_map, totals: c.totals, ...pageOf(c.rows, req.query) };
   }));
 

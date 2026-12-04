@@ -12,7 +12,7 @@ import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  API_BASE_URL, API_ENDPOINTS, API_ERRORS, API_KEY_PREFIX, API_PAGE_SIZE_DEFAULT, API_PAGE_SIZE_MAX, API_RATE_LIMIT_PER_MINUTE,
+  API_BASE_URL, API_CACHE_SECONDS, API_ENDPOINTS, API_ERRORS, API_KEY_PREFIX, API_ORG_RATE_LIMIT_PER_MINUTE, API_PAGE_SIZE_DEFAULT, API_PAGE_SIZE_MAX, API_RATE_LIMIT_PER_MINUTE,
 } from "@shared/apiAccess";
 
 export default function ApiDocsPage() {
@@ -74,7 +74,8 @@ export default function ApiDocsPage() {
                 <li>Only GET. Anything else answers 405.</li>
                 <li>A key works only here, and a person's sign-in doesn't work here.</li>
                 <li>A laboratory the key doesn't reach answers 404, the same as one that doesn't exist.</li>
-                <li>{API_RATE_LIMIT_PER_MINUTE} requests a minute per key. Over that, 429 with Retry-After (seconds to wait).</li>
+                <li>{API_RATE_LIMIT_PER_MINUTE} requests a minute per key, and {API_ORG_RATE_LIMIT_PER_MINUTE} a minute across all of your organization's keys. Over that, 429 with Retry-After (seconds to wait).</li>
+                <li>Competency and verification coverage are worked out for the whole laboratory and kept for {API_CACHE_SECONDS} seconds, so a change can take that long to show.</li>
                 <li>Lists come in pages: <code className="font-mono">page</code> from 1 and <code className="font-mono">per_page</code> up to {API_PAGE_SIZE_MAX} (default {API_PAGE_SIZE_DEFAULT}). Each answer gives <code className="font-mono">total</code> and <code className="font-mono">next_page</code> (null on the last page).</li>
                 <li>Dates are the laboratory's own calendar days (YYYY-MM-DD); moments are UTC (ISO 8601).</li>
                 <li>Keep keys out of web pages, spreadsheets and email. Revoke a key at once if it may have been seen.</li>
