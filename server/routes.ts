@@ -66,6 +66,7 @@ import { computeCoverageForLab, setLinearityExemption, alignStudyToAnalyte, reso
 // B14a: the laboratory's locked acceptance criteria, checked on every study save (server/labAcceptanceCriteria.ts).
 import { studySaveGate, afterStudySave, carryCriterionOverrideToAmendment, attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
 import { carryDeviationsToAmendment, attachDeviationsForPdf } from "./studyProtocolDeviations";
+import { registerLabAcceptanceRulesRoutes, labRulesSaveGate, applyLabRulesOnSave, carryLabRulesToAmendment, foldRulesForRow, attachLabRulesForPdf } from "./labAcceptanceRules";
 import { buildCoverageReportRows, generateCoverageReportExcel } from "./coverageReport";
 import { CATEGORY_TO_MAP_FIELD, analyteFromTaskName, MAP_SIGNOFF_FIELDS } from "./veritatrackMapSync";
 import { evaluateManualDiff } from "./rumke";
@@ -904,6 +905,8 @@ export function recomputeAllStudyStatuses(): { fixed: number; skipped: number } 
   let fixed = 0;
   let skipped = 0;
   const sqlite = (db as any).$client;
+  // B26: studies saved with laboratory acceptance rules (studies.lab_rules_json). Every other study is recomputed exactly as before.
+  const ruledRows = new Map<number, any>((sqlite.prepare("SELECT * FROM studies WHERE lab_rules_json IS NOT NULL").all() as any[]).map((r) => [Number(r.id), r]));
   for (const study of allStudies) {
     // 2026-06-15 (Phase 2): never auto-mutate an exclusion-affected verdict at
     // boot. computeStudyStatus now honors exclusions, so without this guard the
@@ -920,7 +923,7 @@ export function recomputeAllStudyStatuses(): { fixed: number; skipped: number } 
     // BUG-150 (2026-11-09): a saved draft has no verdict yet. Without this, every deploy turned every draft into a PASS or FAIL
     // and the dashboard stopped listing it as a draft. It gets its verdict when it is finished.
     if (study.status === "draft") continue;
-    const computed = computeStudyStatus(study.studyType, study.dataPoints, study.instruments, study.cliaAllowableError, (study as any).teaIsPercentage !== 0, (study as any).cliaAbsoluteFloor ?? null, (study as any).censoringPolicy ?? "exclude");
+    const cliaComputed = computeStudyStatus(study.studyType, study.dataPoints, study.instruments, study.cliaAllowableError, (study as any).teaIsPercentage !== 0, (study as any).cliaAbsoluteFloor ?? null, (study as any).censoringPolicy ?? "exclude");
     // #69 (2026-10-07): an exception inside computeStudyStatus returns the
     // fail-safe "fail", not a verdict. Writing that over a stored status at
     // boot would mark a study FAIL because the recompute could not READ it
@@ -929,6 +932,18 @@ export function recomputeAllStudyStatuses(): { fixed: number; skipped: number } 
       skipped++;
       console.warn(`[migration] Study #${study.id} "${study.testName}": status left as "${study.status}" (recompute could not evaluate its data)`);
       continue;
+    }
+    // B26: the rules the study was saved with, judged as the save judged them (server/labAcceptanceRules.ts foldRulesForRow).
+    let computed = cliaComputed;
+    const ruled = ruledRows.get(Number(study.id));
+    if (ruled) {
+      const folded = foldRulesForRow(cliaComputed, ruled);
+      if (folded.error) {
+        skipped++;
+        console.warn(`[migration] Study #${study.id} "${study.testName}": status left as "${study.status}" (its laboratory rules could not be evaluated)`);
+        continue;
+      }
+      computed = folded.status as "pass" | "fail";
     }
     if (computed !== study.status) {
       storage.updateStudyStatus(study.id, computed);
@@ -2369,6 +2384,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           r.study_type, r.data_points, r.instruments, r.clia_allowable_error,
           r.tea_is_percentage !== 0, r.clia_absolute_floor ?? null, r.censoring_policy ?? 'exclude',
         );
+        to = foldRulesForRow(to, r).status; // B26: the laboratory rules the study carries
       } catch { to = 'draft'; }
       changes.push({ id: r.id, lab_id: r.lab_id, test_name: r.test_name, amends_study_id: r.amends_study_id, to });
       if (!dryRun && to !== 'draft') {
@@ -13383,6 +13399,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B14a: a locked lab's acceptance criteria hold here too; this older route never sets them aside (the lab's page does).
     const critGate = studySaveGate(req, null, landingLabId ?? null);
     if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
+    // B26: a laboratory acceptance rule set aside for this study; this older route never sets one aside under the lock.
+    const rulesGate = labRulesSaveGate(req, null, landingLabId ?? null);
+    if (!rulesGate.ok) return res.status(rulesGate.status).json(rulesGate.body);
     // Track who actually ran the study so the Admin Report attributes
     // credit to the seat user (not just the primary seat holder).
     const createdByUserId = payload.userId;
@@ -13453,6 +13472,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       } catch {}
     }
     afterStudySave(critGate, study.id, { userId: payload.userId, ownerUserId: userId });
+    // B26: the laboratory's rules in force are copied onto the study and folded into its verdict (server/labAcceptanceRules.ts).
+    const ruledStatus = applyLabRulesOnSave((db as any).$client, study.id, rulesGate, { userId: payload.userId, ownerUserId: userId });
+    if (ruledStatus) (study as any).status = ruledStatus;
 
     // VeritaCheck → VeritaScan integration bridge
     try {
@@ -13571,6 +13593,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B14a: a locked lab's acceptance criteria (server/labAcceptanceCriteria.ts); this older route never sets them aside.
     const critGate = studySaveGate(req, existing, existing.lab_id ?? null);
     if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
+    const rulesGate = labRulesSaveGate(req, existing, existing.lab_id ?? null); // B26, the same way
+    if (!rulesGate.ok) return res.status(rulesGate.status).json(rulesGate.body);
 
     const verifiedStatus = isDraft ? 'draft' : computeStudyStatus(
       payload.studyType,
@@ -13619,6 +13643,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     writeCriterionColumns(studyId, req.body);
     autoAttributeCoverageAnalyte(studyId, payload.cliaPresetLabel);
     afterStudySave(critGate, studyId, { userId: req.userId, ownerUserId: dataUserId, ip: req.ip });
+    applyLabRulesOnSave((db as any).$client, studyId, rulesGate, { userId: req.userId, ownerUserId: dataUserId, ip: req.ip }); // B26
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyId) as any;
     markScanItemsOnFirstPass(existing, updated);
     // Stamp the VeritaMap grid's date column from this study (advance-only); see
@@ -13828,6 +13853,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B14a: a locked lab's acceptance criteria; only its owner or an admin sets one aside, with a reason (server/labAcceptanceCriteria.ts).
     const critGate = studySaveGate(req, null);
     if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
+    // B26: a laboratory acceptance rule set aside for this study; under the lock only the owner or an admin, with a reason.
+    const rulesGate = labRulesSaveGate(req, null);
+    if (!rulesGate.ok) return res.status(rulesGate.status).json(rulesGate.body);
     const verifiedStatus = isDraft ? 'draft' : computeStudyStatus(
       parsed.data.studyType,
       parsed.data.dataPoints,
@@ -13864,6 +13892,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     (db as any).$client.prepare("UPDATE studies SET lab_id = ? WHERE id = ?").run(req.scope.labId, study.id);
     recordStudyFileImports(req, study.id, req.scope.labId, fileImports.claims);
     afterStudySave(critGate, study.id, { userId: req.userId, ownerUserId, ip: req.ip });
+    // B26: the rules in force are copied onto the study and folded into its verdict before anything reads the verdict.
+    const ruledStatus = applyLabRulesOnSave((db as any).$client, study.id, rulesGate, { userId: req.userId, ownerUserId, ip: req.ip });
+    if (ruledStatus) (study as any).status = ruledStatus;
     autoAttributeCoverageAnalyte(study.id, (parsed.data as any).cliaPresetLabel);
     if (!_scAccess.unlimited) consumeStudyCredit((db as any).$client, ownerUserId, req.scope.labId);
     try {
@@ -13932,6 +13963,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B14a: a locked lab's acceptance criteria. A save that keeps the stored criterion always passes (server/labAcceptanceCriteria.ts).
     const critGate = studySaveGate(req, existing);
     if (!critGate.ok) return res.status(critGate.status).json(critGate.body);
+    const rulesGate = labRulesSaveGate(req, existing); // B26: a set-aside made before stays as it was made
+    if (!rulesGate.ok) return res.status(rulesGate.status).json(rulesGate.body);
 
     const verifiedStatus = isDraft ? 'draft' : computeStudyStatus(
       payload.studyType,
@@ -13979,6 +14012,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     recordStudyFileImports(req, studyId, req.scope.labId, fileImports.claims);
     autoAttributeCoverageAnalyte(studyId, payload.cliaPresetLabel);
     afterStudySave(critGate, studyId, { userId: req.userId, ownerUserId: req.ownerUserId ?? req.userId, ip: req.ip });
+    applyLabRulesOnSave((db as any).$client, studyId, rulesGate, { userId: req.userId, ownerUserId: req.ownerUserId ?? req.userId, ip: req.ip }); // B26
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyId) as any;
     markScanItemsOnFirstPass(existing, updated);
     // Stamp the VeritaMap grid's date column from this study (advance-only); see
@@ -14065,6 +14099,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         studyRow.clia_absolute_floor ?? null,
         studyRow.censoring_policy ?? "exclude",
       );
+      // B26: the laboratory rules the study was saved with are judged on the data after the exclusion too.
+      newStatus = foldRulesForRow(newStatus, { ...studyRow, data_points: newDpJson }).status;
       flipFailToPass = cur === "fail" && newStatus === "pass";
     }
 
@@ -14244,6 +14280,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           studyRow.clia_allowable_error, studyRow.tea_is_percentage !== 0,
           studyRow.clia_absolute_floor ?? null, studyRow.censoring_policy ?? 'exclude',
         );
+        finalStatus = foldRulesForRow(finalStatus, studyRow).status; // B26: and the laboratory rules it carries
       } catch { finalStatus = studyRow.status; }
     }
     const cols = signatureColumns(sig);
@@ -14345,6 +14382,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const newId = Number((ins as any).lastInsertRowid);
     carryCriterionOverrideToAmendment((db as any).$client, studyRow.id, newId); // B14a: the override record goes with the criterion
     carryDeviationsToAmendment((db as any).$client, studyRow.id, newId); // B14a part 3: and the deviations, so the amendment's record is whole
+    carryLabRulesToAmendment((db as any).$client, studyRow.id, newId); // B26: and the laboratory rules it was judged on, until it is saved again
     const newRow = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(newId);
     res.json(newRow);
   }
@@ -14665,6 +14703,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       attachCriterionOverrideForPdf((db as any).$client, study, resolvedLabId);
       attachDeviationsForPdf((db as any).$client, study, resolvedLabId); // B14a part 3: its protocol deviations, the same way
       attachChangeHistoryForPdf((db as any).$client, study, resolvedLabId); // B14d part 3: its change history appendix, the same way
+      attachLabRulesForPdf((db as any).$client, study, resolvedLabId, results); // B26: the laboratory rules the study was saved with, the same way
       // A public sample report names the demo fixture. No signed-in lab, so its CLIA comes from the fixture, and only for that exact pair.
       if (!cliaNumber && !cliaLabName) cliaNumber = fixtureCliaForSampleReport(study);
 
@@ -37844,6 +37883,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM study_protocol_deviations WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM lab_acceptance_criteria_history WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM lab_acceptance_criteria WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM lab_acceptance_rules WHERE lab_id = ?").run(id); // B26
       sqlite.prepare("DELETE FROM stock_vendor_contacts WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_vendors WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM stock_recall_events WHERE recall_id IN (SELECT id FROM stock_recalls WHERE lab_id = ?)").run(id);
@@ -46190,6 +46230,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // VeritaCheck acceptance criteria a laboratory sets and locks (/api/labs/:labId/veritacheck/acceptance-criteria; B14a)
   const { registerLabAcceptanceCriteriaRoutes } = await import('./labAcceptanceCriteria');
   registerLabAcceptanceCriteriaRoutes(app, authMiddleware, requireWriteAccess);
+  // Acceptance rules a laboratory adds on calculated statistics (/api/labs/:labId/veritacheck/acceptance-rules; B26)
+  registerLabAcceptanceRulesRoutes(app, authMiddleware, requireWriteAccess);
   // Protocol deviations recorded on a VeritaCheck study (/api/labs/:labId/studies/:id/deviations; B14a part 3)
   const { registerStudyDeviationRoutes } = await import('./studyProtocolDeviations');
   registerStudyDeviationRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit);

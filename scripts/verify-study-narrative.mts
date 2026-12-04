@@ -15,7 +15,8 @@
 import { calculateStudy, calculatePrecision, calculateQualitative, calculateLotToLot, type DataPoint } from "../client/src/lib/calculations";
 import { generateNarrative, CLOSING_SENTENCE } from "../client/src/lib/studyNarrative";
 import { computeStudyResults } from "../client/src/lib/studyResults";
-import { buildCalVerHTML, buildPrecisionHTML, buildMethodCompHTML, buildLotToLotHTML, buildLinearityHTML } from "../server/pdfReport";
+import { buildCalVerHTML, buildPrecisionHTML, buildMethodCompHTML, buildLotToLotHTML, buildLinearityHTML, studyReportHtml } from "../server/pdfReport";
+import { evaluateLabRules, labRulesSentence } from "../shared/labAcceptanceRules";
 
 let failures = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -194,6 +195,36 @@ const pts = (rows: Array<[number, Record<string, number>]>): DataPoint[] =>
   const tp = text(buildLinearityHTML(pct, rp));
   check("Albumin linearity ±8%, slope 1.05: PASS on the slope test, no difference column (null branch)",
     rp.overallPass === true && rp.summary.includes("|slope - 1| × 100 = 5.00%") && tp.includes("Acceptance: |slope - 1| × 100 ≤ TEa% AND r² ≥ 0.95.") && !tp.includes("|Mean - Assigned|"), rp.summary);
+}
+
+// 12. B26: a study saved with the laboratory's own acceptance rules. The bold CLIA determination is word for word the one the same
+// study prints without rules; a separate sentence lists the rules and whether each was met, before the closing line, on screen and on
+// paper; the page-1 Overall reads the CLIA criterion AND the rules; the rules table prints after the director's review block.
+{
+  const snapJson = JSON.stringify({ v: 1, at: "2026-12-03T12:00:00Z", analyte: null, rules: [
+    { id: 1, name: "Slope goal", studyType: "method_comparison", analyte: null, statistic: "mc_slope", param: null, comparison: "between", low: 0.95, high: 1.05, source: "Made-up source", setAside: null },
+    { id: 2, name: "Intercept goal", studyType: "method_comparison", analyte: null, statistic: "mc_intercept", param: null, comparison: "at_most", low: null, high: 0.5, source: "Made-up source", setAside: null },
+  ] });
+  const names = ["Primary", "Comparison"];
+  const rows = [120, 130, 140, 150, 160].map((v, i) => ({ level: i + 1, expectedValue: v, instrumentValues: { Comparison: v + 1 } })) as DataPoint[];
+  const r = calculateStudy(rows, ["Comparison"], 4, "method_comparison", false);
+  const plain = study({ studyType: "method_comparison", instruments: JSON.stringify(names) });
+  const ruled = study({ studyType: "method_comparison", instruments: JSON.stringify(names), labRules: snapJson });
+  const ev = evaluateLabRules(snapJson, r);
+  const sentence = labRulesSentence(ev, r.overallPass)!;
+  check("Rules: slope 1.000 met, intercept 1.000 not met; CLIA PASS", r.overallPass && ev?.outcomes[0].met === true && ev?.outcomes[1].met === false, sentence);
+  const n0 = generateNarrative(r, plain), n1 = generateNarrative(r, ruled);
+  check("Rules screen: the narrative is the one without rules with the rules sentence before the closing line", n1 === `${n0.slice(0, -CLOSING_SENTENCE.length)}${sentence} ${CLOSING_SENTENCE}`, n1);
+  check("Rules screen: the sentence names both rules and reads FAIL overall; the closing line stays last", sentence.includes("Slope goal (Slope from 0.95 to 1.05): met, 1.000") && sentence.includes("Intercept goal (Intercept at most 0.5): not met, 1.000") && sentence.endsWith("overall result is FAIL.") && n1.endsWith(CLOSING_SENTENCE), sentence);
+  const h0 = studyReportHtml({ ...plain }, r), h1 = studyReportHtml({ ...ruled, id: 1, _labRules: ev }, r);
+  const bold = (h: string) => (h.match(/<b>[\s\S]*?<\/b>/g) || []).join("\n");
+  check("Rules PDF: every bold sentence is word for word the one without rules (the CLIA determination unchanged)", bold(h0) === bold(h1) && bold(h0).includes("All paired specimens satisfied this criterion"), bold(h1));
+  const t1 = text(h1), review = t1.indexOf("Laboratory Director or Designee Review");
+  check("Rules PDF: the rules sentence is in the page-1 narrative, before the director's review block", t1.indexOf("The laboratory's own acceptance rules:") > 0 && t1.indexOf("The laboratory's own acceptance rules:") < review);
+  check("Rules PDF: the closing line follows the rules sentence", t1.indexOf("overall result is FAIL. Final approval and clinical determination must be made by the laboratory director or designee.") > 0);
+  check("Rules PDF: the rules table prints after the review block, with each rule's result and source", t1.lastIndexOf("Laboratory Acceptance Rules") > review && t1.includes("Intercept goal") && t1.includes("Not met") && t1.includes("Made-up source"));
+  check("Rules PDF: page 1 Overall reads FAIL with a rule not met; PASS without rules", /Overall\s+FAIL/.test(t1) && /Overall\s+PASS/.test(text(h0)));
+  check("Rules PDF: the same study without rules prints no sentence and no table", !text(h0).includes("acceptance rules") && !h0.includes("lab-rules-sentence"));
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

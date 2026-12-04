@@ -35,6 +35,7 @@ import { cfrSectionForTestName } from "./backfillAbsoluteFloor";
 import { criterionStanding, teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
 import { studyRecordSections } from "./studyRecordPdf";
+import { labRulesSentence, overallWithRules } from "@shared/labAcceptanceRules";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { lodFactorWorking } from "@shared/lodFactor";
 // The preset name printed beside a study's criterion (Q275 = 1): none for a type that sets its own criterion, none when the
@@ -1902,7 +1903,7 @@ export function buildCalVerHTML(study: Study, results: CalVerData): string {
         <td class="text-right">${recs.length ? sf(Math.max(...recs), 1) + "%" : "---"}</td><td class="text-right">${recs.length ? sf(Math.min(...recs), 1) + "%" : "---"}</td>
         <td class="text-right ${passed === rows.length ? "pass" : "fail"}">${passed}/${rows.length}</td></tr>`;
     }).join("")}
-    <tr><td colspan="5" style="color:${MUTED};font-weight:700">Overall</td><td class="text-right ${results.overallPass ? "pass" : "fail"}">${results.overallPass ? "PASS" : "FAIL"} (${results.passCount}/${results.totalCount})</td></tr>
+    <tr><td colspan="5" style="color:${MUTED};font-weight:700">Overall</td><td class="text-right ${overallOf(results, study) ? "pass" : "fail"}">${overallOf(results, study) ? "PASS" : "FAIL"} (${results.passCount}/${results.totalCount})</td></tr>
     </tbody></table>` : "";
 
   // Linearity summary table
@@ -1968,7 +1969,7 @@ export function buildCalVerHTML(study: Study, results: CalVerData): string {
       <tr><td style="color:${MUTED};font-weight:700">Max % Recovery</td><td>${maxRecovery}</td>
           <td style="color:${MUTED};font-weight:700">Min % Recovery</td><td>${minRecovery}</td></tr>
       <tr><td style="color:${MUTED};font-weight:700">Points Passing</td><td>${compactPassCount}</td>
-          <td style="color:${MUTED};font-weight:700">Overall</td><td class="${results.overallPass ? "pass" : "fail"}">${results.overallPass ? "PASS" : "FAIL"}</td></tr>
+          <td style="color:${MUTED};font-weight:700">Overall</td><td class="${overallOf(results, study) ? "pass" : "fail"}">${overallOf(results, study) ? "PASS" : "FAIL"}</td></tr>
     </tbody>
   </table>
 
@@ -2290,7 +2291,7 @@ function buildQualitativeHTML(study: Study, results: any): string {
           <td style="color:${MUTED};font-weight:700">Acceptance Threshold</td><td>\u2265${passThreshold}%</td></tr>
       ${categories.length === 2 ? `<tr><td style="color:${MUTED};font-weight:700">Sensitivity</td><td>${sf(sensitivity * 100, 1)}%</td>
           <td style="color:${MUTED};font-weight:700">Specificity</td><td>${sf(specificity * 100, 1)}%</td></tr>` : ''}
-      <tr><td style="color:${MUTED};font-weight:700">Overall</td><td class="${overallPass ? 'pass' : 'fail'}">${overallPass ? 'PASS' : 'FAIL'}</td>
+      <tr><td style="color:${MUTED};font-weight:700">Overall</td><td class="${overallOf({ overallPass }, study) ? 'pass' : 'fail'}">${overallOf({ overallPass }, study) ? 'PASS' : 'FAIL'}</td>
           <td></td><td></td></tr>
     </tbody>
   </table>
@@ -2395,7 +2396,7 @@ function buildSemiQuantHTML(study: Study, results: any): string {
           <td style="color:${MUTED};font-weight:700">Acceptance Threshold</td><td>\u2265${passThreshold}%</td></tr>
       <tr><td style="color:${MUTED};font-weight:700">Weighted Kappa (\u03BA<sub>w</sub>)</td><td>${sf(wKappa, 3)} (${wKappaInterp})</td>
           <td style="color:${MUTED};font-weight:700">Max Discrepancy</td><td>${maxDiscrep} grade${maxDiscrep !== 1 ? 's' : ''}</td></tr>
-      <tr><td style="color:${MUTED};font-weight:700">Overall</td><td class="${overallPass ? 'pass' : 'fail'}">${overallPass ? 'PASS' : 'FAIL'}</td>
+      <tr><td style="color:${MUTED};font-weight:700">Overall</td><td class="${overallOf({ overallPass }, study) ? 'pass' : 'fail'}">${overallOf({ overallPass }, study) ? 'PASS' : 'FAIL'}</td>
           <td></td><td></td></tr>
     </tbody>
   </table>
@@ -2679,7 +2680,7 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
         <td class="text-right">${ba ? sf(ba.meanDiff, 3) : "---"}</td><td class="text-right">${ba ? sf(ba.pctMeanDiff, 2) + "%" : "---"}</td>
         <td class="text-right ${passed === rows.length ? "pass" : "fail"}">${passed}/${rows.length}</td></tr>`;
     }).join("")}
-    <tr><td colspan="5" style="color:${MUTED};font-weight:700">Overall</td><td class="text-right ${results.overallPass ? "pass" : "fail"}">${results.overallPass ? "PASS" : "FAIL"} (${results.passCount}/${results.totalCount})</td></tr>
+    <tr><td colspan="5" style="color:${MUTED};font-weight:700">Overall</td><td class="text-right ${overallOf(results, study) ? "pass" : "fail"}">${overallOf(results, study) ? "PASS" : "FAIL"} (${results.passCount}/${results.totalCount})</td></tr>
     </tbody></table>` : "";
 
   // Build charts for just the first comparison for page 1
@@ -2715,7 +2716,7 @@ export function buildMethodCompHTML(study: Study, results: MethodCompData): stri
       <tr><td style="color:${MUTED};font-weight:700">Mean Bias</td><td>${compactMeanBias}</td>
           <td style="color:${MUTED};font-weight:700">Mean % Bias</td><td>${compactMeanPctBias}</td></tr>
       <tr><td style="color:${MUTED};font-weight:700">Points Passing</td><td>${compactMCPassCount}</td>
-          <td style="color:${MUTED};font-weight:700">Overall</td><td class="${results.overallPass ? "pass" : "fail"}">${results.overallPass ? "PASS" : "FAIL"}</td></tr>
+          <td style="color:${MUTED};font-weight:700">Overall</td><td class="${overallOf(results, study) ? "pass" : "fail"}">${overallOf(results, study) ? "PASS" : "FAIL"}</td></tr>
     </tbody>
   </table>
 
@@ -2961,7 +2962,7 @@ export function buildPrecisionHTML(study: Study, results: any): string {
       <tr><td style="color:${MUTED};font-weight:700">CV%</td><td>${precMaxCV}</td>
           <td style="color:${MUTED};font-weight:700">Allowable TEa</td><td>${teaStrFull}</td></tr>
       <tr><td style="color:${MUTED};font-weight:700">Points Passing</td><td>${precPassCount}</td>
-          <td style="color:${MUTED};font-weight:700">Overall</td><td class="${results.overallPass ? "pass" : "fail"}">${results.overallPass ? "PASS" : "FAIL"}</td></tr>
+          <td style="color:${MUTED};font-weight:700">Overall</td><td class="${overallOf(results, study) ? "pass" : "fail"}">${overallOf(results, study) ? "PASS" : "FAIL"}</td></tr>
       ${ciAndDistRows}
       ${vendorRow}
       ${targetRow}
@@ -5123,8 +5124,25 @@ export function studyReportHtml(study: Study, results: any, cliaNumber?: string,
     : isSemiQuantResult
     ? buildSemiQuantHTML(study, results)
     : buildMethodCompHTML(study, results);
-  return withChangeHistory(withFileImportRecord(html, study), study);
+  return withChangeHistory(withFileImportRecord(withLabRulesNarrative(html, study, results), study), study);
 }
+
+// B26: the separate sentence listing the laboratory's own acceptance rules (shared/labAcceptanceRules.ts labRulesSentence, the
+// results screen's words), put in the page-1 narrative after the bold CLIA determination and before the closing line. The bold
+// sentence is untouched; the rules table prints after the director's review block (server/studyRecordPdf.ts). A study with no
+// rules (study._labRules null) prints byte-identical.
+const CLOSING_LINE = "Final approval and clinical determination must be made by the laboratory director or designee.";
+export function withLabRulesNarrative(html: string, study: any, results: any): string {
+  const sentence = labRulesSentence(study?._labRules ?? null, !!results?.overallPass);
+  if (!sentence) return html;
+  const review = html.indexOf("Laboratory Director or Designee Review");
+  let at = html.indexOf(CLOSING_LINE);
+  if (at < 0 || (review >= 0 && at > review)) return html;
+  if (html.slice(Math.max(0, at - 3), at) === "<b>") at -= 3;
+  return `${html.slice(0, at)}<span class="lab-rules-sentence">${escHtml(sentence)}</span> ${html.slice(at)}`;
+}
+/** The page-1 "Overall" cell: the acceptance criterion and, on a study saved with them, every laboratory rule (B26). */
+const overallOf = (results: any, study: any): boolean => overallWithRules(!!results?.overallPass, study?._labRules ?? null);
 
 /** The study PDF's running footer, for the Word copy's footer. */
 export const STUDY_PDF_FOOTER_TEMPLATE = FOOTER_TEMPLATE;

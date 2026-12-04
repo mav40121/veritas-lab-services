@@ -14,6 +14,7 @@ import { studyRowToClient, resolveInstrumentDisplay } from "./studyPdf";
 import { attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
 import { attachDeviationsForPdf } from "./studyProtocolDeviations";
 import { attachChangeHistoryForPdf } from "./studyChangeHistory";
+import { attachLabRulesForPdf } from "./labAcceptanceRules";
 import { computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
 import { buildStudyWorkbook, studyExportFilename, studyExportMeta } from "./studyWorkbook";
 import { labTimeZoneOf } from "./dateLocal";
@@ -34,6 +35,7 @@ export function loadStudyForExport(req: any): { ok: true; row: any; study: any; 
   if (notEvaluable) return { ok: false, status: 400, body: { error: notEvaluable } };
   const lab = sqliteOf().prepare("SELECT id, lab_name, clia_number, time_zone, is_demo FROM labs WHERE id = ?").get(req.scope.labId) as any;
   if (lab?.lab_name) study._labName = lab.lab_name;
+  attachLabRulesForPdf(sqliteOf(), study, req.scope.labId, results); // B26: the Excel and Word reports carry the PDF's rule rows
   return { ok: true, row, study, results, lab, meta: studyExportMeta(row.id, lab, labTimeZoneOf(lab)) };
 }
 
