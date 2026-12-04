@@ -644,6 +644,31 @@ app.use((req, res, next) => {
     console.error("[export-all] Weekly scheduler setup error:", err?.message || err);
   }
 
+  // B25 (2026-12-03): weekly check of the built-in CLIA presets against the live eCFR, Mondays 10:00 UTC (server/ecfrCliaCheck.ts).
+  // Stores the comparison the study picker reads and emails info@ once per change, never a customer; never changes a preset. When
+  // no comparison has been stored for a week (a new deploy, a missed Monday), it runs once two minutes after boot. Production main
+  // service only, so a local or VeritaStock server never calls ecfr.gov.
+  if (process.env.NODE_ENV === "production" && process.env.VITE_STOCK_DEPLOYMENT !== "true" && process.env.STOCK_DEPLOYMENT !== "true") {
+    try {
+      const { runWeeklyEcfrCliaCheck, weeklyCheckIsDue, WEEK_MS } = await import("./ecfrCliaCheck");
+      const { db: ecfrDb } = await import("./db");
+      const ecfrSqlite = (ecfrDb as any).$client;
+      const runEcfr = (ranBy: string) => runWeeklyEcfrCliaCheck(ecfrSqlite, { ranBy })
+        .catch((err: any) => console.error("[ecfr-clia] Run failed:", err?.message || err));
+      setTimeout(() => { if (weeklyCheckIsDue(ecfrSqlite)) runEcfr("boot-catch-up"); }, 120000);
+      const now = new Date();
+      const next = new Date(now);
+      next.setUTCHours(10, 0, 0, 0);
+      next.setUTCDate(next.getUTCDate() + ((8 - next.getUTCDay()) % 7)); // next Monday (today if Monday)
+      if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 7);
+      const ms = next.getTime() - now.getTime();
+      setTimeout(() => { runEcfr("weekly"); setInterval(() => runEcfr("weekly"), WEEK_MS); }, ms);
+      console.log(`[ecfr-clia] Weekly eCFR check scheduled in ${Math.round(ms / 3600000)} hours`);
+    } catch (err: any) {
+      console.error("[ecfr-clia] Weekly scheduler setup error:", err?.message || err);
+    }
+  }
+
   // Hourly off-site backup at :30 past every hour (2026-10-16, Q47 = 1): at most one hour of work can be
   // lost. Kept 7 days (server/backup.ts TIER_RETENTION_DAYS); the nightly tier above is unchanged.
   try {
