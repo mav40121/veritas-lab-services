@@ -973,7 +973,7 @@ import { IQCP_QUESTION_BANK, evaluatePrescreen, type PrescreenAnswers } from "./
 // (e.g. stale browser bundles). Pure data module, safe to import on the server.
 import { SCAN_ITEMS as VERITASCAN_SCAN_ITEMS } from "../client/src/lib/veritaScanData";
 // BUG-191: the one switch for the COLA and AABB reference numbers we supplied ("Being verified" until each is checked).
-import { displayRef, displayRefList, unverifiedRefNote, refSourceVerified, joinRefNames, type RefSource } from "../shared/accreditorRefs";
+import { displayRef, displayRefList, unverifiedRefNote, refSourceVerified, joinRefNames, SCAN_ITEM_REFS, type RefSource } from "../shared/accreditorRefs";
 import { exportAllPlanBypass, exportAllMiddleware } from "./exportAllContext";
 import { registerExportAllRoutes } from "./exportAll";
 import { findBackfillItems, clearBackfillItems, summarizeByLab } from "./competencyBackfillCleanup";
@@ -20171,7 +20171,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         ? xlsxSelected.map(a => a.label.replace(/ (Standard|Requirement|Criterion)$/, "")).join(", ")
         : "none on file (CFR-only view)";
       aboutSection("About this product");
-      aboutBody(`This workbook is the row-by-row record of a VeritaScan self-assessment. It walks 173 compliance questions across the operational domains of a clinical laboratory and records, for each question, the lab's self-assessed status, the owner accountable for it, the due date for follow-up, and the lab's notes. Citations columns reflect the accreditation bodies on file for this lab: ${accreditorList}.${unverifiedRefNote(xlsxSelected.map(a => a.source)) ? ` ${unverifiedRefNote(xlsxSelected.map(a => a.source))}` : ""}`);
+      aboutBody(`This workbook is the row-by-row record of a VeritaScan self-assessment. It walks 173 compliance questions across the operational domains of a clinical laboratory and records, for each question, the lab's self-assessed status, the owner accountable for it, the due date for follow-up, and the lab's notes. Citations columns reflect the accreditation bodies on file for this lab: ${accreditorList}.${unverifiedRefNote(xlsxSelected.map(a => a.source), SCAN_ITEM_REFS) ? ` ${unverifiedRefNote(xlsxSelected.map(a => a.source), SCAN_ITEM_REFS)}` : ""}`);
       aboutBlank();
       aboutSection("How to use this workbook");
       aboutBody("The VeritaScan tab lists every compliance question. Use the auto-filter on the header row to narrow by domain or status. The Status column is color-coded: green for Pass/Compliant/Current, amber for Due Soon/Pending, magenta for Fail/Overdue/Non-Compliant, gray for N/A or Not Assessed. Owner and Due Date capture remediation accountability; Notes capture the lab's own context for each item.");
@@ -20215,9 +20215,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // Phase 3.6 fallback: if client omitted an accreditor field (stale
         // bundle), pull it from the authoritative server-side SCAN_ITEMS.
         const authoritative = VERITASCAN_ITEM_BY_ID[ref.id] || {};
-        // Our built-in AABB and COLA numbers read "Being verified" until each is checked (BUG-191).
+        // The COLA and AABB references are the checked ones from the server's own data, never the request's: an older
+        // browser sends the unchecked numbers or "Being verified" (BUG-191, 2026-12-03).
         const accreditorCells = xlsxSelected.map(a => {
-          const v = displayRef(a.source, ref[a.key] || authoritative[a.key]);
+          const v = a.source === "COLA" || a.source === "AABB" ? displayRef(a.source, authoritative[a.key], SCAN_ITEM_REFS) : displayRef(a.source, ref[a.key] || authoritative[a.key], SCAN_ITEM_REFS);
           return v && v !== "N/A" ? v : "";
         });
         return [
@@ -20448,9 +20449,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         cap: ref.cap || authoritative.cap || "",
         cfr: ref.cfr || authoritative.cfr || "",
         // Phase 3.5 (2026-05-01): aabb + cola pass-through to match the
-        // ScanItem shape. BUG-191: our numbers read "Being verified" until each is checked.
-        aabb: displayRef("AABB", ref.aabb || authoritative.aabb),
-        cola: displayRef("COLA", ref.cola || authoritative.cola),
+        // ScanItem shape. BUG-191, 2026-12-03: COLA and AABB are the checked references from the server's own data, never
+        // the request's (an older browser sends unchecked numbers or "Being verified").
+        aabb: displayRef("AABB", authoritative.aabb, SCAN_ITEM_REFS),
+        cola: displayRef("COLA", authoritative.cola, SCAN_ITEM_REFS),
         status: saved.status || "Not Assessed",
         notes: scanExportNotes(saved, (d) => labLocalDate(d)),
         owner: saved.owner || "",
@@ -22190,9 +22192,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           cfr: ref.cfr || authoritative.cfr || "",
           // Phase 3.5 (2026-05-01): pass through aabb + cola so future PDF
           // accreditor gating has the data. The current PDF table renders
-          // TJC/CAP/CFR columns only. BUG-191: our numbers read "Being verified" until each is checked.
-          aabb: displayRef("AABB", ref.aabb || authoritative.aabb),
-          cola: displayRef("COLA", ref.cola || authoritative.cola),
+          // TJC/CAP/CFR columns only. BUG-191, 2026-12-03: COLA and AABB are the checked references from the server's own
+          // data, never the request's.
+          aabb: displayRef("AABB", authoritative.aabb, SCAN_ITEM_REFS),
+          cola: displayRef("COLA", authoritative.cola, SCAN_ITEM_REFS),
           status: saved.status || "Not Assessed",
           notes: saved.notes || "",
           owner: saved.owner || "",
@@ -40456,7 +40459,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       aboutBlank();
 
       aboutSection('Source');
-      aboutBody(`Citations are derived from the VeritaAssure master citation index, which crosswalks 42 CFR 493 (CLIA), 21 CFR 600 series (FDA blood and tissue), 29 CFR 1910 (OSHA), 10 CFR 20 (NRC), and 45 CFR 164 (HIPAA Security Rule) against the published standards of ${joinRefNames((['TJC', 'CAP', 'COLA', 'AABB'] as RefSource[]).filter(refSourceVerified))}.${unverifiedRefNote(['COLA', 'AABB']) ? ` ${unverifiedRefNote(['COLA', 'AABB'])}` : ''}`);
+      aboutBody(`Citations are derived from the VeritaAssure master citation index, which crosswalks 42 CFR 493 (CLIA), 21 CFR 600 series (FDA blood and tissue), 29 CFR 1910 (OSHA), 10 CFR 20 (NRC), and 45 CFR 164 (HIPAA Security Rule) against the published standards of ${joinRefNames((['TJC', 'CAP', 'COLA', 'AABB'] as RefSource[]).filter((s) => refSourceVerified(s)))}.${unverifiedRefNote(['COLA', 'AABB']) ? ` ${unverifiedRefNote(['COLA', 'AABB'])}` : ''}`);
       aboutBlank();
 
       aboutSection('Coverage gaps');
@@ -41150,7 +41153,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       aboutBody(`This workbook was prepared for ${labName} (CLIA ${cliaNumber}). The accrediting body on file for this lab is ${aoLabel}. The lab name and CLIA appear on every printed page header and footer.`);
       aboutBlank();
       aboutSection('Source');
-      aboutBody(`Citations are derived from the VeritaAssure master citation index, which crosswalks 42 CFR 493 (CLIA), 21 CFR 600 series (FDA blood and tissue), 29 CFR 1910 (OSHA), 10 CFR 20 (NRC), and 45 CFR 164 (HIPAA Security Rule) against the published standards of ${joinRefNames((['TJC', 'CAP', 'COLA', 'AABB'] as RefSource[]).filter(refSourceVerified))}.${unverifiedRefNote(['COLA', 'AABB']) ? ` ${unverifiedRefNote(['COLA', 'AABB'])}` : ''}`);
+      aboutBody(`Citations are derived from the VeritaAssure master citation index, which crosswalks 42 CFR 493 (CLIA), 21 CFR 600 series (FDA blood and tissue), 29 CFR 1910 (OSHA), 10 CFR 20 (NRC), and 45 CFR 164 (HIPAA Security Rule) against the published standards of ${joinRefNames((['TJC', 'CAP', 'COLA', 'AABB'] as RefSource[]).filter((s) => refSourceVerified(s)))}.${unverifiedRefNote(['COLA', 'AABB']) ? ` ${unverifiedRefNote(['COLA', 'AABB'])}` : ''}`);
       aboutBlank();
       aboutSection('Coverage gaps');
       aboutBody('Every laboratory operates in a slightly different context. If your laboratory identifies content not covered here, such as a state-specific requirement, a specialty (histocompatibility, cytogenetics, embryology, public-health), or a policy class your operation needs, please email info@veritaslabservices.com so it can be evaluated for inclusion in a future revision.');

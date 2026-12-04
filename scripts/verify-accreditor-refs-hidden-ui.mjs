@@ -3,12 +3,15 @@
 // Browser receipt (Gate 3 step 8) for BUG-191 (owner pick 2026-11-27, option 1; shared/accreditorRefs.ts): the COLA and
 // AABB reference numbers VeritaAssure supplied read "Being verified" on screen until each source is checked. On a local
 // production build with a scratch DB and made-up rows written through the app's own routes, never production:
-//   R1. VeritaScan, a CAP and AABB lab: an item's citations show CAP's number and "AABB Being verified", never AABB 5.1.1
-//   R2. VeritaScan, a COLA lab: "COLA Being verified", never QC 1; the badge's tooltip says why
-//   R3. the evidence library's Inspection Proof AABB tab: the citation column reads Being verified, with the note
+// Since 2026-12-03 (owner picks Q9 = 1, Q10 = 1) VeritaScan's own items carry checked COLA and AABB values, so R1 to R3 and
+// R6 expect them (scripts/verify-veritascan-cola-refs-ui.mjs is the full receipt); the numbers elsewhere stay hidden.
+//   R1. VeritaScan, a CAP and AABB lab: item 1's citations show CAP's number and its checked AABB standards
+//       ("AABB 5.1.2, 1.3.1, 6.1.5"), never "Being verified" or the old AABB 5.1.1
+//   R2. VeritaScan, a COLA lab: the item's checked COLA criteria show ("COLA QC 1-2, ORG 15"), with no tooltip
+//   R3. the evidence library's Inspection Proof AABB tab: item 1 lists its standards, with no being-verified note
 //   R4. a VeritaResponse finding: the standard the lab typed itself shows as typed
 //   R5. phone width (390): no sideways scroll on either screen
-//   R6. dark mode: the Being verified badge reads at 4.5:1 or better
+//   R6. dark mode: the AABB badge reads at 4.5:1 or better
 // Light and dark screenshots at 1280 and 390 wide go to OUT.
 // Run: PW_BASE=http://localhost:5291 SCRATCH_DB=<db> OUT=<dir> node scripts/verify-accreditor-refs-hidden-ui.mjs
 import { createRequire } from "node:module";
@@ -97,9 +100,9 @@ for (const scheme of ["light", "dark"]) {
     const aabb1 = p.getByTestId("ref-aabb-1");
     const text1 = (await aabb1.innerText()).trim();
     const body = await p.locator("body").innerText();
-    check(`R1 ${tag}. item 1 shows "AABB Being verified" beside its CAP number, and no AABB 5.x number on the page`, text1 === "AABB Being verified" && body.includes("CAP GEN.30000") && !/AABB 5\.\d/.test(body), `${text1}`);
+    check(`R1 ${tag}. item 1 shows its checked "AABB 5.1.2, 1.3.1, 6.1.5" beside its CAP number, never Being verified or AABB 5.1.1`, text1 === "AABB 5.1.2, 1.3.1, 6.1.5" && body.includes("CAP GEN.30000") && !body.includes("Being verified") && !body.includes("AABB 5.1.1"), `${text1}`);
     if (width === 390) check(`R5 ${tag}. VeritaScan: no sideways scroll`, await noSideScroll(p));
-    if (scheme === "dark") check(`R6 ${tag}. the Being verified badge reads at 4.5:1 or better`, (await contrast(aabb1)) >= 4.5, String(await contrast(aabb1)));
+    if (scheme === "dark") check(`R6 ${tag}. the AABB badge reads at 4.5:1 or better`, (await contrast(aabb1)) >= 4.5, String(await contrast(aabb1)));
     await aabb1.scrollIntoViewIfNeeded();
     await p.screenshot({ path: path.join(OUT, `veritascan-aabb-${tag}.png`), fullPage: false });
     await p.context().close();
@@ -120,7 +123,7 @@ for (const scheme of ["light", "dark"]) {
 const c = await openAs(CO, CL, `/labs/${CL}/veritascan-app/${scanCL}`);
 await showCitations(c);
 const cola1 = c.getByTestId("ref-cola-1");
-check("R2. item 1 shows \"COLA Being verified\", never QC 1, and its tooltip says why", (await cola1.innerText()).trim() === "COLA Being verified" && /being verified|until they are checked/i.test((await cola1.getAttribute("title")) || "") && !(await c.locator("body").innerText()).includes("QC 1 "), await cola1.innerText());
+check("R2. item 1 shows its checked COLA criteria, \"COLA QC 1-2, ORG 15\", not Being verified, with no tooltip", (await cola1.innerText()).trim() === "COLA QC 1-2, ORG 15" && !(await cola1.getAttribute("title")), await cola1.innerText());
 await cola1.scrollIntoViewIfNeeded();
 await c.screenshot({ path: path.join(OUT, "veritascan-cola-light-1280.png") });
 await c.context().close();
@@ -130,8 +133,8 @@ const ip = await openAs(OWNER, BB, `/labs/${BB}/veritascan/inspection-proof`);
 await ip.getByTestId("tab-aabb").click();
 await ip.getByTestId("row-item-1").waitFor({ timeout: 20000 });
 const row1 = await ip.getByTestId("row-item-1").innerText();
-const note = await ip.getByTestId("note-unverified-aabb").innerText().catch(() => "");
-check("R3. the AABB tab's citation column reads Being verified, with the note, and lists every item", /Being verified/.test(row1) && !/AABB 5\./.test(row1) && /Being verified/.test(note) && (await ip.locator('[data-testid^="row-item-"]').count()) > 0, `${row1.slice(0, 120)} | ${note}`);
+const note = await ip.getByTestId("note-unverified-aabb").count();
+check("R3. the AABB tab lists item 1's checked standards, with no being-verified note", row1.includes("5.1.2, 1.3.1, 6.1.5") && !/Being verified/.test(row1) && note === 0, `${row1.slice(0, 120)} | note:${note}`);
 await ip.screenshot({ path: path.join(OUT, "inspection-proof-aabb-light-1280.png") });
 await ip.context().close();
 

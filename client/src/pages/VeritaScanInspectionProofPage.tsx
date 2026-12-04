@@ -39,7 +39,7 @@ import {
   type ScanItem,
   type ScanDomain,
 } from "@/lib/veritaScanData";
-import { displayRef, unverifiedRefNote, type RefSource } from "@shared/accreditorRefs";
+import { displayRef, unverifiedRefNote, SCAN_ITEM_REFS, type RefSource } from "@shared/accreditorRefs";
 import { ArrowLeft, ExternalLink, FileText, Paperclip, Printer, Search } from "lucide-react";
 import { LinkedDocDialog, docFlag, docLabel, type LinkedDoc } from "@/components/LinkedDcDocument";
 import { downloadFile } from "@/components/equipment/equipmentShared";
@@ -59,12 +59,12 @@ const ACCREDITORS: { key: Accreditor; label: string; fieldName: keyof ScanItem; 
   { key: "cola", label: "COLA", fieldName: "cola", source: "COLA" },
 ];
 
-// The item's citation for the tab as it may be shown. BUG-191: our AABB and COLA numbers read "Being verified" until each
-// is checked (shared/accreditorRefs.ts), and since which items they apply to came from the same mapping, every item is in
-// scope on those tabs until then.
+// The item's citation for the tab as it may be shown (shared/accreditorRefs.ts SCAN_ITEM_REFS). The items' COLA criteria
+// and AABB standards are checked (BUG-191, 2026-12-03): an item with none is out of that tab's scope. A source not yet
+// checked would read "Being verified" on every item, with the note, since which items it applies to is unchecked too.
 function citationOf(item: ScanItem, accreditor: Accreditor): string {
   const a = ACCREDITORS.find(x => x.key === accreditor)!;
-  return displayRef(a.source, item[a.fieldName] as string);
+  return displayRef(a.source, item[a.fieldName] as string, SCAN_ITEM_REFS);
 }
 
 interface CoverageLink {
@@ -259,9 +259,9 @@ export default function VeritaScanInspectionProofPage() {
             <h2 className="text-lg font-semibold print:block hidden">
               {a.label} Inspection Coverage
             </h2>
-            {unverifiedRefNote([a.source]) && (
+            {unverifiedRefNote([a.source], SCAN_ITEM_REFS) && (
               <p className="text-xs text-muted-foreground" data-testid={`note-unverified-${a.key}`}>
-                {unverifiedRefNote([a.source])} Every checklist item is listed here until then.
+                {unverifiedRefNote([a.source], SCAN_ITEM_REFS)} Every checklist item is listed here until then.
               </p>
             )}
 

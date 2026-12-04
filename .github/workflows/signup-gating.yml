@@ -759,8 +759,11 @@ jobs:
         # REQ-079/080 (Lindsay Webber 10/19): migration keeps rows and attestations; urine bands and AMRs separate; locks per specimen; export rows.
         run: npm run test:veritamap-specimen-reportable
       - name: Run hidden COLA and AABB references integration test
-        # BUG-191: our unchecked COLA and AABB numbers read "Being verified" on every screen, PDF, workbook and document.
+        # BUG-191: our unchecked COLA and AABB numbers (all but VeritaScan's checked items) read "Being verified" everywhere.
         run: npm run test:accreditor-refs-hidden
+      - name: Run VeritaScan checked COLA and AABB references integration test
+        # 2026-12-03: VeritaScan items show their checked COLA criteria and AABB standards; the crosswalk and VeritaDC stay hidden.
+        run: npm run test:veritascan-cola-refs
       - name: Run detection-limit factor integration test
         # BUG-190: new LoD studies use the CLSI EP17-A2 formula with their own L and K; saved studies keep their result.
         run: npm run test:lod-cbeta-formula
