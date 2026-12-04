@@ -223,8 +223,8 @@ function CitationRow({
   if (!expanded) return null;
   const showTjc = choiceIncludes(accreditationChoice, "TJC") && item.tjc && item.tjc !== "N/A";
   const showCap = choiceIncludes(accreditationChoice, "CAP") && item.cap && item.cap !== "N/A";
-  // BUG-191: our AABB numbers read "Being verified" until checked; the items' COLA criteria are checked (2026-12-03) and
-  // show, blank where no criterion applies (shared/accreditorRefs.ts SCAN_ITEM_REFS).
+  // BUG-191 follow-up (2026-12-03): the items' COLA criteria and AABB standards are checked and show, blank where none
+  // applies (shared/accreditorRefs.ts SCAN_ITEM_REFS). The data holds numbers only; the badge names the accreditor.
   const aabb = displayRef("AABB", item.aabb, SCAN_ITEM_REFS);
   const cola = displayRef("COLA", item.cola, SCAN_ITEM_REFS);
   const showAabb = choiceIncludes(accreditationChoice, "AABB") && aabb && aabb !== "N/A";
@@ -244,7 +244,7 @@ function CitationRow({
       )}
       {showAabb && (
         <span data-testid={`ref-aabb-${item.id}`} title={refSourceVerified("AABB", SCAN_ITEM_REFS) ? undefined : unverifiedRefNote(["AABB"], SCAN_ITEM_REFS)} className="text-[10px] font-mono bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded px-1.5 py-0.5">
-          {refSourceVerified("AABB", SCAN_ITEM_REFS) ? aabb : `AABB ${aabb}`}
+          AABB {aabb}
         </span>
       )}
       {showCola && (

@@ -13,11 +13,12 @@
 // To turn a source back on once it is checked: take it off UNVERIFIED_REF_SOURCES. Nothing else changes.
 // tests/integration/accreditor-refs-hidden.test.ts scans the code for a read of those fields that skips this file.
 //
-// One set can be checked ahead of its whole source (owner pick 2026-12-03): VeritaScan's built-in items' COLA criteria were
-// checked item by item against the COLA criteria and written by scripts/apply-veritascan-cola-refs.py, so a caller showing
-// a VeritaScan item's reference passes SCAN_ITEM_REFS and its COLA value shows (blank where no criterion applies). COLA
-// numbers in the CFR crosswalk, the VeritaDC master list and the VeritaCheck reference box were not checked and still read
-// BEING_VERIFIED; AABB reads BEING_VERIFIED everywhere. tests/integration/veritascan-cola-refs.test.ts pins it.
+// One set can be checked ahead of its whole source (owner picks 2026-12-03, Q9 = 1 and Q10 = 1): VeritaScan's built-in
+// items' COLA criteria and AABB standards were checked item by item and written by scripts/apply-veritascan-cola-refs.py
+// and scripts/apply-veritascan-aabb-refs.py, so a caller showing a VeritaScan item's reference passes SCAN_ITEM_REFS and
+// its COLA and AABB values show (blank where none applies or the check left it out). COLA and AABB numbers in the CFR
+// crosswalk, the VeritaDC master list and the VeritaCheck reference box were not checked and still read BEING_VERIFIED.
+// tests/integration/veritascan-cola-refs.test.ts pins it.
 
 export type RefSource = "TJC" | "CAP" | "CFR" | "CLSI" | "COLA" | "AABB";
 
@@ -29,7 +30,7 @@ export type RefSet = "veritascan-items";
 /** VeritaScan's built-in checklist items (client/src/lib/veritaScanData.ts). */
 export const SCAN_ITEM_REFS: RefSet = "veritascan-items";
 /** For each set, the unchecked sources whose numbers in that set are checked. */
-const CHECKED_IN_SET: Readonly<Record<RefSet, readonly RefSource[]>> = { "veritascan-items": ["COLA"] };
+const CHECKED_IN_SET: Readonly<Record<RefSet, readonly RefSource[]>> = { "veritascan-items": ["COLA", "AABB"] };
 
 /** What a reader sees where one of our unchecked numbers would be. */
 export const BEING_VERIFIED = "Being verified";

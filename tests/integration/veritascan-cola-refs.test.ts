@@ -1,23 +1,23 @@
 // tests/integration/veritascan-cola-refs.test.ts
 //
-// STANDING integration test for the checked COLA criteria on VeritaScan's built-in items (owner pick 2026-12-03, after
-// BUG-191). The owner-reviewed workbook checked each item's COLA reference against the COLA criteria;
-// scripts/apply-veritascan-cola-refs.py wrote the result into client/src/lib/veritaScanData.ts (`cola`), and
-// shared/accreditorRefs.ts SCAN_ITEM_REFS lets VeritaScan's item references show COLA while every other COLA number we
-// supplied (the CFR crosswalk, the VeritaDC master list, the VeritaCheck reference box) and every AABB number still read
-// "Being verified".
-//   1. The data: the three named items carry their checked codes, the empty ones carry none, every value is codes only.
-//   2. The switch: COLA shows for VeritaScan items only; without the set (the old gap) it reads Being verified.
-//   3. VeritaScan Excel: the COLA column is the checked data for all 173 items, though the request sends stale numbers;
-//      an empty item's cell is blank; AABB reads Being verified; the About note names AABB only; a custom question keeps
-//      its own COLA text.
-//   4. VeritaScan PDF (full report): item 3, 10 and 73 print their codes on their own rows, item 33 prints none, AABB reads
-//      Being verified, the custom question prints its own COLA text.
-//   5. The CFR crosswalk and the VeritaDC master list still hide COLA.
+// STANDING integration test for the checked COLA criteria and AABB standards on VeritaScan's built-in items (owner picks
+// 2026-12-03, Q9 = 1 and Q10 = 1, after BUG-191). The owner-reviewed workbooks checked each item's COLA and AABB reference;
+// scripts/apply-veritascan-cola-refs.py and scripts/apply-veritascan-aabb-refs.py wrote the results into
+// client/src/lib/veritaScanData.ts (`cola`, `aabb`), and shared/accreditorRefs.ts SCAN_ITEM_REFS lets VeritaScan's item
+// references show them while every other COLA and AABB number we supplied (the CFR crosswalk, the VeritaDC master list, the
+// VeritaCheck reference box) still reads "Being verified".
+//   1. The data: named items carry their checked values (COLA: items 3, 10, 73; AABB: High rows 2 and 9), hidden ones carry
+//      none (AABB: Low, no standard, changed after the proposed edition, marked for checking), every value is codes only.
+//   2. The switch: COLA and AABB show for VeritaScan items only; without the set (the old gap) they read Being verified.
+//   3. VeritaScan Excel: the COLA and AABB columns are the checked data for all 173 items, though the request sends stale
+//      numbers; a hidden item's cell is blank; no "Being verified" note; a custom question keeps its own COLA and AABB text.
+//   4. VeritaScan PDF (full report): the named items print their values on their own rows, hidden rows print none, no
+//      "Being verified", the custom question prints its own text.
+//   5. The CFR crosswalk and the VeritaDC master list still hide COLA and AABB.
 //   6. Who: another customer and another lab's address are refused; a Staff login, a view-only reviewer and Veritas
 //      support are refused or get only what the lab's own users get.
-//   7. The script: its rules on made-up rows, and a rewrite run twice changes nothing the second time; with the workbook
-//      (COLA_WORKBOOK) it reproduces the committed data exactly, and a second run changes nothing.
+//   7. The scripts: their rules on made-up rows, and a rewrite run twice changes nothing the second time; with the workbooks
+//      (COLA_WORKBOOK, AABB_WORKBOOK) they reproduce the committed data exactly, and a second run changes nothing.
 //   8. Source: every VeritaScan item surface names SCAN_ITEM_REFS, and no CFR crosswalk, VeritaDC or VeritaCheck line does.
 //
 // Boots the REAL routes against a throwaway SQLite DB (made-up rows only). Run: npm run test:veritascan-cola-refs
@@ -29,6 +29,7 @@ import { inspectionWorld } from "./inspectionFixture";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", "..");
 const SCRIPT = path.join(ROOT, "scripts", "apply-veritascan-cola-refs.py");
+const AABB_SCRIPT = path.join(ROOT, "scripts", "apply-veritascan-aabb-refs.py");
 const DATA_FILE = path.join(ROOT, "client", "src", "lib", "veritaScanData.ts");
 
 // ── 8's scanner, defined first so section 8 can also prove it bites ───────────────────────────────────────────────────────
@@ -64,6 +65,7 @@ async function main() {
   const { default: ExcelJS } = await import("exceljs");
   const BV = "Being verified";
   const item = (id: number) => (SCAN_ITEMS as any[]).find((i) => i.id === id);
+  const byId = (id: string) => (SCAN_ITEMS as any[]).find((i) => String(i.id) === id);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "colarefs-"));
   const keep = process.env.PDF_OUT || "";
   if (keep) fs.mkdirSync(keep, { recursive: true });
@@ -76,30 +78,41 @@ async function main() {
   const cellText = (v: any): string => v == null ? "" : typeof v === "object" ? (v.richText ? v.richText.map((t: any) => t.text).join("") : v.text ?? v.result ?? String(v)) : String(v);
   const sheetRows = (ws: any): string[][] => { const rows: string[][] = []; ws.eachRow({ includeEmpty: false }, (row: any) => { const vals = (row.values as any[]).slice(1).map(cellText); rows.push(vals); }); return rows; };
   const CODES = /^[A-Z]{1,5} \d+(\.\d+)?(-\d+(\.\d+)?)?(, [A-Z]{1,5} \d+(\.\d+)?(-\d+(\.\d+)?)?)*$/;
+  const NUMBERS = /^\d+(\.\d+)*(-\d+(\.\d+)*)?(, \d+(\.\d+)*(-\d+(\.\d+)*)?)*$/;
+  // The named rows (workbook "Items"): AABB High rows 2 and 9 shown; 122 (High, changed after the proposed edition),
+  // 91 (High, marked for checking), 3 (Low) and 8 (no standard) hidden; 39 changed before the proposed edition, so kept.
+  const AABB_SHOWN: Record<number, string> = { 2: "5.1.2, 5.14.6", 9: "5.1.2.2-5.1.2.3", 39: "5.1.10" };
+  const AABB_HIDDEN = [122, 91, 3, 8];
 
   // ── 1. The data ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const cola = (SCAN_ITEMS as any[]).map((i) => String(i.cola));
   const given = cola.filter(Boolean), empty = cola.filter((c) => !c), ranged = given.filter((c) => /\d-\d/.test(c));
-  check("1a. item 3 leads with QC 16, item 10 with QC 28, item 73 with LDR 1.1", item(3).cola.startsWith("QC 16") && item(10).cola.startsWith("QC 28") && item(73).cola.startsWith("LDR 1.1"), `${item(3).cola} | ${item(10).cola} | ${item(73).cola}`);
-  check("1b. items with no COLA criterion (33) or a Low-confidence one (35) carry no code", item(33).cola === "" && item(35).cola === "");
-  check("1c. every value is criterion codes only, joined with \", \" (no text, no N/A)", given.every((c) => CODES.test(c)), given.filter((c) => !CODES.test(c)).slice(0, 5).join(" | "));
-  check("1d. a run is written as a range: item 60 reads PER 5.8, PER 5.1-5.6", item(60).cola === "PER 5.8, PER 5.1-5.6", item(60).cola);
-  check("1e. counts: 154 items given codes (43 with a range), 19 left empty", given.length === 154 && ranged.length === 43 && empty.length === 19, `${given.length} ${ranged.length} ${empty.length}`);
+  check("1a. COLA: item 3 leads with QC 16, item 10 with QC 28, item 73 with LDR 1.1", item(3).cola.startsWith("QC 16") && item(10).cola.startsWith("QC 28") && item(73).cola.startsWith("LDR 1.1"), `${item(3).cola} | ${item(10).cola} | ${item(73).cola}`);
+  check("1b. COLA: items with no criterion (33) or a Low-confidence one (35) carry no code", item(33).cola === "" && item(35).cola === "");
+  check("1c. COLA: every value is criterion codes only, joined with \", \" (no text, no N/A)", given.every((c) => CODES.test(c)), given.filter((c) => !CODES.test(c)).slice(0, 5).join(" | "));
+  check("1d. COLA: a run is written as a range: item 60 reads PER 5.8, PER 5.1-5.6", item(60).cola === "PER 5.8, PER 5.1-5.6", item(60).cola);
+  check("1e. COLA counts: 154 items given codes (43 with a range), 19 left empty", given.length === 154 && ranged.length === 43 && empty.length === 19, `${given.length} ${ranged.length} ${empty.length}`);
+  const aabb = (SCAN_ITEMS as any[]).map((i) => String(i.aabb));
+  const aGiven = aabb.filter(Boolean), aRanged = aGiven.filter((c) => /\d-\d/.test(c));
+  check("1f. AABB: High rows 2 and 9 carry their checked standards (5.1.2, 5.14.6; 5.1.2.2-5.1.2.3); row 39, changed before the proposed edition, keeps 5.1.10", Object.entries(AABB_SHOWN).every(([id, v]) => item(Number(id)).aabb === v), Object.keys(AABB_SHOWN).map((id) => item(Number(id)).aabb).join(" | "));
+  check("1g. AABB: rows 122 (changed after the proposed edition), 91 (marked for checking), 3 (Low) and 8 (no standard) carry none", AABB_HIDDEN.every((id) => item(id).aabb === ""), AABB_HIDDEN.map((id) => JSON.stringify(item(id).aabb)).join(" "));
+  check("1h. AABB: every value is standard numbers only, joined with \", \" (no text, no \"AABB\", no N/A)", aGiven.every((c) => NUMBERS.test(c)), aGiven.filter((c) => !NUMBERS.test(c)).slice(0, 5).join(" | "));
+  check("1i. AABB counts: 112 items given numbers (13 with a range), 61 left empty", aGiven.length === 112 && aRanged.length === 13 && aabb.length - aGiven.length === 61, `${aGiven.length} ${aRanged.length} ${aabb.length - aGiven.length}`);
 
   // ── 2. The switch ─────────────────────────────────────────────────────────────────────────────────────────────────────
-  check("2a. COLA is still an unchecked source; the VeritaScan item set checks COLA only", JSON.stringify(refs.UNVERIFIED_REF_SOURCES) === JSON.stringify(["COLA", "AABB"]) && refs.refSourceVerified("COLA", refs.SCAN_ITEM_REFS) && !refs.refSourceVerified("AABB", refs.SCAN_ITEM_REFS) && !refs.refSourceVerified("COLA"));
-  check("2b. the gap: without the set (every other caller, and every VeritaScan caller before) COLA reads Being verified", refs.displayRef("COLA", item(3).cola) === BV && refs.displayRef("COLA", item(3).cola, refs.SCAN_ITEM_REFS) === item(3).cola);
-  check("2c. with the set: an empty value stays empty, AABB still reads Being verified, TJC passes through", refs.displayRef("COLA", "", refs.SCAN_ITEM_REFS) === "" && refs.displayRef("AABB", "AABB 5.1.1", refs.SCAN_ITEM_REFS) === BV && refs.displayRef("TJC", "QSA.02.01.01 EP1", refs.SCAN_ITEM_REFS) === "QSA.02.01.01 EP1");
-  check("2d. the note for a VeritaScan document names AABB only; elsewhere COLA and AABB", refs.unverifiedRefNote(["COLA", "AABB"], refs.SCAN_ITEM_REFS) === `AABB references read "${BV}" until they are checked against the source standards.` && refs.unverifiedRefNote(["COLA"], refs.SCAN_ITEM_REFS) === "" && /^COLA and AABB/.test(refs.unverifiedRefNote(["COLA", "AABB"])));
-  check("2e. the list form (CFR crosswalk, VeritaCheck box) still hides COLA", JSON.stringify(refs.displayRefList("COLA", ["LAB.022"])) === JSON.stringify([BV]));
+  check("2a. COLA and AABB are still unchecked sources; the VeritaScan item set checks both", JSON.stringify(refs.UNVERIFIED_REF_SOURCES) === JSON.stringify(["COLA", "AABB"]) && refs.refSourceVerified("COLA", refs.SCAN_ITEM_REFS) && refs.refSourceVerified("AABB", refs.SCAN_ITEM_REFS) && !refs.refSourceVerified("COLA") && !refs.refSourceVerified("AABB"));
+  check("2b. the gap: without the set (every other caller, and every VeritaScan caller before) both read Being verified", refs.displayRef("COLA", item(3).cola) === BV && refs.displayRef("AABB", item(2).aabb) === BV && refs.displayRef("COLA", item(3).cola, refs.SCAN_ITEM_REFS) === item(3).cola && refs.displayRef("AABB", item(2).aabb, refs.SCAN_ITEM_REFS) === item(2).aabb);
+  check("2c. with the set: an empty value stays empty, TJC passes through", refs.displayRef("COLA", "", refs.SCAN_ITEM_REFS) === "" && refs.displayRef("AABB", "", refs.SCAN_ITEM_REFS) === "" && refs.displayRef("TJC", "QSA.02.01.01 EP1", refs.SCAN_ITEM_REFS) === "QSA.02.01.01 EP1");
+  check("2d. a VeritaScan document has no being-verified note; elsewhere it names COLA and AABB", refs.unverifiedRefNote(["COLA", "AABB"], refs.SCAN_ITEM_REFS) === "" && /^COLA and AABB/.test(refs.unverifiedRefNote(["COLA", "AABB"])));
+  check("2e. the list form (CFR crosswalk, VeritaCheck box) still hides both", JSON.stringify(refs.displayRefList("COLA", ["LAB.022"])) === JSON.stringify([BV]) && JSON.stringify(refs.displayRefList("AABB", ["5.7.1"])) === JSON.stringify([BV]));
 
-  // Lab A: a COLA and AABB laboratory; its own custom question carries its own COLA text.
+  // Lab A: a COLA and AABB laboratory; its own custom question carries its own COLA and AABB text.
   sqlite.prepare("UPDATE labs SET accreditation_tjc = 0, accreditation_cap = 0, accreditation_cola = 1, accreditation_aabb = 1 WHERE id IN (?, ?)").run(A, X);
-  const LAB_COLA = "COLA LAB-TYPED 42 (made up)";
-  seed("veritascan_custom_items", { lab_id: A, question: "Made-up custom: courier log reviewed", status: "active", domain: "Quality Systems & QC", cola: LAB_COLA, aabb: "AABB 99.1 (made up)" });
+  const LAB_COLA = "COLA LAB-TYPED 42 (made up)", LAB_AABB = "AABB 99.1 (made up)";
+  seed("veritascan_custom_items", { lab_id: A, question: "Made-up custom: courier log reviewed", status: "active", domain: "Quality Systems & QC", cola: LAB_COLA, aabb: LAB_AABB });
   const scan = await w.newScan(EDITOR, A, "Made-up Readiness 2027");
   // What older browser bundles send: unchecked numbers (before BUG-191) or "Being verified" (after it).
-  const stale = (SCAN_ITEMS as any[]).map((i) => ({ id: i.id, domain: i.domain, question: i.question, tjc: i.tjc, cap: i.cap, cfr: i.cfr, aabb: i.aabb, cola: `OLD ${i.id}` }));
+  const stale = (SCAN_ITEMS as any[]).map((i) => ({ id: i.id, domain: i.domain, question: i.question, tjc: i.tjc, cap: i.cap, cfr: i.cfr, aabb: `OLD 5.${i.id}`, cola: `OLD ${i.id}` }));
   const staleBv = stale.map((r) => ({ ...r, aabb: BV, cola: BV }));
 
   // ── 3. VeritaScan Excel ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -109,16 +122,17 @@ async function main() {
   const head = main[0], body = main.slice(1);
   const col = (h: string) => head.indexOf(h);
   const rowOf = (id: number) => body.find((r) => r[0] === String(id)) || [];
-  check("3a. the export answers with a COLA and an AABB column for all 173 items", xl.s === 200 && col("COLA Criterion") >= 0 && col("AABB Standard") >= 0 && body.length === SCAN_ITEMS.length, `${xl.s} ${head.join("|")}`);
-  check("3b. items 3, 10 and 73 show their checked codes", rowOf(3)[col("COLA Criterion")] === item(3).cola && rowOf(10)[col("COLA Criterion")] === item(10).cola && rowOf(73)[col("COLA Criterion")] === item(73).cola, `${rowOf(3)[col("COLA Criterion")]} | ${rowOf(10)[col("COLA Criterion")]} | ${rowOf(73)[col("COLA Criterion")]}`);
-  check("3c. every COLA cell is the checked data, though the request sent stale numbers; none reads OLD or Being verified", body.every((r) => r[col("COLA Criterion")] === (byId(r[0])?.cola ?? "")) && !body.some((r) => /^OLD |Being verified/.test(r[col("COLA Criterion")])));
-  check("3d. item 33's COLA cell is blank", rowOf(33)[col("COLA Criterion")] === "", JSON.stringify(rowOf(33)[col("COLA Criterion")]));
-  check("3e. every AABB cell still reads Being verified", body.every((r) => r[col("AABB Standard")] === BV));
+  const C = "COLA Criterion", AB = "AABB Standard";
+  check("3a. the export answers with a COLA and an AABB column for all 173 items", xl.s === 200 && col(C) >= 0 && col(AB) >= 0 && body.length === SCAN_ITEMS.length, `${xl.s} ${head.join("|")}`);
+  check("3b. COLA: items 3, 10 and 73 show their checked codes", rowOf(3)[col(C)] === item(3).cola && rowOf(10)[col(C)] === item(10).cola && rowOf(73)[col(C)] === item(73).cola, `${rowOf(3)[col(C)]} | ${rowOf(10)[col(C)]} | ${rowOf(73)[col(C)]}`);
+  check("3c. AABB: High rows 2 and 9 show their checked standards", rowOf(2)[col(AB)] === AABB_SHOWN[2] && rowOf(9)[col(AB)] === AABB_SHOWN[9], `${rowOf(2)[col(AB)]} | ${rowOf(9)[col(AB)]}`);
+  check("3d. every COLA and AABB cell is the checked data, though the request sent stale numbers; none reads OLD or Being verified", body.every((r) => r[col(C)] === (byId(r[0])?.cola ?? "") && r[col(AB)] === (byId(r[0])?.aabb ?? "")) && !body.some((r) => /^OLD |Being verified/.test(`${r[col(C)]}|${r[col(AB)]}`)));
+  check("3e. the hidden rows' cells are blank: COLA on item 33, AABB on items 122, 91, 3 and 8", rowOf(33)[col(C)] === "" && AABB_HIDDEN.every((id) => rowOf(id)[col(AB)] === ""), JSON.stringify(AABB_HIDDEN.map((id) => rowOf(id)[col(AB)])));
   const about = sheetRows(wb.getWorksheet("About")!).flat().join("\n");
-  check("3f. the About sheet says AABB references read Being verified, and no longer says it of COLA", about.includes(`AABB references read "${BV}" until they are checked against the source standards.`) && !about.includes(`COLA and AABB references read`), about.slice(0, 200));
+  check("3f. the About sheet no longer says any reference reads Being verified", !about.includes(BV) && !about.includes("references read"), about.slice(0, 200));
   const custom = wb.getWorksheet("Custom Questions") ? sheetRows(wb.getWorksheet("Custom Questions")!) : [[]];
   const cRow = custom.find((r) => r.includes("Made-up custom: courier log reviewed")) || [];
-  check("3g. the lab's own custom question keeps its own COLA text", cRow[custom[0].indexOf("COLA Criterion")] === LAB_COLA, JSON.stringify(cRow));
+  check("3g. the lab's own custom question keeps its own COLA and AABB text", cRow[custom[0].indexOf(C)] === LAB_COLA && cRow[custom[0].indexOf(AB)] === LAB_AABB, JSON.stringify(cRow));
   const xl2 = await call(EDITOR, "POST", `/api/labs/${A}/veritascan/excel/${scan}`, { referenceItems: staleBv });
   const wb2 = new ExcelJS.Workbook(); if (xl2.s === 200) await wb2.xlsx.load(xl2.buf as any);
   check("3h. a request carrying \"Being verified\" (a BUG-191 bundle) gives the same sheet", xl2.s === 200 && JSON.stringify(sheetRows(wb2.getWorksheet("VeritaScan")!)) === JSON.stringify(main));
@@ -126,35 +140,36 @@ async function main() {
   // ── 4. VeritaScan PDF (full report) ───────────────────────────────────────────────────────────────────────────────────
   const tk = await call(EDITOR, "POST", `/api/labs/${A}/veritascan/pdf/${scan}/full`, { referenceItems: stale });
   const pdf = tk.s === 200 ? await call(EDITOR, "GET", `/api/pdf/${tk.j?.token}`) : { s: tk.s, buf: Buffer.alloc(0) };
-  const pages = pdf.s === 200 ? pdfText(pdf.buf as Buffer, "veritascan-full-cola.pdf") : [];
+  const pages = pdf.s === 200 ? pdfText(pdf.buf as Buffer, "veritascan-full-cola-aabb.pdf") : [];
   // The table wraps cells across lines (and breaks at hyphens), so read it as one line of words.
   const flat = pages.join("\n").replace(/-\n/g, "-").replace(/\s+/g, " ");
   const norm = (s: string) => s.replace(/\s+/g, " ");
-  // An item's row: from its question to the next item's question.
+  // An item's row: from its question to the next item's question. Columns: CFR, AABB, COLA, status.
   const rowText = (id: number) => { const a = flat.indexOf(norm(item(id).question)); const b = flat.indexOf(norm(item(id + 1).question), a + 1); return a < 0 ? "" : flat.slice(a, b > a ? b : a + 600); };
+  const afterCfr = (id: number) => { const r = rowText(id); const c = r.indexOf(item(id).cfr); return c < 0 ? "" : r.slice(c + item(id).cfr.length); };
+  const AABB_NUM = /(^|[\s,])\d{1,2}\.\d+/;
   check("4a. the full report renders", pages.length > 1, `${tk.s} ${pdf.s}`);
-  check("4b. item 3's row prints QC 16 (its checked codes)", rowText(3).includes(item(3).cola), rowText(3).slice(0, 260));
-  check("4c. item 10's row prints QC 28 (its checked codes)", rowText(10).includes(item(10).cola), rowText(10).slice(0, 260));
-  check("4d. item 73's row prints LDR 1.1 (its checked codes)", rowText(73).includes(item(73).cola), rowText(73).slice(0, 260));
-  check("4e. item 33's row prints no COLA code, and Being verified only once (its AABB cell)", rowText(33).length > 0 && !/\b[A-Z]{2,5} \d/.test(rowText(33).replace(item(33).question, "")) && (rowText(33).match(/Being verified/g) || []).length === 1, rowText(33).slice(0, 300));
+  check("4b. COLA: items 3, 10 and 73 print their checked codes on their own rows", [3, 10, 73].every((id) => rowText(id).includes(item(id).cola)), [3, 10, 73].map((id) => rowText(id).slice(0, 160)).join(" || "));
+  check("4c. AABB: rows 2 and 9 print their checked standards, ahead of their COLA codes", [2, 9].every((id) => afterCfr(id).includes(`${AABB_SHOWN[id]} ${item(id).cola}`)), [2, 9].map((id) => afterCfr(id).slice(0, 120)).join(" || "));
+  check("4d. AABB: the hidden rows (122, 91, 3, 8) print no standard number in their AABB cell", AABB_HIDDEN.every((id) => afterCfr(id).length > 0 && !AABB_NUM.test(afterCfr(id).replace(item(id).cola, ""))), AABB_HIDDEN.map((id) => `${id}: ${afterCfr(id).slice(0, 80)}`).join(" || "));
+  check("4e. COLA: item 33's row prints no COLA code", rowText(33).length > 0 && !/\b[A-Z]{2,5} \d/.test(rowText(33).replace(item(33).question, "")), rowText(33).slice(0, 300));
   check("4f. no stale number from the request prints", !/\bOLD \d/.test(flat));
-  const bvCount = (flat.match(/Being verified/g) || []).length;
-  check("4g. AABB still reads Being verified on every item, and the page says so for AABB only", bvCount >= SCAN_ITEMS.length && flat.includes(`AABB references read "${BV}" until they are checked`) && !flat.includes(`COLA and AABB references read`), String(bvCount));
-  check("4h. the lab's own custom question prints its own COLA text", flat.includes(LAB_COLA));
+  check("4g. no \"Being verified\" anywhere in the report, and no note saying so", !flat.includes(BV) && !flat.includes("references read"));
+  check("4h. the lab's own custom question prints its own COLA and AABB text", flat.includes(LAB_COLA) && flat.includes(LAB_AABB));
 
-  // ── 5. The CFR crosswalk and the VeritaDC master list still hide COLA ───────────────────────────────────────────────
+  // ── 5. The CFR crosswalk and the VeritaDC master list still hide COLA and AABB ──────────────────────────────────────
   const rq = await call(EDITOR, "GET", "/api/veritapolicy/requirements", undefined, A);
-  const cfrRows = (rq.j || []).filter((r: any) => r.source === "cfr" && Array.isArray(r.cola_ids));
-  check("5a. the CFR crosswalk API: every COLA list reads Being verified", rq.s === 200 && cfrRows.length > 50 && cfrRows.every((r: any) => JSON.stringify(r.cola_ids) === JSON.stringify([BV])), `${rq.s} ${cfrRows.length}`);
+  const cfrRows = (rq.j || []).filter((r: any) => r.source === "cfr" && Array.isArray(r.cola_ids) && Array.isArray(r.aabb_ids));
+  check("5a. the CFR crosswalk API: every COLA and AABB list reads Being verified", rq.s === 200 && cfrRows.length > 50 && cfrRows.every((r: any) => JSON.stringify(r.cola_ids) === JSON.stringify([BV]) && JSON.stringify(r.aabb_ids) === JSON.stringify([BV])), `${rq.s} ${cfrRows.length}`);
   const tr = await call(EDITOR, "GET", `/api/labs/${A}/veritapolicy/master-list`);
   const ao = (r: any, label: string) => (r?.ao_citations || []).find((a: any) => a.label === label)?.value;
   const master = (tr.j?.rows || []).filter((r: any) => !r.is_custom);
-  check("5b. the VeritaDC master list: every COLA citation reads Being verified", tr.s === 200 && master.length === VERITAPOLICY_MASTER_LIST.length && master.every((r: any) => ao(r, "COLA") === BV), `${tr.s} ${master.length}`);
+  check("5b. the VeritaDC master list: every COLA and AABB citation reads Being verified", tr.s === 200 && master.length === VERITAPOLICY_MASTER_LIST.length && master.every((r: any) => ao(r, "COLA") === BV && ao(r, "AABB") === BV), `${tr.s} ${master.length}`);
   const mx = await call(EDITOR, "GET", `/api/labs/${A}/veritapolicy/master-list/excel`);
   const mwb = new ExcelJS.Workbook(); if (mx.s === 200) await mwb.xlsx.load(mx.buf as any);
   const mws = mwb.worksheets.find((s: any) => s.name !== "About");
   const mrows = mws ? sheetRows(mws) : [], mh = mrows.findIndex((r) => r.includes("COLA Citations"));
-  check("5c. the master list workbook's COLA column reads Being verified on every row", mx.s === 200 && mh >= 0 && mrows.slice(mh + 1).every((r) => r[mrows[mh].indexOf("COLA Citations")] === BV), String(mx.s));
+  check("5c. the master list workbook's COLA and AABB columns read Being verified on every row", mx.s === 200 && mh >= 0 && mrows.slice(mh + 1).every((r) => r[mrows[mh].indexOf("COLA Citations")] === BV && r[mrows[mh].indexOf("AABB Citations")] === BV), String(mx.s));
 
   // ── 6. Who ────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const other = await call(OTHER, "POST", `/api/labs/${A}/veritascan/excel/${scan}`, { referenceItems: stale });
@@ -170,49 +185,67 @@ async function main() {
     check(`6d. ${who}: refused, or given exactly the workbook the lab's editor gets (${r.s})`, r.s === 403 || r.s === 404 || (r.s === 200 && same));
   }
 
-  // ── 7. The script ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  // ── 7. The scripts ────────────────────────────────────────────────────────────────────────────────────────────────────
   const committed = fs.readFileSync(DATA_FILE).toString("utf8");
-  // The file as it was: every cola field replaced, nothing else.
-  const old = committed.replace(/(\{\s*id:\s*(\d+),[^\n]*\bcola:\s*")([^"]*)(")/g, (_m, a, id, _v, b) => `${a}OLD ${id}${b}`);
+  // The file as it was: every cola and aabb field replaced, nothing else.
+  const old = committed
+    .replace(/(\{\s*id:\s*(\d+),[^\n]*\bcola:\s*")([^"]*)(")/g, (_m, a, id, _v, b) => `${a}OLD ${id}${b}`)
+    .replace(/(\{\s*id:\s*(\d+),[^\n]*\baabb:\s*")([^"]*)(")/g, (_m, a, id, _v, b) => `${a}AABB OLD ${id}${b}`);
   const oldFile = path.join(work, "veritaScanData.old.ts");
   fs.writeFileSync(oldFile, old);
-  const values = Object.fromEntries((SCAN_ITEMS as any[]).map((i) => [String(i.id), i.cola]));
-  const rows = [
+  const colaValues = Object.fromEntries((SCAN_ITEMS as any[]).map((i) => [String(i.id), i.cola]));
+  const aabbValues = Object.fromEntries((SCAN_ITEMS as any[]).map((i) => [String(i.id), i.aabb]));
+  const colaRows = [
     ["High", "QC 16; QC 28; QC 25", "made up"], ["Medium", "PER 3; PER 2", ""], ["High", "PRE 4; PRE 5; PRE 6", ""],
     ["High", "PER 5.8; PER 5.1; PER 5.6", "PER 5.1-5.6 made up"], ["High", "PER 5.8; PER 5.1; PER 5.6", ""], ["Low", "CA 2", ""],
     ["Medium", "No COLA criterion", ""], ["High", "LDR 1.1; LDR 1", ""], ["High", "FAC 14; FAC 14.1", ""], ["High", "CA 2; CA 6; CA 3", ""],
   ];
-  const expect = ["QC 16, QC 28, QC 25", "PER 2-3", "PRE 4-6", "PER 5.8, PER 5.1-5.6", "PER 5.8, PER 5.1, PER 5.6", "", "", "LDR 1.1, LDR 1", "FAC 14, FAC 14.1", "CA 2-3, CA 6"];
+  const colaExpect = ["QC 16, QC 28, QC 25", "PER 2-3", "PRE 4-6", "PER 5.8, PER 5.1-5.6", "PER 5.8, PER 5.1, PER 5.6", "", "", "LDR 1.1, LDR 1", "FAC 14, FAC 14.1", "CA 2-3, CA 6"];
+  // (applies, proposed, confidence, reason, changed before final, change made after the draft)
+  const aabbRows = [
+    ["Yes", "5.1.2; 5.14.6", "High", "", "No", null], ["Yes", "5.1.2.2; 5.1.2.3", "High", "", "No", null], ["Yes", "8.3; 8.2", "High", "", "No", null],
+    ["Yes", "5.27.6; 5.27.1", "High", "5.27.1-5.27.6 made up", "No", null], ["Yes", "5.27.6; 5.27.1", "High", "", "No", null],
+    ["Yes", "5.16.1; 5.16.2; 5.16.1.1", "High", "", "No", null], ["Yes", "5.1.2.1", "Low", "", "No", null], ["No", null, "High", "", "No", null],
+    ["Yes", "Should be none", "Medium", "", "No", null], ["Yes", "5.12", "High", "", "Yes", "Yes"], ["Yes", "6.2.9", "High", "", "Yes", "Check (made up)"],
+    ["Yes", "5.1.10", "High", "", "Yes", "No (already in the draft)"],
+  ];
+  const aabbExpect = ["5.1.2, 5.14.6", "5.1.2.2-5.1.2.3", "8.2-8.3", "5.27.1-5.27.6", "5.27.6, 5.27.1", "5.16.1-5.16.2, 5.16.1.1", "", "", "", "", "", "5.1.10"];
   const job = path.join(work, "job.json");
-  fs.writeFileSync(job, JSON.stringify({ rows, old: oldFile, values }));
+  fs.writeFileSync(job, JSON.stringify({ colaRows, aabbRows, old: oldFile, colaValues, aabbValues }));
   const PY = [
     "import sys, json, importlib.util",
     "sys.stdout.reconfigure(encoding='utf-8')",
-    "spec = importlib.util.spec_from_file_location('apply_cola', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
-    "job = json.load(open(sys.argv[2], encoding='utf-8'))",
-    "values = {int(k): v for k, v in job['values'].items()}",
+    "def load(name, p):",
+    "    spec = importlib.util.spec_from_file_location(name, p); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m",
+    "c = load('apply_cola', sys.argv[1]); a = load('apply_aabb', sys.argv[2])",
+    "job = json.load(open(sys.argv[3], encoding='utf-8'))",
+    "cv = {int(k): v for k, v in job['colaValues'].items()}; av = {int(k): v for k, v in job['aabbValues'].items()}",
     "old = open(job['old'], 'rb').read().decode('utf-8')",
-    "one, c1, f1 = m.rewrite(old, values)",
-    "two, c2, f2 = m.rewrite(one, values)",
-    "print(json.dumps({'vals': [m.cola_value(*r) for r in job['rows']], 'one': one, 'c1': len(c1), 'c2': len(c2), 'found': len(f1)}))",
+    "one, c1, f1 = c.rewrite(old, cv)",
+    "two, c2, f2 = c.rewrite(one, av, field='aabb')",
+    "three, c3, f3 = c.rewrite(two, cv)",
+    "four, c4, f4 = c.rewrite(three, av, field='aabb')",
+    "print(json.dumps({'cola': [c.cola_value(*r) for r in job['colaRows']], 'aabb': [a.aabb_value(*r)[0] for r in job['aabbRows']],",
+    "  'two': two, 'c1': len(c1), 'c2': len(c2), 'c3': len(c3), 'c4': len(c4), 'f1': len(f1), 'f2': len(f2)}))",
   ].join("\n");
-  const pure = JSON.parse(execFileSync("python", ["-E", "-B", "-c", PY, SCRIPT, job]).toString("utf8")); // -B: no __pycache__ beside the script
-  check("7a. the rules on made-up rows: best first, ranges, Low and No COLA criterion empty, a Reason-named run whole", JSON.stringify(pure.vals) === JSON.stringify(expect), JSON.stringify(pure.vals));
-  check("7b. rewriting the old file gives the committed file exactly (only cola fields, line endings kept)", pure.one === committed && pure.found === SCAN_ITEMS.length && pure.c1 === SCAN_ITEMS.length, `${pure.c1} ${pure.found}`);
-  check("7c. rewriting again changes nothing", pure.c2 === 0);
-  const book = process.env.COLA_WORKBOOK || "";
-  if (book && fs.existsSync(book)) {
-    const run = (file: string, extra: string[] = []) => spawnSync("python", ["-E", SCRIPT, book, "--data", file, ...extra], { encoding: "utf8" });
-    const first = run(oldFile);
+  const pure = JSON.parse(execFileSync("python", ["-E", "-B", "-c", PY, SCRIPT, AABB_SCRIPT, job]).toString("utf8")); // -B: no __pycache__ beside the scripts
+  check("7a. COLA rules on made-up rows: best first, ranges, Low and No COLA criterion empty, a Reason-named run whole", JSON.stringify(pure.cola) === JSON.stringify(colaExpect), JSON.stringify(pure.cola));
+  check("7b. AABB rules on made-up rows: best first, sibling ranges, Low, none and changed-after (Yes or Check) empty, changed-before kept", JSON.stringify(pure.aabb) === JSON.stringify(aabbExpect), JSON.stringify(pure.aabb));
+  check("7c. rewriting the old file's cola then aabb fields gives the committed file exactly (line endings kept)", pure.two === committed && pure.f1 === SCAN_ITEMS.length && pure.f2 === SCAN_ITEMS.length && pure.c1 === SCAN_ITEMS.length && pure.c2 === SCAN_ITEMS.length, `${pure.c1} ${pure.c2} ${pure.f1} ${pure.f2}`);
+  check("7d. rewriting again changes nothing", pure.c3 === 0 && pure.c4 === 0);
+  const books: Array<[string, string, string]> = [["COLA", SCRIPT, process.env.COLA_WORKBOOK || ""], ["AABB", AABB_SCRIPT, process.env.AABB_WORKBOOK || ""]];
+  if (books.every(([, , b]) => b && fs.existsSync(b))) {
+    const run = (script: string, book: string, file: string, extra: string[] = []) => spawnSync("python", ["-E", "-B", script, book, "--data", file, ...extra], { encoding: "utf8" });
+    const firsts = books.map(([, s, b]) => run(s, b, oldFile));
     const afterFirst = fs.readFileSync(oldFile).toString("utf8");
-    const second = run(oldFile);
-    check("7d. with the workbook: the script rewrites the old file into the committed file exactly", first.status === 0 && afterFirst === committed && /changed: 173/.test(first.stdout), `${first.status} ${first.stdout} ${first.stderr.slice(0, 300)}`);
-    check("7e. run a second time it changes nothing", second.status === 0 && /changed: 0/.test(second.stdout) && fs.readFileSync(oldFile).toString("utf8") === committed, second.stdout);
-    const chk = run(DATA_FILE, ["--check"]);
-    check("7f. --check on the committed data file: nothing to change", chk.status === 0 && /changed: 0/.test(chk.stdout), `${chk.status} ${chk.stdout}`);
-    console.log(`INFO  workbook counts: ${first.stdout.split(/\r?\n/).filter((l) => /^(items|given|left)/.test(l)).join("; ")}`);
+    const seconds = books.map(([, s, b]) => run(s, b, oldFile));
+    check("7e. with the workbooks: the two scripts rewrite the old file into the committed file exactly", firsts.every((r) => r.status === 0 && /changed: 173/.test(r.stdout)) && afterFirst === committed, firsts.map((r) => `${r.status} ${r.stdout.split(/\r?\n/).pop()} ${r.stderr.slice(0, 200)}`).join(" | "));
+    check("7f. run a second time they change nothing", seconds.every((r) => r.status === 0 && /changed: 0/.test(r.stdout)) && fs.readFileSync(oldFile).toString("utf8") === committed, seconds.map((r) => r.stdout).join(" | "));
+    const checks = books.map(([, s, b]) => run(s, b, DATA_FILE, ["--check"]));
+    check("7g. --check on the committed data file: nothing to change for either", checks.every((r) => r.status === 0 && /changed: 0/.test(r.stdout)), checks.map((r) => `${r.status} ${r.stdout}`).join(" | "));
+    books.forEach(([name], i) => console.log(`INFO  ${name} workbook counts: ${firsts[i].stdout.split(/\r?\n/).filter((l) => /^(items|given|left)/.test(l)).join("; ")}`));
   } else {
-    console.log("SKIP  7d-7f need the owner's workbook (set COLA_WORKBOOK); it is not in the repo");
+    console.log("SKIP  7e-7g need the owner's workbooks (set COLA_WORKBOOK and AABB_WORKBOOK); they are not in the repo");
   }
 
   // ── 8. Source ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -224,12 +257,10 @@ async function main() {
   check("8c. the scan bites: a VeritaScan line without the set, and a VeritaDC line with it, are caught",
     scanSurface("client/src/pages/VeritaScanScanPage.tsx", "const c = displayRef(\"COLA\", item.cola);").length === 1
     && scanSurface("server/routes.ts", "const v = displayRef(a.source, ref[a.key] || authoritative[a.key]);").length === 1
-    && scanSurface("server/routes.ts", "const cwCola = displayRef('COLA', masterRow?.cola_citations, SCAN_ITEM_REFS);").length === 1
+    && scanSurface("server/routes.ts", "const cwAabb = displayRef('AABB', masterRow?.aabb_citations, SCAN_ITEM_REFS);").length === 1
     && scanSurface("server/routes.ts", "const cwCola = displayRef('COLA', masterRow?.cola_citations);").length === 0);
 
   w.finish();
-
-  function byId(id: string) { return (SCAN_ITEMS as any[]).find((i) => String(i.id) === id); }
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

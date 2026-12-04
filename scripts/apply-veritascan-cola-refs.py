@@ -34,7 +34,12 @@ SHOWN = ("High", "Medium")
 CODE_RE = re.compile(r"^([A-Z]{1,5}) (\d+)(?:\.(\d+))?$")
 # A run named in the Reason: "PER 5.1-5.6", "MA 24-26", "PST 2-3".
 RUN_RE = re.compile(r"\b([A-Z]{1,5}) (\d+(?:\.\d+)?)\s*[-\u2013]\s*(\d+(?:\.\d+)?)\b")
-ITEM_RE = re.compile(r'^(\s*\{\s*id:\s*(\d+),.*\bcola:\s*")((?:[^"\\]|\\.)*)("\s*\},?\s*)$', re.S)
+def item_re(field):
+    """One item line of the data file, split around its `field` value: (before, id, value, after)."""
+    return re.compile(r'^(\s*\{\s*id:\s*(\d+),.*\b' + field + r':\s*")((?:[^"\\]|\\.)*)(".*)$', re.S)
+
+
+ITEM_RE = item_re("cola")
 
 
 def parse_number(num):
@@ -120,13 +125,15 @@ def read_workbook(path):
     return out
 
 
-def rewrite(text, values):
-    """The data file's text with each listed item's `cola` set. Returns (new text, ids changed, ids found)."""
+def rewrite(text, values, field="cola"):
+    """The data file's text with each listed item's `field` (cola, or aabb for apply-veritascan-aabb-refs.py) set.
+    Returns (new text, ids changed, ids found)."""
+    pattern = ITEM_RE if field == "cola" else item_re(field)
     lines = text.splitlines(keepends=True)
     changed, found = [], set()
     for i, line in enumerate(lines):
         body = line.rstrip("\r\n")
-        m = ITEM_RE.match(body)
+        m = pattern.match(body)
         if not m:
             continue
         item_id = int(m.group(2))

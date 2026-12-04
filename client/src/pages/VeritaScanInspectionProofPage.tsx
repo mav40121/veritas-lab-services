@@ -59,9 +59,9 @@ const ACCREDITORS: { key: Accreditor; label: string; fieldName: keyof ScanItem; 
   { key: "cola", label: "COLA", fieldName: "cola", source: "COLA" },
 ];
 
-// The item's citation for the tab as it may be shown. BUG-191: our AABB numbers read "Being verified" until checked
-// (shared/accreditorRefs.ts), and since which items they apply to came from the same mapping, every item is in scope on
-// that tab until then. The items' COLA criteria are checked (2026-12-03): an item with none is out of the COLA tab's scope.
+// The item's citation for the tab as it may be shown (shared/accreditorRefs.ts SCAN_ITEM_REFS). The items' COLA criteria
+// and AABB standards are checked (BUG-191, 2026-12-03): an item with none is out of that tab's scope. A source not yet
+// checked would read "Being verified" on every item, with the note, since which items it applies to is unchecked too.
 function citationOf(item: ScanItem, accreditor: Accreditor): string {
   const a = ACCREDITORS.find(x => x.key === accreditor)!;
   return displayRef(a.source, item[a.fieldName] as string, SCAN_ITEM_REFS);

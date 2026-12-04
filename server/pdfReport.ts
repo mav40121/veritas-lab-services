@@ -5376,7 +5376,7 @@ function buildVeritaScanFullHTML(data: VeritaScanPDFData): string {
     const rows = domItems.map((item, idx) => {
       const sc = SCAN_STATUS_COLORS[item.status] || SCAN_STATUS_COLORS["Not Assessed"];
       const accreditorCells = selectedAccreditors.map((a) => {
-        // Built-in items: our AABB numbers read "Being verified" until checked; the COLA criteria are checked (BUG-191).
+        // Built-in items: the COLA criteria and AABB standards are checked (BUG-191, 2026-12-03); blank prints "-".
         const v = displayRef(a.label, (item as any)[a.key] as string | undefined, SCAN_ITEM_REFS);
         const display = v && v !== "N/A" ? v : "-";
         return `<td style="font-size:6.5pt">${display}</td>`;

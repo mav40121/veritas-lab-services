@@ -147,7 +147,7 @@ function reportCalls(sqlite: any, ctx: ExportCtx): ReportCall[] {
   const L = ctx.labId;
   const calls: ReportCall[] = [];
   const ids = (sql: string, ...p: any[]) => (sqlite.prepare(sql).all(...p) as any[]);
-  // Our AABB numbers read "Being verified" until checked; the items' COLA criteria are checked (BUG-191, shared/accreditorRefs.ts).
+  // The items' COLA criteria and AABB standards are checked (BUG-191, 2026-12-03, shared/accreditorRefs.ts SCAN_ITEM_REFS).
   const referenceItems = (SCAN_ITEMS as any[]).map((it) => ({ id: it.id, domain: it.domain, question: it.question, tjc: it.tjc, cap: it.cap, cfr: it.cfr, aabb: displayRef("AABB", it.aabb, SCAN_ITEM_REFS), cola: displayRef("COLA", it.cola, SCAN_ITEM_REFS) }));
 
   calls.push({ module: "VeritaMap", what: "Coverage report", method: "GET", path: `/api/labs/${L}/veritamap/coverage-report.xlsx`, fallbackName: "VeritaMap_Coverage_Report.xlsx" });

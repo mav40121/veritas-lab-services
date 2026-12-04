@@ -20215,10 +20215,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // Phase 3.6 fallback: if client omitted an accreditor field (stale
         // bundle), pull it from the authoritative server-side SCAN_ITEMS.
         const authoritative = VERITASCAN_ITEM_BY_ID[ref.id] || {};
-        // Our built-in AABB numbers read "Being verified" until checked (BUG-191). The COLA criteria are the checked ones
-        // from the server's own data, never the request's: an older browser sends unchecked numbers or "Being verified".
+        // The COLA and AABB references are the checked ones from the server's own data, never the request's: an older
+        // browser sends the unchecked numbers or "Being verified" (BUG-191, 2026-12-03).
         const accreditorCells = xlsxSelected.map(a => {
-          const v = a.source === "COLA" ? displayRef("COLA", authoritative.cola, SCAN_ITEM_REFS) : displayRef(a.source, ref[a.key] || authoritative[a.key], SCAN_ITEM_REFS);
+          const v = a.source === "COLA" || a.source === "AABB" ? displayRef(a.source, authoritative[a.key], SCAN_ITEM_REFS) : displayRef(a.source, ref[a.key] || authoritative[a.key], SCAN_ITEM_REFS);
           return v && v !== "N/A" ? v : "";
         });
         return [
@@ -20449,9 +20449,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         cap: ref.cap || authoritative.cap || "",
         cfr: ref.cfr || authoritative.cfr || "",
         // Phase 3.5 (2026-05-01): aabb + cola pass-through to match the
-        // ScanItem shape. BUG-191: our AABB numbers read "Being verified" until checked; COLA is the checked criteria from
-        // the server's own data, never the request's (an older browser sends unchecked numbers or "Being verified").
-        aabb: displayRef("AABB", ref.aabb || authoritative.aabb, SCAN_ITEM_REFS),
+        // ScanItem shape. BUG-191, 2026-12-03: COLA and AABB are the checked references from the server's own data, never
+        // the request's (an older browser sends unchecked numbers or "Being verified").
+        aabb: displayRef("AABB", authoritative.aabb, SCAN_ITEM_REFS),
         cola: displayRef("COLA", authoritative.cola, SCAN_ITEM_REFS),
         status: saved.status || "Not Assessed",
         notes: scanExportNotes(saved, (d) => labLocalDate(d)),
@@ -22192,9 +22192,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           cfr: ref.cfr || authoritative.cfr || "",
           // Phase 3.5 (2026-05-01): pass through aabb + cola so future PDF
           // accreditor gating has the data. The current PDF table renders
-          // TJC/CAP/CFR columns only. BUG-191: our AABB numbers read "Being verified" until checked; COLA is the checked
-          // criteria from the server's own data, never the request's.
-          aabb: displayRef("AABB", ref.aabb || authoritative.aabb, SCAN_ITEM_REFS),
+          // TJC/CAP/CFR columns only. BUG-191, 2026-12-03: COLA and AABB are the checked references from the server's own
+          // data, never the request's.
+          aabb: displayRef("AABB", authoritative.aabb, SCAN_ITEM_REFS),
           cola: displayRef("COLA", authoritative.cola, SCAN_ITEM_REFS),
           status: saved.status || "Not Assessed",
           notes: saved.notes || "",
