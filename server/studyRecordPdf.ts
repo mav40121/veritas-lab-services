@@ -67,7 +67,7 @@ function deviationsHTML(study: any): string {
  * the printed results): name, statistic, rule, value, met or not, source. A rule set aside for the study says so, with who, when and
  * the reason. "" when the study has none, so it prints exactly as before.
  */
-export function labRulesHTML(study: any): string {
+export function labRulesHTML(study: any, withHead = true): string {
   const ev: RulesEvaluation | null = study?._labRules ?? null;
   if (!ev || !ev.outcomes.length) return "";
   const rows = ev.outcomes.map((o) => {
@@ -88,8 +88,9 @@ export function labRulesHTML(study: any): string {
     const day = s.at ? labLocalDate(s.at) : "";
     return `<p style="${PARA}margin-bottom:4px;">${esc(o.rule.name)} was set aside for this study by ${esc(s.byName || "a person with edit access")}${day ? ` on ${esc(day)}` : ""}${s.locked ? ", with the laboratory's acceptance criteria locked" : ""}.${s.reason ? ` Reason: "${esc(s.reason)}"` : ""}</p>`;
   }).join("");
+  // One heading: alone on the record page, the page title names it, so the section label is left out.
   return `
-    <div style="${HEAD}">Laboratory Acceptance Rules</div>
+    ${withHead ? `<div style="${HEAD}">Laboratory Acceptance Rules</div>` : ""}
     <p style="font-size:7.5pt;color:#28251D;line-height:1.4;margin:0 0 6px 0;">${esc(RULES_NOTE)}</p>
     <table style="width:100%;border-collapse:collapse;font-size:7.5pt;color:#28251D;margin-bottom:8px;">
       <thead><tr style="background:#F0F2F5;">
@@ -109,7 +110,8 @@ const RULES_NOTE = "The laboratory's own acceptance rules in force when this stu
 export function studyRecordSections(study: any): { html: string; title: string } | null {
   const dev = deviationsHTML(study);
   const ov = overrideHTML(study);
-  const rules = labRulesHTML(study); // B26: after the study's own criterion
+  // B26: after the study's own criterion. With nothing else on the page, its page title is its only heading.
+  const rules = labRulesHTML(study, !!(dev || ov));
   if (!dev && !ov && !rules) return null;
   const title = !rules
     ? (dev && ov ? "Protocol Deviations and Acceptance Criterion" : dev ? "Protocol Deviations" : "Acceptance Criterion")

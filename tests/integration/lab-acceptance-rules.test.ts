@@ -329,6 +329,12 @@ async function main() {
       && steepT.includes("All paired specimens satisfied this criterion.") && steepT.includes("overall result is FAIL. Final approval"), steepT.slice(0, 200));
     check("8. PDF: the rules table after the review block: name, statistic, rule, value, result, source", steepT.lastIndexOf("Laboratory Acceptance Rules") > reviewAt
       && /Slope goal Glucose Slope from 0\.95 to 1\.05 1\.0\d\d Not met CLSI EP09 and laboratory policy QA-26/.test(steepT), steepT.slice(steepT.lastIndexOf("Laboratory Acceptance Rules"), steepT.lastIndexOf("Laboratory Acceptance Rules") + 400));
+    const count = (t: string, s: string) => t.split(s).length - 1;
+    check("8. PDF: the rules page has one heading (the page title), not a second section label", count(steepT, "Laboratory Acceptance Rules") === 1, String(count(steepT, "Laboratory Acceptance Rules")));
+    const withDev = ev(id.mcSteep); withDev.st._protocolDeviations = [{ id: 1, kind: "other", kind_other: "Made-up", done_instead: "Made-up", justification: "Made-up", recorded_by_name: "Made Up", recorded_at: now, carried_from_id: null }];
+    const devT = text(studyReportHtml(withDev.st, withDev.res));
+    check("8. PDF: with a protocol deviation on the page too, the title names both and each section keeps its own label",
+      devT.includes("Protocol Deviations and Acceptance Rules") && count(devT, "Laboratory Acceptance Rules") === 1 && devT.includes("Protocol Deviations Recorded deviations"), devT.slice(devT.indexOf("Protocol Deviations and"), devT.indexOf("Protocol Deviations and") + 200));
     const oaT = text(html(oa));
     check("8. PDF: a rule set aside prints as set aside, with who, the lock and the reason", oaT.includes("Set aside") && oaT.includes(`Slope goal was set aside for this study by Owner A`) && oaT.includes(REASON) && oaT.includes("with the laboratory's acceptance criteria locked"));
     check("8. PDF: a study saved before rules prints no rules", !text(html(pre.mcSteep.body.id)).includes("acceptance rules") && !text(html(pre.mcSteep.body.id)).includes("Acceptance Rules"));
