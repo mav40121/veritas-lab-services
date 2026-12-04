@@ -25,8 +25,15 @@
 //   9. the secret is in no response (body or header) and no log line; no request made any other outbound fetch (NL1: no
 //      email on signup)
 //  10. CSP: Cloudflare's origin is added to script-src and frame-src only; connect-src and the rest unchanged
+//  11. NL4 (2026-12-04): the site key's shape decides. On 12/3 production's TURNSTILE_SITE_KEY held the text
+//      "TURNSTILE_SITE_KEY"; Turnstile turned on with a key Cloudflare rejects and real signups were lost. That value and an
+//      empty one are off (reply turnstileSiteKey null, a signup with no token stored, Cloudflare never asked, guard-counts
+//      on false with reason site_key_bad_shape or keys_unset, a boot line that says why and prints no value); Cloudflare's
+//      test site key and a well-formed 0x4 key are on (the reply carries the key, a signup with no token isn't stored). The
+//      rule (shared/turnstileSiteKey.ts) on a table of values, and the signup forms read the reply through it.
 // On origin/main (NL2 only) sections 1 to 7 fail: there is no turnstileSiteKey in the reply, every post below with a valid
-// form token is stored whatever its Turnstile token, and guard-counts has no turnstile block.
+// form token is stored whatever its Turnstile token, and guard-counts has no turnstile block. On NL3 without NL4, section
+// 11's checks for the pasted name fail: the reply carries it, the signup is refused as missing, and guard-counts says on.
 // Every outbound fetch from the server is captured at the network edge; only the local siteverify stand-in is reached.
 // Run: npm run test:newsletter-turnstile
 
@@ -56,7 +63,8 @@ for (const level of ["log", "info", "warn", "error", "debug"] as const) {
 
 // A dummy secret, never a real key. Cloudflare's published test secret is used only in section 6.
 const SECRET = `nl3-dummy-secret-${crypto.randomBytes(6).toString("hex")}`;
-const SITE_KEY = "nl3-dummy-site-key-public";
+// The dummy site key has a Cloudflare site key's shape (NL4: anything else leaves Turnstile off); it is no real key.
+const SITE_KEY = "0x4AAAAAAAnl3DummyPublicKey";
 const CF_TEST_SECRET = "1x0000000000000000000000000000000AA";
 const CF_TEST_SITE_KEY = "1x00000000000000000000AA";
 
@@ -349,6 +357,68 @@ async function main() {
     check("10. frame-src adds https://challenges.cloudflare.com", directive("frame-src") === "frame-src 'self' blob: https://challenges.cloudflare.com", directive("frame-src"));
     check("10. connect-src is unchanged (the widget's own calls run in its frame)", directive("connect-src") === "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.sentry.io", directive("connect-src"));
     check("10. Cloudflare appears in no other directive", csp.split("; ").filter((d) => d.includes("challenges.cloudflare.com")).length === 2, csp);
+
+    // 11. NL4: the site key's shape decides on or off
+    const PASTED_NAME = "TURNSTILE_SITE_KEY"; // what production held on 2026-12-03
+    const BAD_SHAPE_LINE = "[newsletter] Turnstile site key doesn't look like a Cloudflare site key; Turnstile is off: signups skip the Cloudflare check";
+    const UNSET_LINE = "[newsletter] Turnstile is off (TURNSTILE_SITE_KEY or TURNSTILE_SECRET_KEY unset): signups skip the Cloudflare check";
+    const shapes: Array<[string, string, string, boolean]> = [
+      // label, site key, secret, on
+      ["the variable's name pasted as its value", PASTED_NAME, SECRET, false],
+      ["an empty site key", "", SECRET, false],
+      ["Cloudflare's published test site key", CF_TEST_SITE_KEY, CF_TEST_SECRET, true],
+      ["a well-formed 0x4 site key", SITE_KEY, SECRET, true],
+    ];
+    for (const [label, site, secret, on] of shapes) {
+      setKeys(site, secret);
+      const callsBefore = stubCalls.length;
+      const reply = await formTokenReply();
+      const line = bootLine();
+      const email = addr(`shape-${label.replace(/\W+/g, "-")}`);
+      const s = await subscribe({ email, source: "homepage", website: "", formToken: validFormToken() });
+      const counts = await guardCounts();
+      const tb = counts.body?.turnstile || {};
+      if (on) {
+        check(`11. ${label}: on, and the form-token reply carries the key`, reply.status === 200 && reply.body.turnstileSiteKey === site, reply.text.slice(0, 140));
+        check(`11. ${label}: a signup with no Turnstile token gets the success answer and no row`, s.text === SUBSCRIBED && rowsFor(email) === 0, `${s.text} rows ${rowsFor(email)}`);
+        check(`11. ${label}: guard-counts says on with reason null`, tb.on === true && tb.reason === null, counts.text);
+        check(`11. ${label}: the boot line says on`, /Turnstile is on/.test(line) && !/no signup will pass/.test(line), line);
+      } else {
+        check(`11. ${label}: off, and the form-token reply is { token, turnstileSiteKey: null }`, reply.status === 200 && Object.keys(reply.body).join() === "token,turnstileSiteKey" && reply.body.turnstileSiteKey === null, reply.text.slice(0, 140));
+        check(`11. ${label}: a signup with no Turnstile token is stored, as with the keys unset`, s.text === SUBSCRIBED && rowsFor(email) === 1, `${s.text} rows ${rowsFor(email)}`);
+        check(`11. ${label}: Cloudflare was never asked`, stubCalls.length === callsBefore, `${stubCalls.length - callsBefore} calls`);
+        const reason = site ? "site_key_bad_shape" : "keys_unset";
+        check(`11. ${label}: guard-counts says on false with reason ${reason} and holds no key value`, tb.on === false && tb.reason === reason && !counts.text.includes(SECRET) && (!site || !counts.text.includes(site)), counts.text);
+        check(`11. ${label}: the boot line says why it is off and prints no value`, line === (site ? BAD_SHAPE_LINE : UNSET_LINE), line);
+      }
+    }
+    // The rule itself (shared/turnstileSiteKey.ts), on values either side of each edge.
+    const shapeRule: any = await import("../../shared/turnstileSiteKey").catch(() => ({}));
+    const looksRight = (v: unknown) => (typeof shapeRule.turnstileSiteKeyLooksRight === "function" ? shapeRule.turnstileSiteKeyLooksRight(v) : null);
+    const table: Array<[unknown, boolean]> = [
+      [PASTED_NAME, false], ["", false], [null, false], [12345, false], ["TURNSTILE_SECRET_KEY", false],
+      ["0x4" + "A".repeat(15), false], ["0x4" + "A".repeat(16), true], ["0x4AAAAAAAAB-c_9zZyYxXwW", true],
+      ["0x4AAAAAAAAAAAAAAAA!", false], ["0x3AAAAAAAAAAAAAAAAAAA", false], ["0X4AAAAAAAAAAAAAAAAAAA", false], [" 0x4AAAAAAAAAAAAAAAAAAA", false],
+      ["1x00000000000000000000AA", true], ["2x00000000000000000000AB", true], ["1x00000000000000000000BB", true],
+      ["2x00000000000000000000BB", true], ["3x00000000000000000000FF", true], ["1x0000000000000000000AA", false],
+      [CF_TEST_SECRET, false],
+    ];
+    const wrong = table.filter(([v, want]) => looksRight(v) !== want).map(([v]) => JSON.stringify(v));
+    check(`11. the shape rule gives the expected answer for all ${table.length} values`, wrong.length === 0, wrong.join(", "));
+    // The signup forms read the form-token reply through the same rule, so a server sending the pasted name renders no widget.
+    const serverFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ token: "t", turnstileSiteKey: PASTED_NAME }), { status: 200, headers: { "Content-Type": "application/json" } })) as any;
+    let formKey: unknown = "(not read)";
+    try {
+      const forms: any = await import("../../client/src/lib/newsletterFormToken");
+      formKey = await forms.newsletterTurnstileSiteKey();
+    } catch (e) {
+      formKey = `(import failed: ${(e as Error).message})`;
+    } finally {
+      globalThis.fetch = serverFetch;
+    }
+    check("11. the signup forms take a reply's site key \"TURNSTILE_SITE_KEY\" as no key (no widget)", formKey === null, String(formKey));
+    check("11. still no outbound fetch, and the secret is in no reply and no log line", sent.length === 0 && !replies.some((r) => r.includes(SECRET)) && !logLines.some((l) => l.includes(SECRET)), sent.map((m) => m.url).join(", "));
   } finally {
     setKeys(null, null);
     server.close();
