@@ -121,6 +121,10 @@ const ALWAYS: Record<string, string> = {
   "PUT /api/labs/:labId/veritacheck/acceptance-criteria": "change the lab's acceptance criteria",
   "POST /api/labs/:labId/veritacheck/acceptance-criteria/reset": "change the lab's acceptance criteria",
   "POST /api/labs/:labId/veritacheck/acceptance-criteria/lock": "lock or unlock the lab's acceptance criteria",
+  // B26: the laboratory's acceptance rules are its owner's or admin's to set, like its criteria (server/labAcceptanceRules.ts).
+  "POST /api/labs/:labId/veritacheck/acceptance-rules": "change the lab's acceptance rules",
+  "PUT /api/labs/:labId/veritacheck/acceptance-rules/:ruleId": "change the lab's acceptance rules",
+  "DELETE /api/labs/:labId/veritacheck/acceptance-rules/:ruleId": "change the lab's acceptance rules",
   // B14a part 3: a protocol deviation is part of the study's record, which is the lab's (server/studyProtocolDeviations.ts).
   "POST /api/labs/:labId/studies/:id/deviations": "record a study's protocol deviation",
   "DELETE /api/labs/:labId/studies/:id/deviations/:deviationId": "take back a study's protocol deviation",
@@ -227,9 +231,10 @@ const WHEN_SIGNING: Record<string, { test: (b: any) => boolean; what: string }> 
   "POST /api/labs/:labId/studies/:id/points/:idx/exclude": { test: (b) => anyKey(b, ["justification"]), what: "override a study verdict" },
   // B14c: a study save carrying a file import (server/studyFileImport.ts). B14a: or a value other than the laboratory's locked
   // acceptance criterion, which is the lab's owner's or admin's choice (server/labAcceptanceCriteria.ts).
+  // B26: or setting aside one of the laboratory's acceptance rules for the study (server/labAcceptanceRules.ts).
   "PUT /api/labs/:labId/studies/:id": {
-    test: (b) => (Array.isArray(b?.fileImports) && b.fileImports.length > 0) || anyKey(b, ["criterionOverrideReason"]),
-    what: "import study results from a file or set aside the lab's locked acceptance criterion",
+    test: (b) => (Array.isArray(b?.fileImports) && b.fileImports.length > 0) || anyKey(b, ["criterionOverrideReason"]) || (Array.isArray(b?.labRulesSetAside) && b.labRulesSetAside.length > 0),
+    what: "import study results from a file or set aside the lab's locked acceptance criterion or one of its acceptance rules",
   },
   "POST /api/labs/:labId/members": { test: (b) => b?.role === "medical_director", what: "invite a medical director" },
   // Setting several VeritaScan items at once is setup; naming the person they belong to is the lab's (server/veritascanCarry.ts).

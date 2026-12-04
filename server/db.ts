@@ -9481,6 +9481,50 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_lab_acceptance_criteria_
   } catch {}
 }
 
+// ── VeritaCheck laboratory acceptance rules (B26; server/labAcceptanceRules.ts, shared/labAcceptanceRules.ts) ──
+//   lab_acceptance_rules    a rule a laboratory adds to its acceptance criteria: study type, analyte (NULL = every analyte of the
+//                           type), a statistic the study type already calculates (param: the level or decision point it needs),
+//                           comparison (at_most, at_least, between) with low and high, name, source. removed_at when taken off the
+//                           list; the row stays. Changes go in lab_acceptance_criteria_history (B14a) and the VeritaCheck audit row.
+//   studies.lab_rules_json  the rules in force when the study was last saved, with any set aside for it (NULL: none, which is every
+//                           study saved before rules existed; those read exactly as before).
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS lab_acceptance_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    study_type TEXT NOT NULL,
+    analyte TEXT,
+    analyte_key TEXT,
+    statistic TEXT NOT NULL,
+    param REAL,
+    comparison TEXT NOT NULL,
+    low REAL,
+    high REAL,
+    name TEXT NOT NULL,
+    source TEXT,
+    created_by_user_id INTEGER,
+    created_at TEXT NOT NULL,
+    updated_by_user_id INTEGER,
+    updated_at TEXT,
+    removed_at TEXT,
+    removed_by_user_id INTEGER,
+    FOREIGN KEY (lab_id) REFERENCES labs(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_lab_acceptance_rules_lab ON lab_acceptance_rules(lab_id, study_type);
+`);
+{
+  // NEW DB TABLE RULE: an older live copy gets any missing columns.
+  try {
+    const have = (t: string) => (sqlite.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+    const cols: Array<[string, string]> = [["lab_id", "INTEGER"], ["study_type", "TEXT"], ["analyte", "TEXT"], ["analyte_key", "TEXT"], ["statistic", "TEXT"],
+      ["param", "REAL"], ["comparison", "TEXT"], ["low", "REAL"], ["high", "REAL"], ["name", "TEXT"], ["source", "TEXT"], ["created_by_user_id", "INTEGER"],
+      ["created_at", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["removed_at", "TEXT"], ["removed_by_user_id", "INTEGER"]];
+    const got = have("lab_acceptance_rules");
+    for (const [c, ddl] of cols) if (!got.includes(c)) { try { sqlite.exec(`ALTER TABLE lab_acceptance_rules ADD COLUMN ${c} ${ddl}`); } catch {} }
+    if (!have("studies").includes("lab_rules_json")) { try { sqlite.exec("ALTER TABLE studies ADD COLUMN lab_rules_json TEXT"); } catch {} }
+  } catch {}
+}
+
 // Per-manual (department) approver mapping (#39 MediaLab parity). Lets a lab
 // say "only the Microbiology lab director approves Microbiology policies": when
 // a document in a given manual reaches a workflow step requiring a role, and

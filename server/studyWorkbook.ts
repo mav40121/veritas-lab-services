@@ -16,6 +16,7 @@ import { isCensored } from "@shared/censoring";
 import { printedPresetLabel } from "@shared/studyCriterion";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { REGRESSION_MODEL_LABEL, savedRegressionModel } from "@shared/regressionModel";
+import { overallWithRules, type RulesEvaluation } from "@shared/labAcceptanceRules";
 import { labLocalDate } from "./dateLocal";
 import { timeZoneLabel } from "@shared/labTimeZone";
 import { aboutRowHeight } from "./excelAboutRow";
@@ -186,6 +187,7 @@ function summarySheet(study: any, results: any, meta: StudyExportMeta, keyStats:
   g.note(EXPORTED_COPY_LINE + " " + exportStampText(meta));
   g.section("Study");
   const signed = study.lifecycle_state === "finalized";
+  const rules: RulesEvaluation | null = study._labRules ?? null;
   const rows: Array<[string, string]> = [
     ["Study id", String(meta.studyId)],
     ["Test", String(study.testName ?? "")],
@@ -194,14 +196,36 @@ function summarySheet(study: any, results: any, meta: StudyExportMeta, keyStats:
     ["Analyst", String(study.analyst ?? "")],
     ["Study date", String(study.date ?? "")],
     ["Acceptance criterion", ["pt_coag", "qc_range", "multi_analyte_coag", "ref_interval", "carryover", "sensitivity", "manual_diff", "heparin_range"].includes(study.studyType) ? "Set by the study type" : criterionText(study)],
-    ["Result", results?.notEvaluable ? "Not evaluable" : results?.overallPass ? "PASS" : "FAIL"],
+    // B26: the overall result needs the acceptance criterion and every laboratory rule the study was saved with (study._labRules).
+    ["Result", results?.notEvaluable ? "Not evaluable" : overallWithRules(!!results?.overallPass, rules) ? "PASS" : "FAIL"],
+    ...(rules && !results?.notEvaluable ? [
+      ["Result on the acceptance criterion", results?.overallPass ? "PASS" : "FAIL"] as [string, string],
+      ["Laboratory acceptance rules", rules.applied ? `${rules.metCount} of ${rules.applied} met` : "All set aside for this study"] as [string, string],
+    ] : []),
     ["Record", signed ? `Signed ${labLocalDate(study.finalized_at, true)} by ${study.finalized_signature || "the signer on file"}` : study.status === "draft" ? "Draft, not signed" : "Not signed"],
   ];
   const model = savedRegressionModel(study);
   if (model) rows.push(["Regression model", REGRESSION_MODEL_LABEL[model]]);
   if (study.amends_study_id) rows.push(["Amendment of", `Study ${study.amends_study_id}`]);
   if (study.censoringPolicy && study.censoringPolicy !== "exclude") rows.push(["Censoring policy", String(study.censoringPolicy)]);
-  for (const [k, v] of rows) g.stat(k, { kind: "text", v, status: k === "Result" ? (v === "PASS" ? "pass" : v === "FAIL" ? "fail" : undefined) : undefined });
+  for (const [k, v] of rows) g.stat(k, { kind: "text", v, status: k.startsWith("Result") ? (v === "PASS" ? "pass" : v === "FAIL" ? "fail" : undefined) : undefined });
+  if (rules && rules.outcomes.length) {
+    // B26: the same rows the PDF prints after the director's review block (server/studyRecordPdf.ts labRulesHTML).
+    g.section("Laboratory acceptance rules");
+    g.note("The laboratory's own acceptance rules in force when this study was saved, each judged on the statistic as the report calculates it. The study's overall result needs the acceptance criterion and every rule that applies.");
+    g.head(["Rule", "Statistic", "Acceptance", "Value", "Result", "Source"]);
+    for (const o of rules.outcomes) {
+      const res = o.met === null ? "Set aside" : o.met ? "Met" : "Not met";
+      const aside = o.rule.setAside ? ` Set aside by ${o.rule.setAside.byName || "a person with edit access"}${o.rule.setAside.reason ? `: ${o.rule.setAside.reason}` : ""}.` : "";
+      g.put(g.r, 1, { kind: "label", v: `${o.rule.name}${o.rule.analyte ? ` (${o.rule.analyte})` : ""}` });
+      g.put(g.r, 2, { kind: "text", v: o.statisticText });
+      g.put(g.r, 3, { kind: "text", v: o.ruleText });
+      g.put(g.r, 4, { kind: "text", v: o.valueText });
+      g.put(g.r, 5, { kind: "text", v: res, status: o.met === null ? undefined : o.met ? "pass" : "fail" });
+      g.put(g.r, 6, { kind: "text", v: `${o.rule.source || ""}${aside}`.trim() });
+      g.r++;
+    }
+  }
   g.section("Key statistics");
   g.note("Each statistic as the report prints it, and beside it the same statistic worked out by this workbook's formula on the Calculations sheet. The two agree to the precision the report prints.");
   g.head(["Statistic", "As the report prints it", "Worked out in this workbook"]);

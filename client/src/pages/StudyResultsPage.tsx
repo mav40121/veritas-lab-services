@@ -100,6 +100,8 @@ import { useLabRoute } from "@/hooks/useLabRoute";
 import { downloadCsv } from "@/lib/csvExport";
 import { studyToCsv, defaultCsvFilename } from "@/lib/studyCsvAdapter";
 import { StudyExportButtons } from "@/components/StudyExportButtons";
+import { LabRulesCard, studyRulesEvaluation } from "@/components/LabRulesCard";
+import { overallWithRules } from "@shared/labAcceptanceRules";
 
 async function downloadPDF(study: Study, results: StudyResults) {
   const res = await fetch(`${API_BASE}/api/generate-pdf`, {
@@ -181,7 +183,8 @@ function StudyHeader({ study, results }: { study: Study; results: StudyResults }
           <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 border px-3 py-1 text-sm font-semibold" data-testid="badge-not-evaluable">
             <AlertTriangle size={14} className="mr-1.5" />NOT EVALUABLE
           </Badge>
-        ) : results.overallPass ? (
+        ) : overallWithRules(results.overallPass, studyRulesEvaluation(study, results)) ? (
+          // B26: the overall result needs the acceptance criterion and every laboratory rule the study was saved with.
           <Badge className="bg-green-500/10 text-green-400 border-green-500/30 border px-3 py-1 text-sm font-semibold">
             <CheckCircle2 size={14} className="mr-1.5" />PASS
           </Badge>
@@ -483,6 +486,9 @@ function MultiAnalyteCoagReport({ study, results }: { study: Study; results: Mul
 
 function EvalBox({ results, study }: { results: StudyResults; study: Study }) {
   const narrative = generateNarrative(results, study);
+  // B26: the overall line counts the laboratory's rules the study was saved with; a study without rules reads as before.
+  const rules = studyRulesEvaluation(study, results);
+  const overall = overallWithRules(results.overallPass, rules);
   return (
     <Card className="mb-6">
       <CardHeader className="pb-2">
@@ -502,13 +508,13 @@ function EvalBox({ results, study }: { results: StudyResults; study: Study }) {
           </div>
         )}
 
-        {!(results as any).notEvaluable && <div className={`mt-4 p-3 rounded-lg border ${results.overallPass ? "bg-green-500/5 border-green-500/20" : "bg-red-500/5 border-red-500/20"}`}>
+        {!(results as any).notEvaluable && <div className={`mt-4 p-3 rounded-lg border ${overall ? "bg-green-500/5 border-green-500/20" : "bg-red-500/5 border-red-500/20"}`}>
           <div className="flex items-center gap-2">
-            {results.overallPass
+            {overall
               ? <CheckCircle2 size={16} className="text-green-400" />
               : <XCircle size={16} className="text-red-400" />}
-            <span className={`text-sm font-semibold ${results.overallPass ? "text-green-400" : "text-red-400"}`}>
-              Overall: {results.overallPass ? "PASS" : "FAIL"}{(results as any).passCount != null ? `, ${(results as any).passCount}/${(results as any).totalCount} ${isPrecision(results) ? "levels within allowable CV" : "results within TEa"}` : ""}
+            <span className={`text-sm font-semibold ${overall ? "text-green-400" : "text-red-400"}`} data-testid="eval-overall">
+              Overall: {overall ? "PASS" : "FAIL"}{(results as any).passCount != null ? `, ${(results as any).passCount}/${(results as any).totalCount} ${isPrecision(results) ? "levels within allowable CV" : "results within TEa"}` : ""}{rules && rules.applied ? `; laboratory rules ${rules.metCount} of ${rules.applied} met` : ""}
             </span>
           </div>
         </div>}
@@ -2784,8 +2790,9 @@ function StudyResultsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center justify-between flex-wrap gap-2">
                   <span>Verdict</span>
-                  <Badge variant="outline" className={passColor}>
-                    {sensitivityResults.overallPass ? "PASS" : "FAIL"}
+                  {/* B26: with the laboratory's rules the study was saved with. */}
+                  <Badge variant="outline" className={overallWithRules(sensitivityResults.overallPass, studyRulesEvaluation(study, sensitivityResults)) ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/20" : "bg-amber-500/10 text-amber-700 border-amber-500/20"} data-testid="sensitivity-verdict">
+                    {overallWithRules(sensitivityResults.overallPass, studyRulesEvaluation(study, sensitivityResults)) ? "PASS" : "FAIL"}
                   </Badge>
                 </CardTitle>
               </CardHeader>
@@ -3133,6 +3140,7 @@ function StudyResultsPage() {
             </Card>
           </div>
         ) : null}
+        {sensitivityResults && <div className="mt-4"><LabRulesCard study={study} results={sensitivityResults} /></div>}
         {findingPanel}
         {deviationPanel}
         {labId && isLoggedIn && <StudyNotes labId={labId} studyId={study.id} readOnly={isReadOnly} />}
@@ -3426,6 +3434,8 @@ function StudyResultsPage() {
       )}
 
       <EvalBox results={results} study={study} />
+      {/* B26: the laboratory's own acceptance rules the study was saved with, met or not met with the value. */}
+      <LabRulesCard study={study} results={results} />
       <UserSpecs study={study} instrumentNames={instrumentNames} />
       {deviationPanel}
       {labId && isLoggedIn && <StudyNotes labId={labId} studyId={study.id} readOnly={isReadOnly} />}

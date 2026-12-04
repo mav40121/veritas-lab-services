@@ -63,6 +63,7 @@ import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { ecfrPickerLine, type EcfrCliaStatusBody } from "@shared/ecfrCliaStatus";
 // B14a: the laboratory's acceptance criteria and their lock, on the form.
 import { LabCriterionPanel, type LabCriterionApply } from "@/components/LabCriterionPanel";
+import { LabRulesPanel } from "@/components/LabRulesPanel"; // B26
 import { RunSchedulePanel } from "@/components/RunSchedulePanel";
 import { FileStack } from "lucide-react";
 
@@ -548,6 +549,7 @@ export default function VeritaCheckPage() {
   // B14a (components/LabCriterionPanel.tsx): the picker holds the laboratory's own value, and what the save sends with it.
   const [heldFromLab, setHeldFromLab] = useState(false);
   const [labCriterionBody, setLabCriterionBody] = useState<Record<string, unknown>>({});
+  const [labRulesBody, setLabRulesBody] = useState<Record<string, unknown>>({}); // B26 (components/LabRulesPanel.tsx)
   const applyLabCriterion = useCallback((a: LabCriterionApply) => {
     if ("presetIndex" in a) { prevAnalytePresetRef.current = a.presetIndex; setSavedCriterion(null); setCliaPreset(a.presetIndex); }
     else { setSavedCriterion(a.saved); setHeldFromLab(true); }
@@ -1354,6 +1356,7 @@ export default function VeritaCheckPage() {
       }
       if (study.studyType === "cal_ver_correlation") study = { ...study, material: material.trim() || null } as InsertStudy;
       study = { ...study, ...labCriterionBody } as InsertStudy; // B14a: an owner's or admin's reason under the lock
+      study = { ...study, ...labRulesBody } as InsertStudy; // B26: the laboratory rules set aside for this study
       // B14e: the chosen regression model on a type that has one (a qualitative comparison draws no line); null otherwise.
       study = { ...study, regressionModel: REGRESSION_MODEL_STUDY_TYPES.has(study.studyType) && !(study.studyType === "method_comparison" && assayType !== "quantitative") ? regressionModel : null } as InsertStudy;
       if (hasRunDetails(study.studyType)) {
@@ -2795,6 +2798,11 @@ return (
                 presetLabel={cliaPresetLabel} savedAnalyte={editStudy?.lab_criterion_analyte ?? null}
                 criterion={activeCriterion} loqCvPct={sensCvThreshold} agreement={qualPassThreshold}
                 onApplyCriterion={applyLabCriterion} onApplyLoq={setSensCvThreshold} onApplyAgreement={setQualPassThreshold} onBodyChange={setLabCriterionBody}
+              />
+              {/* B26: the laboratory's acceptance rules in force for this study, and any set aside for it. */}
+              <LabRulesPanel
+                labId={editingLabId} studyType={studyType} assayType={assayType} testName={testName} presetLabel={cliaPresetLabel}
+                savedAnalyte={editStudy?.lab_criterion_analyte ?? null} savedRules={editStudy?.labRules ?? null} onBodyChange={setLabRulesBody}
               />
               {/* BUG-160: hidden on a type that sets its own criterion (PT/INR's modules carry their own TEa). */}
               {!FIXED_CRITERION_TYPES.has(studyType) && studyType !== "manual_diff" && studyType !== "heparin_range" && (

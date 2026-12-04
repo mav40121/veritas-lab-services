@@ -22,6 +22,7 @@ import {
   intervalSentences,
   correlationAgreementSentence,
 } from "./calculations";
+import { evaluateLabRules, labRulesSentence, withRulesSentence } from "@shared/labAcceptanceRules";
 
 // CLAUDE.md, Regulatory language: every narrative ends with this line, and a
 // FAIL never tells the director what to do.
@@ -227,5 +228,8 @@ export function generateNarrative(results: StudyResults, study: Study): string {
       ? `${narrative.slice(0, -CLOSING_SENTENCE.length)}${note} ${CLOSING_SENTENCE}`
       : `${narrative} ${note}`;
   }
-  return narrative;
+  // B26: the laboratory's own acceptance rules the study was saved with, in a separate sentence before the closing line. The CLIA
+  // determination above is unchanged; a study with no rules (labRules null) reads exactly as before.
+  const rules = evaluateLabRules((study as any).labRules ?? null, results);
+  return withRulesSentence(narrative, labRulesSentence(rules, !!(results as any).overallPass), CLOSING_SENTENCE);
 }

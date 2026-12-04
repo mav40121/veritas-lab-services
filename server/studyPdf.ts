@@ -16,6 +16,7 @@ import { ownMapInstrument } from "./verificationLinks";
 import { attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
 import { attachDeviationsForPdf } from "./studyProtocolDeviations";
 import { attachChangeHistoryForPdf } from "./studyChangeHistory";
+import { attachLabRulesForPdf } from "./labAcceptanceRules";
 
 export function studyRowToClient(row: any): any {
   if (!row) return row;
@@ -98,6 +99,9 @@ export function studyRowToClient(row: any): any {
     criterion_override_at: row.criterion_override_at ?? null,
     criterion_override_by_name: row.criterion_override_by_name ?? null,
     criterion_override_lab_value: row.criterion_override_lab_value ?? null,
+    // B26: the laboratory acceptance rules in force when the study was saved, with any set aside (server/labAcceptanceRules.ts).
+    // NULL on every study saved without one, which reads exactly as before.
+    labRules: row.lab_rules_json ?? null,
     // Sign-off group membership. Needed by the My Studies list so a study
     // already assigned to a VeritaCheck sign-off group shows its group at a
     // glance (was previously dropped here, so the client's "In group" cue
@@ -149,6 +153,7 @@ export async function buildStudyPdf(sqlite: any, row: any, lab: any, owner: any)
   attachCriterionOverrideForPdf(sqlite, study, row?.lab_id ?? null);
   attachDeviationsForPdf(sqlite, study, row?.lab_id ?? null);
   attachChangeHistoryForPdf(sqlite, study, row?.lab_id ?? null); // B14d part 3
+  attachLabRulesForPdf(sqlite, study, row?.lab_id ?? null, results); // B26
   if (study.instrumentMeta) {
     const resolved = resolveInstrumentDisplay(sqlite, study.instrumentMeta, row);
     if (resolved) study._instrumentDisplay = resolved;

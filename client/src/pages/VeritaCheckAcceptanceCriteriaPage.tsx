@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ChevronLeft, Lock, Unlock, Pencil, Plus, Search } from "lucide-react";
+import { LabAcceptanceRulesSection } from "@/components/LabAcceptanceRulesSection";
 import {
   biasText, fieldsToInput, pctText, precisionText, teaText, num,
   type CriterionInput, type LabCriterionFields, type TeaCriterion,
@@ -40,6 +41,8 @@ const chipNone = `${chip} border-amber-300 bg-amber-50 text-amber-800 dark:borde
 
 const ACTION_TEXT: Record<string, string> = {
   add: "Added", change: "Changed", reset: "Back to the CLIA default", remove: "Taken off the list", lock: "Locked the list", unlock: "Unlocked the list",
+  // B26: acceptance rules on calculated statistics (components/LabAcceptanceRulesSection.tsx).
+  rule_add: "Rule added", rule_change: "Rule changed", rule_remove: "Rule removed",
 };
 
 function StatusChip({ r }: { r: RowView }) {
@@ -238,6 +241,9 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
             </table>
           </div>
           {rows.length === 0 && <p className="text-sm text-muted-foreground mt-3">No analyte matches.</p>}
+
+          {/* B26: rules on statistics the study types already calculate; their changes join the history below. */}
+          <LabAcceptanceRulesSection labId={labId} analytes={data.rows.map((r) => r.analyte)} settingsUrl={url as string} locked={data.locked} />
 
           <details className="mt-8 rounded-md border border-border bg-card" data-testid="criteria-history">
             <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold">History ({data.history.length})</summary>
