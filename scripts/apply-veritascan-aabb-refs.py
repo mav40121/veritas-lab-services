@@ -9,7 +9,9 @@ the file changes, and a second run changes nothing. The file rewrite is apply-ve
   Shown: High or Medium confidence with a proposed standard: the numbers, best first, joined with ", ", numbers only (the
     screens label them AABB). Consecutive siblings under one parent are a range: "5.1.2.2, 5.1.2.3" -> "5.1.2.2-5.1.2.3",
     "8.3, 8.2" -> "8.2-8.3", the range sitting where its best member was listed. Where the row's Reason names a run
-    ("5.27.1-5.27.6") and the proposal lists its first and last standards, the run is written whole (as for COLA).
+    ("5.27.1-5.27.6") and the proposal lists its first and last standards, the run is written whole (as for COLA). A
+    chapter heading number ending in ".0" (1.0 is the chapter title "Organization", not a standard) never joins a range,
+    and is dropped when the row also lists a standard inside that chapter: "1.1, 1.0, 1.2.1" -> "1.1, 1.2.1".
   Empty, so the item shows no AABB number:
     - no standard applies ("AABB standard applies?" No, or a proposal of none or N/A);
     - the standard changed between the proposed edition and the final one, or is marked for checking: "Changed before final"
@@ -47,6 +49,7 @@ SHOWN = ("High", "Medium")
 NONE_WORDS = {"", "none", "n/a", "na", "should be none"}
 
 NUMBER_RE = re.compile(r"^\d+(?:\.\d+)*$")
+CHAPTER_RE = re.compile(r"^\d+\.0$")
 # A run named in the Reason: "5.27.1-5.27.6".
 RUN_RE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)+)\s*[-\u2013]\s*(\d+(?:\.\d+)+)(?![\d.])")
 
@@ -81,13 +84,20 @@ def fmt(parent, lo, hi):
     return one(lo) if lo == hi else f"{one(lo)}-{one(hi)}"
 
 
+def is_chapter_heading(num):
+    """'1.0', '10.0': a chapter's heading number (its title), not a standard."""
+    return bool(CHAPTER_RE.match(num))
+
+
 def standards_value(proposed, reason=""):
-    """The proposed numbers, best first, with consecutive siblings as ranges."""
+    """The proposed numbers, best first, with consecutive siblings as ranges. A chapter heading (x.0) is dropped when the
+    row also lists a standard in that chapter, and otherwise never joins a range."""
     nums = [n.strip() for n in str(proposed or "").split(";") if n.strip()]
-    # entry: [parent, lo, hi, position, literal]
+    nums = [n for n in nums if not (is_chapter_heading(n) and any(o != n and o.startswith(n[:-1]) for o in nums))]
+    # entry: [parent, lo, hi, position, literal]; a literal is written as it is and never joins a range
     entries = []
     for i, n in enumerate(nums):
-        s = split_number(n)
+        s = None if is_chapter_heading(n) else split_number(n)
         entries.append([s[0], s[1], s[1], i, None] if s else [None, None, None, i, n])
 
     def merge(group, lo, hi):

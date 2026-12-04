@@ -97,7 +97,8 @@ async function main() {
   check("1f. AABB: High rows 2 and 9 carry their checked standards (5.1.2, 5.14.6; 5.1.2.2-5.1.2.3); row 39, changed before the proposed edition, keeps 5.1.10", Object.entries(AABB_SHOWN).every(([id, v]) => item(Number(id)).aabb === v), Object.keys(AABB_SHOWN).map((id) => item(Number(id)).aabb).join(" | "));
   check("1g. AABB: rows 122 (changed after the proposed edition), 91 (marked for checking), 3 (Low) and 8 (no standard) carry none", AABB_HIDDEN.every((id) => item(id).aabb === ""), AABB_HIDDEN.map((id) => JSON.stringify(item(id).aabb)).join(" "));
   check("1h. AABB: every value is standard numbers only, joined with \", \" (no text, no \"AABB\", no N/A)", aGiven.every((c) => NUMBERS.test(c)), aGiven.filter((c) => !NUMBERS.test(c)).slice(0, 5).join(" | "));
-  check("1i. AABB counts: 112 items given numbers (13 with a range), 61 left empty", aGiven.length === 112 && aRanged.length === 13 && aabb.length - aGiven.length === 61, `${aGiven.length} ${aRanged.length} ${aabb.length - aGiven.length}`);
+  check("1i. AABB counts: 112 items given numbers (12 with a range), 61 left empty", aGiven.length === 112 && aRanged.length === 12 && aabb.length - aGiven.length === 61, `${aGiven.length} ${aRanged.length} ${aabb.length - aGiven.length}`);
+  check("1j. AABB: a chapter heading (x.0) is dropped beside a standard in its chapter: item 160 reads 1.1, 1.2.1, item 107 10.2; no value holds one", item(160).aabb === "1.1, 1.2.1" && item(107).aabb === "10.2" && !aGiven.some((v) => /(^|, )\d+\.0(,|-|$)/.test(v)), `${item(160).aabb} | ${item(107).aabb}`);
 
   // ── 2. The switch ─────────────────────────────────────────────────────────────────────────────────────────────────────
   check("2a. COLA and AABB are still unchecked sources; the VeritaScan item set checks both", JSON.stringify(refs.UNVERIFIED_REF_SOURCES) === JSON.stringify(["COLA", "AABB"]) && refs.refSourceVerified("COLA", refs.SCAN_ITEM_REFS) && refs.refSourceVerified("AABB", refs.SCAN_ITEM_REFS) && !refs.refSourceVerified("COLA") && !refs.refSourceVerified("AABB"));
@@ -208,8 +209,10 @@ async function main() {
     ["Yes", "5.16.1; 5.16.2; 5.16.1.1", "High", "", "No", null], ["Yes", "5.1.2.1", "Low", "", "No", null], ["No", null, "High", "", "No", null],
     ["Yes", "Should be none", "Medium", "", "No", null], ["Yes", "5.12", "High", "", "Yes", "Yes"], ["Yes", "6.2.9", "High", "", "Yes", "Check (made up)"],
     ["Yes", "5.1.10", "High", "", "Yes", "No (already in the draft)"],
+    ["Yes", "1.1; 1.0; 1.2.1", "Medium", "", "No", null], ["Yes", "1.0; 2.1", "Medium", "", "No", null], ["Yes", "10.2; 10.0; 2.1.3", "Medium", "", "No", null],
   ];
-  const aabbExpect = ["5.1.2, 5.14.6", "5.1.2.2-5.1.2.3", "8.2-8.3", "5.27.1-5.27.6", "5.27.6, 5.27.1", "5.16.1-5.16.2, 5.16.1.1", "", "", "", "", "", "5.1.10"];
+  const aabbExpect = ["5.1.2, 5.14.6", "5.1.2.2-5.1.2.3", "8.2-8.3", "5.27.1-5.27.6", "5.27.6, 5.27.1", "5.16.1-5.16.2, 5.16.1.1", "", "", "", "", "", "5.1.10",
+    "1.1, 1.2.1", "1.0, 2.1", "10.2, 2.1.3"];
   const job = path.join(work, "job.json");
   fs.writeFileSync(job, JSON.stringify({ colaRows, aabbRows, old: oldFile, colaValues, aabbValues }));
   const PY = [
@@ -230,7 +233,7 @@ async function main() {
   ].join("\n");
   const pure = JSON.parse(execFileSync("python", ["-E", "-B", "-c", PY, SCRIPT, AABB_SCRIPT, job]).toString("utf8")); // -B: no __pycache__ beside the scripts
   check("7a. COLA rules on made-up rows: best first, ranges, Low and No COLA criterion empty, a Reason-named run whole", JSON.stringify(pure.cola) === JSON.stringify(colaExpect), JSON.stringify(pure.cola));
-  check("7b. AABB rules on made-up rows: best first, sibling ranges, Low, none and changed-after (Yes or Check) empty, changed-before kept", JSON.stringify(pure.aabb) === JSON.stringify(aabbExpect), JSON.stringify(pure.aabb));
+  check("7b. AABB rules on made-up rows: best first, sibling ranges, Low, none and changed-after (Yes or Check) empty, changed-before kept, a chapter heading dropped beside its chapter's standard and never ranged",JSON.stringify(pure.aabb) === JSON.stringify(aabbExpect), JSON.stringify(pure.aabb));
   check("7c. rewriting the old file's cola then aabb fields gives the committed file exactly (line endings kept)", pure.two === committed && pure.f1 === SCAN_ITEMS.length && pure.f2 === SCAN_ITEMS.length && pure.c1 === SCAN_ITEMS.length && pure.c2 === SCAN_ITEMS.length, `${pure.c1} ${pure.c2} ${pure.f1} ${pure.f2}`);
   check("7d. rewriting again changes nothing", pure.c3 === 0 && pure.c4 === 0);
   const books: Array<[string, string, string]> = [["COLA", SCRIPT, process.env.COLA_WORKBOOK || ""], ["AABB", AABB_SCRIPT, process.env.AABB_WORKBOOK || ""]];
