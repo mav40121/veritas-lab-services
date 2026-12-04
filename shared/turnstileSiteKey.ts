@@ -8,9 +8,15 @@
 // Cloudflare site key ("0x4" and at least 16 more of A-Z, a-z, 0-9, _ or -) or is one of Cloudflare's published test site
 // keys (developers.cloudflare.com/turnstile/troubleshooting/testing); anything else is treated as unset. The server
 // (server/newsletterGuards.ts turnstileKeys) and the signup forms (client/src/lib/newsletterFormToken.ts) both ask this.
+// The secret key has the same shape and is checked on the server only (newsletterGuards.ts turnstileSecretLooksRight).
 
-const CLOUDFLARE_SITE_KEY_SHAPE = /^0x4[A-Za-z0-9_-]{16,}$/;
+const CLOUDFLARE_KEY_SHAPE = /^0x4[A-Za-z0-9_-]{16,}$/;
 const CLOUDFLARE_TEST_SITE_KEY = /^[123]x0{20}(AA|AB|BB|FF)$/;
+
+/** True when the value has the shape of a Cloudflare Turnstile key, site or secret: "0x4" and at least 16 of [A-Za-z0-9_-]. */
+export function hasCloudflareKeyShape(value: string): boolean {
+  return CLOUDFLARE_KEY_SHAPE.test(value);
+}
 
 /** True for one of Cloudflare's published test site keys (1x00000000000000000000AA and its family). */
 export function isCloudflareTestSiteKey(siteKey: string): boolean {
@@ -20,5 +26,5 @@ export function isCloudflareTestSiteKey(siteKey: string): boolean {
 /** True when the value can be a Turnstile site key: Cloudflare's shape or a published test key. Never logs the value. */
 export function turnstileSiteKeyLooksRight(siteKey: unknown): siteKey is string {
   if (typeof siteKey !== "string") return false;
-  return CLOUDFLARE_SITE_KEY_SHAPE.test(siteKey) || isCloudflareTestSiteKey(siteKey);
+  return hasCloudflareKeyShape(siteKey) || isCloudflareTestSiteKey(siteKey);
 }
