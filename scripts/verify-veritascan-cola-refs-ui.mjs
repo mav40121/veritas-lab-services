@@ -1,17 +1,19 @@
 // scripts/verify-veritascan-cola-refs-ui.mjs
 //
-// Browser receipt (Gate 3 step 8) for the checked COLA criteria on VeritaScan's built-in items (owner pick 2026-12-03, after
-// BUG-191; shared/accreditorRefs.ts SCAN_ITEM_REFS). On a local build with a scratch DB and made-up rows written through the
-// app's own routes, never production:
+// Browser receipt (Gate 3 step 8) for the checked COLA criteria and AABB standards on VeritaScan's built-in items (owner
+// picks 2026-12-03, Q9 = 1 and Q10 = 1, after BUG-191; shared/accreditorRefs.ts SCAN_ITEM_REFS). On a local build with a
+// scratch DB and made-up rows written through the app's own routes, never production:
 //   C1. VeritaScan, a COLA lab: item 3 shows "COLA QC 16, QC 28, QC 25" with no tooltip
-//   C2. no "COLA Being verified" anywhere on the screen
-//   C3. phone width (390): no sideways scroll
-//   C4. dark mode: the COLA badge reads at 4.5:1 or better
-//   C5. the Inspection Proof COLA tab: item 3 lists its codes, item 33 (no COLA criterion) is not in scope, no "being verified" note
-//   C6. the Full Report PDF, downloaded from the screen's own button: one page rendered to PNG and read; item 3's row
-//       prints its codes, item 33's prints none
-//   C7. a CAP and AABB lab: item 3 still shows "AABB Being verified", and no COLA badge (the lab isn't COLA's)
-// Light and dark screenshots at 1280 and 390 wide, and the rendered PDF page, go to OUT.
+//   A1. VeritaScan, a CAP and AABB lab: item 2 shows "AABB 5.1.2, 5.14.6" with no tooltip; item 3 (Low confidence) has no
+//       AABB badge
+//   C2/A2. no "Being verified" anywhere on either screen
+//   C3/A3. phone width (390): no sideways scroll
+//   C4/A4. dark mode: the COLA and AABB badges read at 4.5:1 or better
+//   C5/A5. the Inspection Proof COLA and AABB tabs: the named item lists its values, an item with none (33 COLA, 3 AABB) is
+//       out of scope, no "being verified" note
+//   C6/A6. the Full Report PDF, downloaded from each screen's own button: one page rendered to PNG and read; the named row
+//       prints its values, the row with none prints none
+// Light and dark screenshots at 1280 and 390 wide, and the rendered PDF pages, go to OUT.
 // Run: PW_BASE=http://127.0.0.1:5307 SCRATCH_DB=<db> OUT=<dir> node scripts/verify-veritascan-cola-refs-ui.mjs
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -27,7 +29,7 @@ const check = (name, cond, detail = "") => { console.log(`${cond ? "PASS" : "FAI
 const sql = (q, ...a) => { const db = new Database(process.env.SCRATCH_DB); try { return /^\s*select/i.test(q) ? db.prepare(q).get(...a) : db.prepare(q).run(...a).lastInsertRowid; } finally { db.close(); } };
 const pw = ["Cola", "Checked", "26!"].join("-");
 const stamp = Date.now();
-const ITEM3 = "QC 16, QC 28, QC 25";
+const COLA3 = "QC 16, QC 28, QC 25", AABB2 = "5.1.2, 5.14.6", AABB9 = "5.1.2.2-5.1.2.3";
 
 const call = async (method, p, body, token, lab) => {
   const r = await fetch(BASE + p, {
@@ -87,71 +89,92 @@ const showCitations = async (page, n = 3) => {
   for (let i = 0; i < n; i++) await buttons.first().click(); // each click turns the button into "Hide citations"
 };
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+// Downloads the Full Report from the screen's own button, renders the page holding `pageText` and returns the words.
+const fullReport = async (page, name, pageText) => {
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.getByRole("button", { name: /^Full (Report|PDF)$/ }).first().click()]);
+  const pdfPath = path.join(OUT, `${name}.pdf`);
+  await dl.saveAs(pdfPath);
+  const py = [
+    "import sys, json, re, fitz",
+    "sys.stdout.reconfigure(encoding='utf-8')",
+    "d = fitz.open(sys.argv[1])",
+    "flat = re.sub(r'\\s+', ' ', re.sub(r'-\\n', '-', ' '.join(pg.get_text() for pg in d)))",
+    "n = next((i for i, pg in enumerate(d) if sys.argv[3] in pg.get_text()), 1)",
+    "d[n].get_pixmap(dpi=110).save(sys.argv[2])",
+    "print(json.dumps({'pages': len(d), 'page': n + 1, 'flat': flat}))",
+  ].join("\n");
+  const png = path.join(OUT, `pdf-${name}-page.png`);
+  const r = JSON.parse(execFileSync("python", ["-E", "-c", py, pdfPath, png, pageText]).toString("utf8"));
+  console.log(`INFO  ${name}: page ${r.page} of ${r.pages} rendered to ${png}`);
+  return { ...r, png, row: (q, next) => { const a = r.flat.indexOf(q); const b = r.flat.indexOf(next, a + 1); return a < 0 ? "" : r.flat.slice(a, b > a ? b : a + 400); } };
+};
 
 for (const scheme of ["light", "dark"]) {
   for (const width of [1280, 390]) {
     const viewport = { width, height: width === 390 ? 844 : 900 };
     const tag = `${scheme}-${width}`;
+
+    // COLA lab
     const p = await openAs(OWNER, LAB, `/labs/${LAB}/veritascan-app/${scan}`, { viewport, colorScheme: scheme });
     await showCitations(p);
     const cola3 = p.getByTestId("ref-cola-3");
     const c3 = (await cola3.innerText()).trim();
-    check(`C1 ${tag}. item 3 shows "COLA ${ITEM3}" with no tooltip`, c3 === `COLA ${ITEM3}` && !(await cola3.getAttribute("title")), c3);
-    const body = await p.locator("body").innerText();
-    check(`C2 ${tag}. no "COLA Being verified" on the screen`, !body.includes("COLA Being verified"));
+    check(`C1 ${tag}. item 3 shows "COLA ${COLA3}" with no tooltip`, c3 === `COLA ${COLA3}` && !(await cola3.getAttribute("title")), c3);
+    check(`C2 ${tag}. no "Being verified" on the screen`, !(await p.locator("body").innerText()).includes("Being verified"));
     if (width === 390) check(`C3 ${tag}. no sideways scroll`, await noSideScroll(p));
     if (scheme === "dark") { const k = await contrast(cola3); check(`C4 ${tag}. the COLA badge reads at 4.5:1 or better (${k.toFixed(2)})`, k >= 4.5); }
     await cola3.scrollIntoViewIfNeeded();
     await p.screenshot({ path: path.join(OUT, `veritascan-cola-${tag}.png`), fullPage: false });
-
     if (tag === "light-1280") {
-      // C6: the Full Report, from the screen's own button
-      const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.getByRole("button", { name: /^Full (Report|PDF)$/ }).first().click()]);
-      const pdfPath = path.join(OUT, "veritascan-full-report.pdf");
-      await dl.saveAs(pdfPath);
-      const py = [
-        "import sys, json, re, fitz",
-        "sys.stdout.reconfigure(encoding='utf-8')",
-        "d = fitz.open(sys.argv[1])",
-        "flat = re.sub(r'\\s+', ' ', re.sub(r'-\\n', '-', ' '.join(pg.get_text() for pg in d)))",
-        "n = next((i for i, pg in enumerate(d) if 'Levey-Jennings' in pg.get_text()), 1)",
-        "d[n].get_pixmap(dpi=110).save(sys.argv[2])",
-        "print(json.dumps({'pages': len(d), 'page': n + 1, 'flat': flat}))",
-      ].join("\n");
-      const png = path.join(OUT, "pdf-veritascan-full-page.png");
-      const r = JSON.parse(execFileSync("python", ["-E", "-c", py, pdfPath, png]).toString("utf8"));
-      const row = (q, next) => { const a = r.flat.indexOf(q); const b = r.flat.indexOf(next, a + 1); return a < 0 ? "" : r.flat.slice(a, b > a ? b : a + 400); };
-      const row3 = row("Levey-Jennings charts", "Corrective action documented whenever QC results");
-      const row33 = row("Waived tests excluded from calibration verification", "Calibration verification records retained");
-      console.log(`INFO  PDF page ${r.page} of ${r.pages} rendered to ${png}`);
+      const r = await fullReport(p, "veritascan-full-report", "Levey-Jennings");
+      const row3 = r.row("Levey-Jennings charts", "Corrective action documented whenever QC results");
+      const row33 = r.row("Waived tests excluded from calibration verification", "Calibration verification records retained");
       console.log(`INFO  item 3 row: ${row3.slice(0, 200)}`);
       console.log(`INFO  item 33 row: ${row33.slice(0, 200)}`);
-      check("C6. the Full Report PDF: item 3's row prints its codes; item 33's prints no COLA code; no Being verified", row3.includes(ITEM3) && !r.flat.includes("Being verified") && row33.length > 0 && !/\b[A-Z]{2,5} \d/.test(row33.replace("Waived tests excluded from calibration verification", "")) && fs.existsSync(png), `${row3.slice(0, 160)} || ${row33.slice(0, 160)}`);
+      check("C6. the COLA lab's Full Report: item 3's row prints its codes; item 33's prints no COLA code; no Being verified", row3.includes(COLA3) && !r.flat.includes("Being verified") && row33.length > 0 && !/\b[A-Z]{2,5} \d/.test(row33.replace("Waived tests excluded from calibration verification", "")) && fs.existsSync(r.png), `${row3.slice(0, 160)} || ${row33.slice(0, 160)}`);
     }
     await p.context().close();
+
+    // CAP and AABB lab
+    const b = await openAs(BBO, BB, `/labs/${BB}/veritascan-app/${scanBB}`, { viewport, colorScheme: scheme });
+    await showCitations(b);
+    const aabb2 = b.getByTestId("ref-aabb-2");
+    const a2 = (await aabb2.innerText()).trim();
+    const has3 = await b.getByTestId("ref-aabb-3").count();
+    check(`A1 ${tag}. item 2 shows "AABB ${AABB2}" with no tooltip; item 3 has no AABB badge`, a2 === `AABB ${AABB2}` && !(await aabb2.getAttribute("title")) && has3 === 0, `${a2} | item 3 badges: ${has3}`);
+    check(`A2 ${tag}. no "Being verified" on the screen`, !(await b.locator("body").innerText()).includes("Being verified"));
+    if (width === 390) check(`A3 ${tag}. no sideways scroll`, await noSideScroll(b));
+    if (scheme === "dark") { const k = await contrast(aabb2); check(`A4 ${tag}. the AABB badge reads at 4.5:1 or better (${k.toFixed(2)})`, k >= 4.5); }
+    await aabb2.scrollIntoViewIfNeeded();
+    await b.screenshot({ path: path.join(OUT, `veritascan-aabb-${tag}.png`), fullPage: false });
+    if (tag === "light-1280") {
+      const r = await fullReport(b, "veritascan-full-report-aabb", "QC failures result in patient result review");
+      const row9 = r.row("QC failures result in patient result review", "End-of-month QC review performed");
+      const row3 = r.row("Levey-Jennings charts", "Corrective action documented whenever QC results");
+      console.log(`INFO  item 9 row: ${row9.slice(0, 200)}`);
+      console.log(`INFO  item 3 row: ${row3.slice(0, 200)}`);
+      check(`A6. the CAP and AABB lab's Full Report: item 9's row prints ${AABB9}; item 3's prints no AABB number; no Being verified`, row9.includes(AABB9) && row3.length > 0 && !/(^|[\s,-])\d{1,2}\.\d+\.\d/.test(row3.replace(/§[\d.()]+/g, "")) && !r.flat.includes("Being verified") && fs.existsSync(r.png), `${row9.slice(0, 160)} || ${row3.slice(0, 160)}`);
+    }
+    await b.context().close();
   }
 }
 
-// C5 Inspection Proof, COLA tab
-const ip = await openAs(OWNER, LAB, `/labs/${LAB}/veritascan/inspection-proof`);
-await ip.getByTestId("tab-cola").click();
-await ip.getByTestId("row-item-3").waitFor({ timeout: 60000 });
-const row3 = await ip.getByTestId("row-item-3").innerText();
-const has33 = await ip.getByTestId("row-item-33").count();
-const note = await ip.getByTestId("note-unverified-cola").count();
-check("C5. the Inspection Proof COLA tab: item 3 lists its codes, item 33 is out of scope, no being-verified note", row3.includes(ITEM3) && has33 === 0 && note === 0 && !/Being verified/.test(row3), `${row3.slice(0, 120)} | 33:${has33} note:${note}`);
-await ip.screenshot({ path: path.join(OUT, "inspection-proof-cola-light-1280.png") });
-await ip.context().close();
-
-// C7 a CAP and AABB lab: AABB stays hidden
-const bb = await openAs(BBO, BB, `/labs/${BB}/veritascan-app/${scanBB}`);
-await showCitations(bb);
-const a3 = (await bb.getByTestId("ref-aabb-3").innerText()).trim();
-const colaBadges = await bb.locator('[data-testid^="ref-cola-"]').count();
-check("C7. a CAP and AABB lab: item 3 shows \"AABB Being verified\" and no COLA badge", a3 === "AABB Being verified" && colaBadges === 0, `${a3} | ${colaBadges}`);
-await bb.getByTestId("ref-aabb-3").scrollIntoViewIfNeeded();
-await bb.screenshot({ path: path.join(OUT, "veritascan-aabb-light-1280.png") });
-await bb.context().close();
+// C5 / A5 Inspection Proof, COLA and AABB tabs
+const proof = async (who, labId, tab, id, value, outId) => {
+  const ip = await openAs(who, labId, `/labs/${labId}/veritascan/inspection-proof`);
+  await ip.getByTestId(`tab-${tab}`).click();
+  await ip.getByTestId(`row-item-${id}`).waitFor({ timeout: 60000 });
+  const row = await ip.getByTestId(`row-item-${id}`).innerText();
+  const out = await ip.getByTestId(`row-item-${outId}`).count();
+  const note = await ip.getByTestId(`note-unverified-${tab}`).count();
+  await ip.screenshot({ path: path.join(OUT, `inspection-proof-${tab}-light-1280.png`) });
+  await ip.context().close();
+  return { ok: row.includes(value) && out === 0 && note === 0 && !/Being verified/.test(row), detail: `${row.slice(0, 120)} | ${outId}:${out} note:${note}` };
+};
+const c5 = await proof(OWNER, LAB, "cola", 3, COLA3, 33);
+check("C5. the Inspection Proof COLA tab: item 3 lists its codes, item 33 is out of scope, no being-verified note", c5.ok, c5.detail);
+const a5 = await proof(BBO, BB, "aabb", 2, AABB2, 3);
+check("A5. the Inspection Proof AABB tab: item 2 lists its standards, item 3 is out of scope, no being-verified note", a5.ok, a5.detail);
 
 await browser.close();
 console.log(`\n${passes} passed, ${failures} failed`);
