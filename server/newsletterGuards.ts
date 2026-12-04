@@ -8,6 +8,7 @@
 // nothing and sends nothing. The spec keeps proving the endpoint is reachable.
 
 import crypto from "node:crypto";
+import { hasCloudflareKeyShape, isCloudflareTestSiteKey, turnstileSiteKeyLooksRight } from "../shared/turnstileSiteKey";
 
 const RESERVED_DOMAINS = ["example.com", "example.net", "example.org"];
 const RESERVED_TLDS = ["test", "invalid", "example", "localhost"];
@@ -154,10 +155,11 @@ export function countNewsletterFormToken(outcome: NewsletterFormTokenRefusal | n
 // refused 0; about 4 an hour, no name, mostly real people's addresses). They load our page in a real browser and get a
 // token. Cloudflare Turnstile, Cloudflare's free bot check, runs in the page (client/src/components/NewsletterTurnstile.tsx); the
 // form sends its answer as turnstileToken and this asks Cloudflare's siteverify whether it passed, for this widget action
-// on our own host. On only when TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are both set; either unset, the check is
-// skipped and the forms render as before. The secret goes nowhere but the body of the siteverify POST: never logged, never
-// in a reply. Anything but a pass (no token, a failed one, another action or host, Cloudflare unreachable) gets the same
-// answer a real signup gets and no row, as the guards above. tests/integration/newsletter-turnstile.test.ts pins it.
+// on our own host. On only when TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are both set and both have a Cloudflare key's
+// shape (NL4, shared/turnstileSiteKey.ts); otherwise the check is skipped and the forms render as before. The
+// secret goes nowhere but the body of the siteverify POST: never logged, never in a reply. Anything but a pass (no token,
+// a failed one, another action or host, Cloudflare unreachable) gets the same answer a real signup gets and no row, as
+// the guards above. tests/integration/newsletter-turnstile.test.ts pins it.
 
 /** The body field a signup form sends its Turnstile answer in. */
 export const NEWSLETTER_TURNSTILE_FIELD = "turnstileToken";
@@ -183,13 +185,42 @@ const CLOUDFLARE_TEST_SECRETS = new Set([
   "2x0000000000000000000000000000000AA",
   "3x0000000000000000000000000000000AA",
 ]);
-const CLOUDFLARE_TEST_SITE_KEY = /^[123]x0{20}(AA|AB|BB|FF)$/;
+/**
+ * True when the value can be a Turnstile secret: Cloudflare's key shape (shared/turnstileSiteKey.ts) or one of the
+ * published test secrets. Server only, and never logs the value. A secret that isn't one would have Cloudflare fail every
+ * token, so every signup would be refused as failed (NL4, the same paste error as the site key's on 12/3).
+ */
+export function turnstileSecretLooksRight(secret: unknown): boolean {
+  if (typeof secret !== "string") return false;
+  return hasCloudflareKeyShape(secret) || CLOUDFLARE_TEST_SECRETS.has(secret);
+}
 
-// Read at every request, so a key set or removed in Railway takes effect at the restart with no rebuild.
-function turnstileKeys(): { siteKey: string; secret: string } | null {
+/** Why Turnstile is off: a key unset, or a key that doesn't look like one (NL4; the site key's named first). Never a value. */
+export type TurnstileOffReason = "keys_unset" | "site_key_bad_shape" | "secret_key_bad_shape";
+
+type TurnstileState = {
+  keys: { siteKey: string; secret: string } | null;
+  offReason: TurnstileOffReason | null;
+  siteKeyBad: boolean;
+  secretBad: boolean;
+};
+
+// Read at every request, so a key set or removed in Railway takes effect at the restart with no rebuild. NL4
+// (2026-12-04): a site key or secret without a Cloudflare key's shape (shared/turnstileSiteKey.ts; production's site key
+// held the text "TURNSTILE_SITE_KEY" on 12/3) counts as unset, so the forms render as before and signups are stored.
+function turnstileState(): TurnstileState {
   const siteKey = (process.env.TURNSTILE_SITE_KEY || "").trim();
   const secret = (process.env.TURNSTILE_SECRET_KEY || "").trim();
-  return siteKey && secret ? { siteKey, secret } : null;
+  if (!siteKey || !secret) return { keys: null, offReason: "keys_unset", siteKeyBad: false, secretBad: false };
+  const siteKeyBad = !turnstileSiteKeyLooksRight(siteKey);
+  const secretBad = !turnstileSecretLooksRight(secret);
+  if (siteKeyBad) return { keys: null, offReason: "site_key_bad_shape", siteKeyBad, secretBad };
+  if (secretBad) return { keys: null, offReason: "secret_key_bad_shape", siteKeyBad, secretBad };
+  return { keys: { siteKey, secret }, offReason: null, siteKeyBad, secretBad };
+}
+
+function turnstileKeys(): { siteKey: string; secret: string } | null {
+  return turnstileState().keys;
 }
 
 /** The public site key the signup forms render the widget with (GET /api/newsletter/form-token), or null when off. */
@@ -199,10 +230,13 @@ export function turnstileSiteKey(): string | null {
 
 /** One line for the boot log: on or off, and whether the keys are Cloudflare's test keys. Never a key value. */
 export function turnstileBootLine(): string {
-  const keys = turnstileKeys();
+  const { keys, siteKeyBad, secretBad } = turnstileState();
+  if (siteKeyBad && secretBad) return "[newsletter] Turnstile site key and secret key don't look like Cloudflare keys; Turnstile is off: signups skip the Cloudflare check";
+  if (siteKeyBad) return "[newsletter] Turnstile site key doesn't look like a Cloudflare site key; Turnstile is off: signups skip the Cloudflare check";
+  if (secretBad) return "[newsletter] Turnstile secret key doesn't look like a Cloudflare secret key; Turnstile is off: signups skip the Cloudflare check";
   if (!keys) return "[newsletter] Turnstile is off (TURNSTILE_SITE_KEY or TURNSTILE_SECRET_KEY unset): signups skip the Cloudflare check";
   const testSecret = CLOUDFLARE_TEST_SECRETS.has(keys.secret);
-  const testSite = CLOUDFLARE_TEST_SITE_KEY.test(keys.siteKey);
+  const testSite = isCloudflareTestSiteKey(keys.siteKey);
   if (testSecret !== testSite) return "[newsletter] Turnstile is on, but one key is a Cloudflare test key and the other is not: no signup will pass";
   if (testSecret) return "[newsletter] Turnstile is on with Cloudflare's test keys: the dummy token passes, so this is for local testing only";
   return "[newsletter] Turnstile is on: signups need a Cloudflare Turnstile pass";
@@ -251,9 +285,11 @@ export function countNewsletterTurnstile(outcome: NewsletterTurnstileOutcome): v
 export function newsletterGuardCounts() {
   const refused = Object.entries(formTokenCounts).filter(([k]) => k !== "passed").reduce((n, [, v]) => n + v, 0);
   const turnstileRefused = Object.entries(turnstileCounts).filter(([k]) => k !== "passed").reduce((n, [, v]) => n + v, 0);
+  const { keys, offReason } = turnstileState();
   return {
     since: countsSince,
     formToken: { ...formTokenCounts, refused },
-    turnstile: { on: turnstileKeys() !== null, ...turnstileCounts, refused: turnstileRefused },
+    // reason: null when on, else keys_unset, site_key_bad_shape or secret_key_bad_shape (NL4); never a key value.
+    turnstile: { on: keys !== null, reason: offReason, ...turnstileCounts, refused: turnstileRefused },
   };
 }

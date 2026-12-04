@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { turnstileSiteKeyLooksRight } from "@shared/turnstileSiteKey";
 
 // NL2 (Michael 2026-12-01): POST /api/newsletter/subscribe stores a signup only with a form token from
 // GET /api/newsletter/form-token that is at least 3 seconds and under 12 hours old (server/newsletterGuards.ts); without
@@ -24,7 +25,8 @@ function fetchToken(): Promise<void> {
     .then((d) => {
       if (d && typeof d.token === "string") {
         held = { token: d.token, receivedAt: Date.now() };
-        turnstileSiteKey = typeof d.turnstileSiteKey === "string" && d.turnstileSiteKey ? d.turnstileSiteKey : null;
+        // NL4: only a key with a Cloudflare site key's shape renders the widget (the server's rule, shared/turnstileSiteKey.ts).
+        turnstileSiteKey = turnstileSiteKeyLooksRight(d.turnstileSiteKey) ? d.turnstileSiteKey : null;
       }
     })
     .catch(() => {})
