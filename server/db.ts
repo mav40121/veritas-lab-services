@@ -11449,3 +11449,47 @@ sqlite.exec(`
   ]);
   addMissing("pi_finding_links", sqlite.prepare("PRAGMA table_info(pi_finding_links)").all() as { name: string }[], [["linked_by_user_id", "INTEGER"], ["linked_at", "TEXT"]]);
 }
+
+// B25 (2026-12-03): the weekly check of the built-in CLIA presets against the live eCFR (server/ecfrCliaCheck.ts). One row per run in
+// ecfr_clia_checks (the comparison, public regulatory text only; the study picker reads the newest), one row per change emailed to
+// info@ in ecfr_clia_alerts (one change per row; change_key is unique, so a change is sent once). No lab data. CREATE + ALTER per the
+// New DB Table Rule.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS ecfr_clia_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checked_at TEXT NOT NULL,
+    ran_by TEXT NOT NULL DEFAULT 'weekly',
+    ok INTEGER NOT NULL DEFAULT 0,
+    ecfr_as_of TEXT,
+    presets INTEGER NOT NULL DEFAULT 0,
+    same_count INTEGER NOT NULL DEFAULT 0,
+    different_count INTEGER NOT NULL DEFAULT 0,
+    not_found_count INTEGER NOT NULL DEFAULT 0,
+    unreadable_count INTEGER NOT NULL DEFAULT 0,
+    not_in_list_count INTEGER NOT NULL DEFAULT 0,
+    result_json TEXT,
+    error TEXT
+  );
+  CREATE TABLE IF NOT EXISTS ecfr_clia_alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_key TEXT NOT NULL UNIQUE,
+    check_id INTEGER,
+    ecfr_as_of TEXT,
+    item TEXT,
+    subject TEXT,
+    sent_to TEXT,
+    sent_at TEXT NOT NULL
+  );
+`);
+{
+  const addMissing = (table: string, rows: { name: string }[], required: Array<[string, string]>) => {
+    const have = rows.map((c) => c.name);
+    for (const [c, ddl] of required) if (!have.includes(c)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${ddl}`);
+  };
+  addMissing("ecfr_clia_checks", sqlite.prepare("PRAGMA table_info(ecfr_clia_checks)").all() as { name: string }[], [
+    ["ran_by", "TEXT NOT NULL DEFAULT 'weekly'"], ["ok", "INTEGER NOT NULL DEFAULT 0"], ["ecfr_as_of", "TEXT"], ["presets", "INTEGER NOT NULL DEFAULT 0"],
+    ["same_count", "INTEGER NOT NULL DEFAULT 0"], ["different_count", "INTEGER NOT NULL DEFAULT 0"], ["not_found_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["unreadable_count", "INTEGER NOT NULL DEFAULT 0"], ["not_in_list_count", "INTEGER NOT NULL DEFAULT 0"], ["result_json", "TEXT"], ["error", "TEXT"],
+  ]);
+  addMissing("ecfr_clia_alerts", sqlite.prepare("PRAGMA table_info(ecfr_clia_alerts)").all() as { name: string }[], [["check_id", "INTEGER"], ["ecfr_as_of", "TEXT"], ["item", "TEXT"], ["subject", "TEXT"], ["sent_to", "TEXT"]]);
+}

@@ -767,6 +767,12 @@ jobs:
       - name: Run detection-limit factor integration test
         # BUG-190: new LoD studies use the CLSI EP17-A2 formula with their own L and K; saved studies keep their result.
         run: npm run test:lod-cbeta-formula
+      - name: Verify the CLIA presets against the saved eCFR responses
+        # B25: each preset against tests/fixtures/ecfr (no network): Same / Different / Not found, unreadable text reported, never guessed.
+        run: npx tsx scripts/verify-ecfr-clia-compare.mts
+      - name: Run eCFR CLIA limits check integration test
+        # B25: the weekly job stores the comparison and emails info@ once per change; the picker line in both states; the admin route refuses without the header; nothing calls ecfr.gov.
+        run: npm run test:ecfr-clia-check
       - name: Run director signs on a view-only seat integration test
         # BUG-204: a director or designee on a view-only seat makes the signatures on server/qualifiedSigning.ts's list; every other write stays refused.
         run: npm run test:director-sign-view-only

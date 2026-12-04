@@ -1,0 +1,24 @@
+{
+  "capturedAt": "2026-12-04T00:25:23.795Z",
+  "asOf": "2026-12-02",
+  "calls": [
+    {
+      "url": "https://www.ecfr.gov/api/versioner/v1/titles.json",
+      "file": "titles.json",
+      "status": 200,
+      "bytes": 8033
+    },
+    {
+      "url": "https://www.ecfr.gov/api/versioner/v1/versions/title-42.json?part=493&subpart=I&issue_date%5Blte%5D=2026-12-02",
+      "file": "versions-title-42-part-493-subpart-I.json",
+      "status": 200,
+      "bytes": 19313
+    },
+    {
+      "url": "https://www.ecfr.gov/api/versioner/v1/full/2026-12-02/title-42.xml?part=493&subpart=I",
+      "file": "full-title-42-part-493-subpart-I.xml",
+      "status": 200,
+      "bytes": 100663
+    }
+  ]
+}

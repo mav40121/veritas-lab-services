@@ -59,6 +59,8 @@ import { useLabRoute } from "@/hooks/useLabRoute";
 // CLIA Proficiency Testing Acceptance Limits (42 CFR Part 493 Subpart I): shared so the server reads a saved
 // criterion the way Edit does. The dropdown below renders them by index.
 import { CLIA_PRESETS } from "@shared/cliaPresets";
+// B25: the line under a preset from the last weekly comparison with the eCFR (never a live call from this page).
+import { ecfrPickerLine, type EcfrCliaStatusBody } from "@shared/ecfrCliaStatus";
 // B14a: the laboratory's acceptance criteria and their lock, on the form.
 import { LabCriterionPanel, type LabCriterionApply } from "@/components/LabCriterionPanel";
 import { RunSchedulePanel } from "@/components/RunSchedulePanel";
@@ -234,6 +236,8 @@ export default function VeritaCheckPage() {
   const editStudy = useFreshRecord(editStudyQuery);
   const { toast } = useToast();
   const { isLoggedIn, user } = useAuth();
+  // B25: each preset's standing in the last stored eCFR comparison (server/ecfrCliaCheck.ts); signed-in only.
+  const { data: ecfrStatus } = useQuery<EcfrCliaStatusBody>({ queryKey: ["/api/veritacheck/ecfr-clia-status"], enabled: isLoggedIn, retry: false });
   const [paymentStatus, setPaymentStatus] = useState<"success" | "cancelled" | null>(null);
   const [discountCode, setDiscountCode] = useState("");
   const [discountApplied, setDiscountApplied] = useState<({ code: string; pct: number; partnerName: string; trialDays?: number } & VcFirstYear) | null>(null);
@@ -2922,6 +2926,14 @@ return (
                     );
                   })()}
                   {(!savedCriterion || savedCriterion.label === CLIA_PRESETS[cliaPreset].label) && CLIA_PRESETS[cliaPreset].cfr && <p className="text-xs text-muted-foreground">Reference: {CLIA_PRESETS[cliaPreset].cfr}</p>}
+                  {(!savedCriterion || savedCriterion.label === CLIA_PRESETS[cliaPreset].label) && CLIA_PRESETS[cliaPreset].cfr && (() => {
+                    // B25: from the last stored weekly comparison with the eCFR; no line before one is stored or when the eCFR entry couldn't be read.
+                    const label = CLIA_PRESETS[cliaPreset].label;
+                    const line = ecfrPickerLine(ecfrStatus, label);
+                    if (!line) return null;
+                    const same = ecfrStatus?.presets[label]?.status === "same";
+                    return <p className={`text-xs ${same ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300"}`} data-testid="tea-ecfr-line" data-ecfr-status={same ? "same" : "changed"}>{line}</p>;
+                  })()}
                   <div className="rounded-md bg-primary/5 border border-primary/20 p-3">
                     <p className="text-xs text-primary font-medium">Active TEa: {formatTeaCriterion({ isPercentage: teaIsPercentage, value: cliaValue, absoluteFloor: cliaAbsoluteFloor, absoluteUnit: cliaAbsoluteUnit, valueUnit: teaUnit })}</p>
                   </div>

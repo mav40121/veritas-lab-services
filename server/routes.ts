@@ -49,6 +49,7 @@ import { registerStudyExportRoutes } from "./studyExports";
 import { attachChangeHistoryForPdf } from "./studyChangeHistory";
 import { foreignSlotCounts, ownMapInstrument, sameLabOrOwnerSql } from "./verificationLinks";
 import { lodFactorChangeList } from "./lodFactorChangeList";
+import { registerEcfrCliaRoutes } from "./ecfrCliaCheck";
 import { scanPhi } from "./phiScan";
 import { rulesForRun, usesManufacturerRange } from "./qcWestgard";
 import { addedAfterReview, insertQcRun, judgeQcRun, LIVE_RUN, lotNotInUse, NOT_TAKEN_BACK, signedMonths, voidQcRun } from "./qcRuns";
@@ -36417,6 +36418,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
     res.json(lodFactorChangeList((db as any).$client));
   });
+
+  // B25: the built-in CLIA presets against the live eCFR (server/ecfrCliaCheck.ts). GET /api/admin/veritacheck/ecfr-clia-compare
+  // (header x-admin-secret only, read-only) compares live; GET /api/veritacheck/ecfr-clia-status gives the study picker each preset's
+  // status from the last stored weekly comparison, with no live call.
+  registerEcfrCliaRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, adminSecret: ADMIN_SECRET });
 
   // ── ADMIN: saved studies whose criterion isn't the one their preset label names, counts only (BUG-153/154, 2026-11-10) ──
   // Before the fix, a re-run from Edit was saved on the picker's first preset (ALT/SGPT), and the study PUTs didn't write
