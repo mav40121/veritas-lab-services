@@ -74,6 +74,9 @@ const WORDING: Record<SignaturePurpose, Wording> = {
   // B16a: the trainer and the trainee signing a person's training checklist for a method, in the competency signatures' words.
   competency_training_trainer: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set; cannot sign electronically", wrong: "Password incorrect; the training was not signed" },
   competency_training_trainee: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set; cannot sign electronically", wrong: "Password incorrect; the training was not signed" },
+  // B19: an organization's owner confirming an API key change with their name and password (server/apiKeys.ts).
+  api_key_create: { name: "Type your full name to confirm", credential: "Enter your password to make the key", noPassword: "This account has no password set, so it can't make a key.", wrong: "Password incorrect; no key was made." },
+  api_key_revoke: { name: "Type your full name to confirm", credential: "Enter your password to revoke the key", noPassword: "This account has no password set, so it can't revoke a key.", wrong: "Password incorrect; the key was not revoked." },
 };
 
 export const ACCOUNT_LOCKED_TEXT = "This account is locked after too many wrong passwords. Use Forgot password to set a new one, or ask your lab owner to unlock it.";

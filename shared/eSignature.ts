@@ -34,6 +34,9 @@ export const SIGNATURE_PURPOSES = [
   // as themselves.
   "competency_training_trainer",
   "competency_training_trainee",
+  // B19: an organization's owner making or revoking an API key (server/apiKeys.ts), their password asked for again.
+  "api_key_create",
+  "api_key_revoke",
 ] as const;
 export type SignaturePurpose = (typeof SIGNATURE_PURPOSES)[number];
 export const isSignaturePurpose = (p: unknown): p is SignaturePurpose =>

@@ -154,6 +154,9 @@ export const FUNCTION_PREFIX_EXCEPTIONS: ReadonlyArray<{ prefix: string; why: st
   { prefix: "/api/auth/", why: "signing in, passwords and the hospital sign-in" },
   { prefix: "/api/staff-portal-session/", why: "a person's own records under My sign-offs" },
   { prefix: "/api/me/", why: "a person's own notices and invitations" },
+  // B19 (server/apiV1.ts): read only, and an organization's API key is no seat. Only an organization's owner makes a key, and owners
+  // keep every function, so the switches have nobody to limit there; no sign-in session reaches these paths.
+  { prefix: "/api/v1/", why: "the read-only API: an organization's API key only, made by an organization's owner, who keeps every function" },
 ];
 
 /** Routes whose path words say export, import or delete but that are none of them, each with its reason. */
@@ -164,6 +167,8 @@ export const FUNCTION_ROUTE_EXCEPTIONS: ReadonlyArray<{ route: string; why: stri
   { route: "DELETE /api/labs/:labId/members/:memberId", why: "takes a person out of the laboratory: the owner's and admins' own power, never a seat's" },
   { route: "DELETE /api/account/seats/:seatId", why: "the account owner closes a seat; never a seat's" },
   { route: "DELETE /api/rollup-groups/:id", why: "a person's own roll-up group of laboratories, not a laboratory record" },
+  { route: "POST /api/organizations/:orgId/api-keys/:keyId/revoke", why: "ends an organization's API key: taking access away is never held back" },
+  { route: "DELETE /api/v1{/*rest}", why: "the read-only API's answer to any write: 405, it deletes nothing" },
   { route: "DELETE /api/labs/:labId/director-delegations/:id", why: "a director's delegation of signing: signing rights stay as they are" },
   { route: "POST /api/labs/:labId/director-delegations/:id/revoke", why: "a director's delegation of signing: signing rights stay as they are" },
   { route: "POST /api/labs/:labId/veritapolicy/delegations/:id/revoke", why: "ends a delegation of VeritaDC approval: taking a right away is never held back" },

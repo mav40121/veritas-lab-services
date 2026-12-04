@@ -286,6 +286,7 @@ async function main() {
       [/^\/api\/scheduling\//, "public booking page"],
       [/^\/api\/labs\/:labId\/export-all$/, "owner only, checked per lab (ownerOnly)"],
       [/^\/api\/staff-portal-session\//, "session's own lab and roster row, in server/routes.ts staffPortalAuthMiddleware"],
+      [/^\/api\/v1\//, "the read-only API: an organization's API key only, never a sign-in; each key's reach checked per request (server/apiV1.ts, tests/integration/readonly-api.test.ts)"],
     ];
     const listedRoutes = new Set(routes.map((r) => r.route));
     const unlisted: string[] = [];

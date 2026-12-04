@@ -176,6 +176,11 @@ jobs:
         # 2026-12-03 (B23): a system leader reads every lab's test menu by analyzer and every missing or overdue verification
         # study as one list each, with Excel, for exactly the labs of the findings list; the counts are each lab's own Coverage.
         run: npm run test:crosslab-menu-coverage
+      - name: Run read-only API integration test
+        # 2026-12-04 (B19): an organization's owner makes an API key (password again, shown once, stored as a hash); the key reads
+        # only the organization's labs under /api/v1, never writes (405), is refused everywhere else, and is limited, revoked,
+        # expired and logged; a sign-in session never works there.
+        run: npm run test:readonly-api
       - name: Readiness command center arrangement (not set up, items with no date, findings filters)
         run: npx tsx scripts/verify-readiness-rollup.mts
       - name: Excel header and footer stay within 255 characters
