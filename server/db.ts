@@ -5086,6 +5086,95 @@ sqlite.exec(`
   } catch {}
 }
 
+// B28 (2026-12-04; server/vendorPmSigning.ts): a vendor's technician signs a maintenance entry through a one-time link, without a
+// login, and the laboratory accepts it. A link keeps only its token's SHA-256 (token_hash, never exported); it works once, for 7
+// days, until withdrawn. event_id is the entry's root id, as files use, so a correction keeps both. The signature keeps what the
+// page showed (content_json) and its hash, so a later correction shows as changed after the vendor signed. The lab's acceptance
+// is on the same row, signed with the person's own password or hospital sign-in (server/eSignature.ts).
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS equipment_vendor_sign_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    equipment_id INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    technician_name TEXT NOT NULL,
+    technician_email TEXT NOT NULL,
+    company TEXT,
+    emailed_at TEXT,
+    email_error TEXT,
+    created_by_user_id INTEGER,
+    created_by_name TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    first_opened_at TEXT,
+    last_opened_at TEXT,
+    open_count INTEGER NOT NULL DEFAULT 0,
+    spent_at TEXT,
+    revoked_at TEXT,
+    revoked_by_user_id INTEGER,
+    revoked_by_name TEXT,
+    expiry_noted_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_vendor_sign_links_event ON equipment_vendor_sign_links(lab_id, event_id);
+  CREATE TABLE IF NOT EXISTS equipment_vendor_signatures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    equipment_id INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,
+    signed_event_id INTEGER NOT NULL,
+    link_id INTEGER,
+    typed_name TEXT NOT NULL,
+    company TEXT NOT NULL,
+    link_email TEXT NOT NULL,
+    link_emailed INTEGER NOT NULL DEFAULT 0,
+    attestation_text TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    report_file_id INTEGER,
+    ip_address TEXT,
+    user_agent TEXT,
+    signed_at TEXT NOT NULL,
+    phi_flags TEXT,
+    accepted_at TEXT,
+    accepted_by_user_id INTEGER,
+    accepted_by_name TEXT,
+    accepted_typed_name TEXT,
+    accepted_content_hash TEXT,
+    accepted_signed_with TEXT,
+    accepted_signed_with_provider TEXT,
+    accepted_ip TEXT,
+    accepted_user_agent TEXT,
+    accepted_by_link_maker INTEGER,
+    carried_from_lab_id INTEGER,
+    carried_from_lab_name TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_vendor_signatures_event ON equipment_vendor_signatures(lab_id, event_id);
+`);
+{
+  // NEW DB TABLE RULE: an older live copy gets any missing columns, and the lab's new setting.
+  const names = (rows: unknown[]) => (rows as { name: string }[]).map((c) => c.name);
+  try {
+    const linkCols = names(sqlite.prepare("PRAGMA table_info(equipment_vendor_sign_links)").all());
+    for (const [c, t] of [["company", "TEXT"], ["emailed_at", "TEXT"], ["email_error", "TEXT"], ["created_by_user_id", "INTEGER"], ["created_by_name", "TEXT"],
+      ["first_opened_at", "TEXT"], ["last_opened_at", "TEXT"], ["open_count", "INTEGER NOT NULL DEFAULT 0"], ["spent_at", "TEXT"], ["revoked_at", "TEXT"],
+      ["revoked_by_user_id", "INTEGER"], ["revoked_by_name", "TEXT"], ["expiry_noted_at", "TEXT"]] as const) {
+      if (!linkCols.includes(c)) { try { sqlite.exec(`ALTER TABLE equipment_vendor_sign_links ADD COLUMN ${c} ${t}`); } catch {} }
+    }
+    const sigCols = names(sqlite.prepare("PRAGMA table_info(equipment_vendor_signatures)").all());
+    for (const [c, t] of [["link_id", "INTEGER"], ["link_emailed", "INTEGER NOT NULL DEFAULT 0"], ["report_file_id", "INTEGER"], ["ip_address", "TEXT"], ["user_agent", "TEXT"],
+      ["phi_flags", "TEXT"], ["accepted_at", "TEXT"], ["accepted_by_user_id", "INTEGER"], ["accepted_by_name", "TEXT"], ["accepted_typed_name", "TEXT"],
+      ["accepted_content_hash", "TEXT"], ["accepted_signed_with", "TEXT"], ["accepted_signed_with_provider", "TEXT"], ["accepted_ip", "TEXT"], ["accepted_user_agent", "TEXT"],
+      ["accepted_by_link_maker", "INTEGER"], ["carried_from_lab_id", "INTEGER"], ["carried_from_lab_name", "TEXT"]] as const) {
+      if (!sigCols.includes(c)) { try { sqlite.exec(`ALTER TABLE equipment_vendor_signatures ADD COLUMN ${c} ${t}`); } catch {} }
+    }
+    // Off by default: "Require the vendor's signature before a vendor PM counts as complete".
+    if (!names(sqlite.prepare("PRAGMA table_info(maintain_settings)").all()).includes("require_vendor_signature")) {
+      try { sqlite.exec("ALTER TABLE maintain_settings ADD COLUMN require_vendor_signature INTEGER NOT NULL DEFAULT 0"); } catch {}
+    }
+  } catch {}
+}
+
 // B10 (2026-11-24; server/equipmentSchedules.ts, server/equipmentScheduleData.ts): an instrument's schedules, their checklists by version,
 // and each completion with its steps as they were. The first schedule (is_primary) is the single PM interval instruments had before;
 // lab_equipment keeps its columns as that schedule's mirror. Editing a checklist adds a version; a completion's rows are never rewritten.

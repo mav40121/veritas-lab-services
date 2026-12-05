@@ -14,9 +14,15 @@ import { useAuth } from "@/components/AuthContext";
 import { canCompletePm, EQUIP_EVENT_LABEL, EQUIP_EVENT_TYPES } from "@shared/equipmentPm";
 import { planScheduleDue } from "@shared/equipmentSchedules";
 import { ResultList } from "./EquipmentSchedulesDialog";
-import { AttachFile, equipmentApi, FileList, ReasonDialog, sendJson, type Equipment, type MaintEvent } from "./equipmentShared";
+import { AttachFile, downloadFile, equipmentApi, FileList, ReasonDialog, sendJson, type Equipment, type MaintEvent } from "./equipmentShared";
+import { VendorSignPanel } from "./VendorSignPanel";
 
 const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// B28: a vendor PM can wait for its report, the vendor's signature through a one-time link, or both.
+const waitingText = (on?: string[] | null) => {
+  const sig = !!on?.includes("signature"), report = !on || on.includes("report");
+  return sig && report ? "Waiting for the vendor report and signature" : sig ? "Waiting for the vendor's signature" : "Waiting for the vendor report";
+};
 
 function Facts({ ev }: { ev: MaintEvent }) {
   const facts = [
@@ -174,7 +180,7 @@ export function EquipmentHistoryDialog({ labId, equipment, canEdit, canRecord, o
                       <span className="font-medium">{ev.event_date}</span>
                       <span>{EQUIP_EVENT_LABEL[ev.event_type] || ev.event_type}</span>
                       {ev.completes_pm === 1 && ev.pm_complete !== 0 && !ev.voided_at && <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:text-emerald-400">Completes PM</Badge>}
-                      {ev.pm_complete === 0 && !ev.voided_at && <Badge variant="outline" className="bg-amber-500/10 text-amber-800 border-amber-500/30 dark:text-amber-300" data-testid={`history-waiting-${ev.id}`}>Waiting for the vendor report</Badge>}
+                      {ev.pm_complete === 0 && !ev.voided_at && <Badge variant="outline" className="bg-amber-500/10 text-amber-800 border-amber-500/30 dark:text-amber-300" data-testid={`history-waiting-${ev.id}`}>{waitingText(ev.waiting_on)}</Badge>}
                       {ev.vendor_report_attached === 1 && <Badge variant="outline" data-testid={`history-report-${ev.id}`}>Vendor report attached</Badge>}
                       {ev.carried_from_lab_name && <Badge variant="outline" className="text-muted-foreground">Recorded at {ev.carried_from_lab_name}, read-only</Badge>}
                       {ev.voided_at && <Badge variant="outline" className="bg-red-500/10 text-red-700 border-red-500/20 dark:text-red-400">Voided</Badge>}
@@ -189,12 +195,17 @@ export function EquipmentHistoryDialog({ labId, equipment, canEdit, canRecord, o
                       </div>
                     ))}
                     <FileList files={ev.files} base={`${equipmentApi(labId)}/${equipment.id}/files`} canRemove={canEdit && live} onChanged={changed} />
+                    <VendorSignPanel labId={labId} equipmentId={equipment.id} ev={ev} canEdit={canEdit} live={live} onChanged={changed} />
                     {attachTo === ev.id && <div className="mt-2"><AttachFile url={`${equipmentApi(labId)}/${equipment.id}/events/${ev.id}/files`} defaultKind={ev.by_vendor ? "vendor_report" : "service_report"} onSent={() => { setAttachTo(null); changed(); }} testId={`attach-${ev.id}`} /></div>}
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       {ev.earlier_versions.length > 0 && <Button size="sm" variant="ghost" onClick={() => toggle(ev.id)} data-testid={`history-earlier-${ev.id}`}>{open.has(ev.id) ? "Hide the original" : `Show the original${ev.earlier_versions.length > 1 ? ` and ${ev.earlier_versions.length - 1} correction${ev.earlier_versions.length === 2 ? "" : "s"}` : ""}`}</Button>}
                       {live && canRecord && (mine || canEdit) && attachTo !== ev.id && <Button size="sm" variant="ghost" onClick={() => setAttachTo(ev.id)} data-testid={`history-attach-${ev.id}`}>Attach a file</Button>}
                       {live && canEdit && <Button size="sm" variant="ghost" onClick={() => setCorrecting(ev)} data-testid={`history-correct-${ev.id}`}>Correct</Button>}
                       {live && canEdit && <Button size="sm" variant="ghost" onClick={() => { setPutBack(false); setVoiding(ev); }} data-testid={`history-void-${ev.id}`} data-fn="delete">Void</Button>}
+                      <Button size="sm" variant="ghost" data-testid={`history-pdf-${ev.id}`} data-fn="export" onClick={async () => {
+                        const err = await downloadFile(`${equipmentApi(labId)}/${equipment.id}/events/${ev.id}/pdf`, `VeritaMaintain_Entry_${ev.event_date}.pdf`);
+                        if (err) toast({ title: err, variant: "destructive" });
+                      }}>PDF</Button>
                     </div>
                     {open.has(ev.id) && (
                       <div className="mt-2 pl-3 border-l space-y-2" data-testid={`history-versions-${ev.id}`}>

@@ -102,10 +102,11 @@ function EquipmentRemindersPanel({ apiBase }: { apiBase: string }) {
   );
 }
 
-interface MaintainSettings { require_vendor_report: boolean; review_due_email: boolean; review_due_recipients?: number }
+interface MaintainSettings { require_vendor_report: boolean; review_due_email: boolean; require_vendor_signature?: boolean; review_due_recipients?: number }
 
-// The lab's VeritaMaintain settings: whether a vendor PM needs its report attached before it counts as complete (B9), and the email when last
-// month's record review isn't signed by the 5th (B10). Both off until turned on.
+// The lab's VeritaMaintain settings: whether a vendor PM needs its report attached before it counts as complete (B9), the email when last
+// month's record review isn't signed by the 5th (B10), and whether a vendor PM needs the vendor's signature through a one-time link (B28).
+// All off until turned on.
 function MaintainSettingsPanel({ labId, settings, readOnly, onChanged }: { labId: number; settings: MaintainSettings; readOnly: boolean; onChanged: () => void }) {
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
@@ -124,6 +125,10 @@ function MaintainSettingsPanel({ labId, settings, readOnly, onChanged }: { labId
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={settings.require_vendor_report} disabled={saving || readOnly} onChange={(e) => set({ require_vendor_report: e.target.checked }, e.target.checked ? "A vendor PM now needs its report attached" : "A vendor PM no longer needs its report attached")} data-testid="require-vendor-report" />
         <span><span className="font-semibold">Require an attached vendor report</span><span className="block text-xs text-muted-foreground">A PM done by a vendor counts as complete, and moves its due date, only once the vendor report is attached to it. Entries already complete stay as they are.</span></span>
+      </label>
+      <label className="flex items-start gap-2 text-sm mt-3">
+        <input type="checkbox" className="mt-1" checked={!!settings.require_vendor_signature} disabled={saving || readOnly} onChange={(e) => set({ require_vendor_signature: e.target.checked }, e.target.checked ? "A vendor PM now needs the vendor's signature" : "A vendor PM no longer needs the vendor's signature")} data-testid="require-vendor-signature" />
+        <span><span className="font-semibold">Require the vendor's signature before a vendor PM counts as complete</span><span className="block text-xs text-muted-foreground">The vendor's technician signs the entry through a one-time link from its history. Until then the PM waits and its due date stays. Entries already complete stay as they are.</span></span>
       </label>
       <label className="flex items-start gap-2 text-sm mt-3">
         <input type="checkbox" className="mt-1" checked={settings.review_due_email} disabled={saving || readOnly} onChange={(e) => set({ review_due_email: e.target.checked }, e.target.checked ? "Review emails are on" : "Review emails are off")} data-testid="review-due-email" />
@@ -370,7 +375,8 @@ export default function EquipmentAppPage() {
                         <div className="font-medium">{e.instrument_name}</div>
                         <div className="text-xs text-muted-foreground">{[e.manufacturer, e.model, e.serial_number ? `SN ${e.serial_number}` : ""].filter(Boolean).join(" · ") || "-"}</div>
                         {e.out_of_service && <div className="text-xs font-medium text-amber-800 dark:text-amber-300" data-testid={`equip-out-${e.id}`}>Out of service since {e.out_of_service.down_from.replace("T", " ")}</div>}
-                        {e.awaiting_vendor_report ? <div className="text-xs font-medium text-amber-800 dark:text-amber-300" data-testid={`equip-waiting-${e.id}`}>{e.awaiting_vendor_report === 1 ? "A vendor PM is" : `${e.awaiting_vendor_report} vendor PMs are`} waiting for the vendor report</div> : null}
+                        {(e.awaiting_vendor_report ?? 0) - (e.awaiting_vendor_signature ?? 0) > 0 ? <div className="text-xs font-medium text-amber-800 dark:text-amber-300" data-testid={`equip-waiting-${e.id}`}>{(() => { const n = (e.awaiting_vendor_report ?? 0) - (e.awaiting_vendor_signature ?? 0); return n === 1 ? "A vendor PM is" : `${n} vendor PMs are`; })()} waiting for the vendor report</div> : null}
+                        {e.awaiting_vendor_signature ? <div className="text-xs font-medium text-amber-800 dark:text-amber-300" data-testid={`equip-waiting-signature-${e.id}`}>{e.awaiting_vendor_signature === 1 ? "A vendor PM is" : `${e.awaiting_vendor_signature} vendor PMs are`} waiting for the vendor's signature</div> : null}
                       </td>
                       <td className="py-2 pr-2 text-muted-foreground">{e.location || "-"}</td>
                       <td className="py-2 pr-2 text-muted-foreground">{(() => { const first = e.schedules?.find(x => x.is_primary); return first && first.frequency !== "manual" ? (first.frequency === "every_n_days" ? `${first.interval_days} d` : frequencyLabel(first.frequency, first.interval_days, first.days_of_week)) : e.pm_interval_days ? `${e.pm_interval_days} d` : "-"; })()}</td>

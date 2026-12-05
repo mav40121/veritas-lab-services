@@ -5,6 +5,7 @@
 import { CODE_LABELS } from "../shared/stainLogRules";
 import { EQUIP_EVENT_LABEL, EQUIP_FILE_KIND_LABEL } from "../shared/equipmentPm";
 import { limitsLabel, SCHEDULE_TYPE_LABEL } from "../shared/equipmentSchedules";
+import { SAME_PERSON_COPIED_AND_ACCEPTED, vendorSignedThrough } from "../shared/vendorPmSign";
 import { labLocalDate } from "./dateLocal";
 import { aboutRowHeight } from "./excelAboutRow";
 
@@ -131,18 +132,22 @@ export async function generateMaintainReviewReport(
   );
   await sheetFor(
     "Equipment Entries",
-    ["Instrument", "Date", "Entry", "Performed by", "Notes", "Logged by", "Vendor", "Cost", "Attached files", "Completes PM", "Corrected", "Voided"],
-    [30, 12, 22, 20, 60, 20, 24, 10, 40, 16, 34, 30],
+    ["Instrument", "Date", "Entry", "Performed by", "Notes", "Logged by", "Vendor", "Cost", "Attached files", "Completes PM", "Corrected", "Voided", "Vendor signature", "Lab review of the vendor signature"],
+    [30, 12, 22, 20, 60, 20, 24, 10, 40, 16, 34, 30, 44, 30],
     data.events.map((x) => [
       x.instrument_name, x.event_date, EVENT_LABEL[x.event_type] || x.event_type, x.performed_by ?? "", x.notes ?? "", x.logged_by_name ?? "",
       [x.vendor_company, x.vendor_technician].filter(Boolean).join(", "), x.cost ?? "", filesText(x.files),
-      x.completes_pm === 1 ? (x.pm_complete === 0 ? "Waiting for the vendor report" : "Yes") : "",
+      x.completes_pm === 1 ? (x.pm_complete === 0 ? (x.vendor_reports > 0 && !x.vendor_signed_at ? "Waiting for the vendor's signature" : "Waiting for the vendor report") : "Yes") : "",
       x.corrected_at ? `${labLocalDate(x.corrected_at)} by ${x.corrected_by_name ?? "an editor"}: ${x.correction_reason ?? ""}` : "",
       x.voided_at ? `Voided ${labLocalDate(x.voided_at)}: ${x.void_reason ?? ""}` : "",
+      // B28 (server/vendorPmSigning.ts): the technician's signature through a one-time link, and the lab's acceptance.
+      x.vendor_signed_at ? `${x.vendor_signed_name}, ${x.vendor_signed_company}, ${labLocalDate(x.vendor_signed_at)}. ${vendorSignedThrough(x.vendor_link_email, x.vendor_link_emailed === 1)}` : "",
+      x.vendor_accepted_at ? `Vendor PM reviewed ${labLocalDate(x.vendor_accepted_at)}${x.vendor_accepted_name ? ` by ${x.vendor_accepted_name}` : ""}${x.vendor_accepted_by_link_maker === 1 ? `. ${SAME_PERSON_COPIED_AND_ACCEPTED}.` : ""}` : x.vendor_signed_at ? "Not yet reviewed" : "",
     ]),
     (row, v) => {
-      if (v[9] === "Waiting for the vendor report") row.getCell(10).font = { name: "Calibri", size: 10, bold: true, color: { argb: AMBER } };
+      if (String(v[9]).startsWith("Waiting")) row.getCell(10).font = { name: "Calibri", size: 10, bold: true, color: { argb: AMBER } };
       if (v[11]) row.getCell(12).font = { name: "Calibri", size: 10, bold: true, color: { argb: RED } };
+      if (v[13] === "Not yet reviewed") row.getCell(14).font = { name: "Calibri", size: 10, bold: true, color: { argb: AMBER } };
     },
   );
   if (schedules.length) {
