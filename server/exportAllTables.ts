@@ -216,6 +216,10 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   qc_file_imports: lab("VeritaQC"), // runs read from a file: the file's name, hash and row numbers, never the file (server/qcFileImport.ts)
   qc_import_mappings: lab("VeritaQC"),
   qc_import_names: lab("VeritaQC"),
+  // Runs received through the API (B27, server/apiQcResults.ts): each submission with the key's name (never the key or its hash),
+  // and each result as sent with what became of it.
+  qc_api_submissions: lab("VeritaQC"),
+  qc_api_results: lab("VeritaQC"),
   qc_allowable_errors: lab("VeritaQC"), // the sigma metric's inputs (server/qcSigma.ts)
   qc_peer_means: lab("VeritaQC"),
   iqcp_plans: lab("VeritaQC"),

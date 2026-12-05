@@ -31,6 +31,8 @@ export interface QcRunInput {
   now: string;
   /** Set on a run read from a file (server/qcFileImport.ts): which import, the file's row, and the operator the file names. */
   from?: { importId: number; row: number; column: string | null; operator: string | null };
+  /** Set on a run received through the API (B27, server/apiQcResults.ts): which submission it came in. */
+  api?: { submissionId: number };
 }
 
 /**
@@ -47,6 +49,14 @@ export function lotNotInUse(lot: { status: string | null; out_of_use_date?: stri
 }
 
 export function insertQcRun(sqlite: Sqlite, run: QcRunInput): number {
+  if (run.api) {
+    // Received through the API: no person ran it here (operator_user_id empty); the run names its submission, and through it the key.
+    return Number(sqlite.prepare(
+      "INSERT INTO qc_results (lab_id, control_lot_id, instrument, map_instrument_id, result_value, result_date, run_time, operator_user_id, comment, accepted_for_reporting, created_at, updated_at, api_submission_id) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 1, ?, ?, ?)"
+    ).run(
+      run.labId, run.controlLotId, run.instrument, run.mapInstrumentId, run.value, run.date, run.time, run.now, run.now, run.api.submissionId,
+    ).lastInsertRowid);
+  }
   if (!run.from) {
     return Number(sqlite.prepare(
       "INSERT INTO qc_results (lab_id, control_lot_id, instrument, map_instrument_id, result_value, result_date, run_time, operator_user_id, comment, accepted_for_reporting, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"

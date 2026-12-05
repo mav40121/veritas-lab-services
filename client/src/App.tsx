@@ -130,6 +130,7 @@ const DigestPage = lazy(() => import("@/pages/DigestPage"));
 const SystemRepositoryPage = lazy(() => import("@/pages/SystemRepositoryPage"));
 const VeritaQCDailyReviewPage = lazy(() => import("@/pages/VeritaQCDailyReviewPage"));
 const VeritaQCImportPage = lazy(() => import("@/pages/VeritaQCImportPage"));
+const VeritaQCApiPage = lazy(() => import("@/pages/VeritaQCApiPage"));
 const VeritaQCSigmaPage = lazy(() => import("@/pages/VeritaQCSigmaPage"));
 const VeritaQCRulesPage = lazy(() => import("@/pages/VeritaQCRulesPage"));
 const VeritaPolicyAppPage = lazy(() => import("@/pages/VeritaPolicyAppPage"));
@@ -545,6 +546,7 @@ function AppContent() {
           <Route path="/veritaqc-app">{wrapLegacy(VeritaQCAppPage)}</Route>
           <Route path="/veritaqc-app/review">{wrapLegacy(VeritaQCDailyReviewPage)}</Route>
           <Route path="/veritaqc-app/import">{wrapLegacy(VeritaQCImportPage)}</Route>
+          <Route path="/veritaqc-app/api">{wrapLegacy(VeritaQCApiPage)}</Route>
           <Route path="/veritaqc-app/sigma">{wrapLegacy(VeritaQCSigmaPage)}</Route>
           <Route path="/veritaqc-app/rules">{wrapLegacy(VeritaQCRulesPage)}</Route>
           <Route path="/equipment-app/stain-log">{wrapLegacy(StainLogPage)}</Route>
@@ -678,6 +680,8 @@ function AppContent() {
           <Route path="/labs/:labId/repository" component={SystemRepositoryPage} />
           <Route path="/labs/:labId/veritaqc-app/review" component={VeritaQCDailyReviewPage} />
           <Route path="/labs/:labId/veritaqc-app/import" component={VeritaQCImportPage} />
+          {/* QC results received through the API (B27): waiting to be matched, and the submissions (server/apiQcResults.ts). */}
+          <Route path="/labs/:labId/veritaqc-app/api" component={VeritaQCApiPage} />
           <Route path="/labs/:labId/veritaqc-app/sigma" component={VeritaQCSigmaPage} />
           <Route path="/labs/:labId/veritaqc-app/rules" component={VeritaQCRulesPage} />
           <Route path="/labs/:labId/veritapolicy-app" component={VeritaPolicyAppPage} />

@@ -16,6 +16,7 @@ if (process.env.SENTRY_DSN) {
 
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { apiV1BodyParsers } from "./apiV1";
 import { serveStatic } from "./static";
 import path from "path";
 import { loadCsp, cspHeaderName, imgTrialCsp } from "./securityHeaders";
@@ -112,6 +113,10 @@ declare module "http" {
 
 // Stripe webhook needs raw body — must be registered BEFORE express.json()
 app.use("/api/stripe/webhook", express.raw({ type: "application/json" }));
+
+// The API (/api/v1, B27 security review): its own 512 KB JSON parser runs first, so a larger body is refused before the 5 MB parser
+// below reads it; that parser then leaves the body alone. Every other route keeps the 5 MB limit.
+app.use("/api/v1", ...apiV1BodyParsers(express));
 
 app.use(
   express.json({
