@@ -153,6 +153,8 @@ try {
   await lab.getByTestId(`vendor-accept-sign-${ev}`).click();
   await lab.getByTestId(`vendor-accepted-${ev}`).waitFor({ timeout: 8000 });
   check("V4. the lab signs Vendor PM reviewed with name and password", (await lab.getByTestId(`vendor-accepted-${ev}`).innerText()).includes("Vendor PM reviewed by Riley Reviewer") && sql("SELECT accepted_signed_with AS w FROM equipment_vendor_signatures WHERE event_id = ?", ev).w === "password");
+  // The owner copied this link and then accepted its signature: the entry says so (security review, 2026-12-04).
+  check("V4. the person who copied the link and accepted it is named as such", (await lab.getByTestId(`vendor-same-person-${ev}`).innerText()).includes("The person who copied this link also accepted it"));
   await shot(lab.getByTestId("history-dialog"), "b28-08-accepted-light.png");
   // ── V6 ──
   const [dl] = await Promise.all([lab.waitForEvent("download"), lab.getByTestId(`history-pdf-${ev}`).click()]);

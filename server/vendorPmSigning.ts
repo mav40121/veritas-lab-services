@@ -7,7 +7,11 @@
 // technician by name and email, with the company prefilled from the entry. The app emails it from the product's usual sender, or the
 // person copies it for a technician signing on the lab's tablet. The token is 32 random bytes; only its SHA-256 is stored, and the
 // address is shown once, when it is made. A link works once, for VENDOR_LINK_DAYS, until it is withdrawn, and an entry has at most
-// VENDOR_LINK_MAX_OPEN open at a time. Making, emailing, opening, signing, withdrawing and expiry each write an audit row.
+// VENDOR_LINK_MAX_OPEN open at a time and VENDOR_LINKS_PER_ENTRY_EVER ever; a lab emails at most VENDOR_EMAILS_PER_LAB_PER_DAY in any
+// 24 hours, since the sender serves every customer (coordinator's security review, 2026-12-04). Making, emailing, opening, signing,
+// withdrawing and expiry each write an audit row. Veritas support neither makes, withdraws nor accepts (server/vlsSupport.ts). The
+// vendor's address, browser and the link's email go only to readers with VeritaMaintain edit. When the person who copied a link (not
+// emailed) also accepts its signature, every record of it says so (accepted_by_link_maker). One sign request per link at a time.
 //
 // The technician's page (/vendor-pm/<token>, client/src/pages/VendorPmSignPage.tsx) reads GET /api/public/vendor-pm/:token: the
 // laboratory's name, the instrument's name, model and serial, the entry's date and type, and its checklist steps with the values the
@@ -41,6 +45,7 @@ import { EQUIP_EVENT_LABEL } from "../shared/equipmentPm";
 import {
   VENDOR_LINK_DAYS, VENDOR_LINK_MAX_OPEN, VENDOR_LINK_TEXT, VENDOR_PAGE_RATE_MAX, VENDOR_PAGE_RATE_WINDOW_MS, VENDOR_REPORT_ACCEPT, VENDOR_REPORT_MAX_MB,
   VENDOR_REPORT_TYPES, VENDOR_TOKEN_RE, longDate, vendorAttestation, vendorSignedThrough, type SignedStep, type VendorLinkState,
+  VENDOR_EMAILS_PER_LAB_PER_DAY, VENDOR_LINKS_PER_ENTRY_EVER,
 } from "../shared/vendorPmSign";
 
 type Sqlite = any;
@@ -62,7 +67,24 @@ export const vendorPmMailer = {
 
 // ── The per-address limit on the public routes ──────────────────────────────────────────────────────
 const hits = new Map<string, number[]>();
-export const vendorPageLimit = { max: VENDOR_PAGE_RATE_MAX, windowMs: VENDOR_PAGE_RATE_WINDOW_MS, reset: () => hits.clear() };
+let lastPrune = 0;
+/** max per window per address; ceiling: addresses held at once, beyond which a new address is refused (the map can't grow without end). */
+export const vendorPageLimit = {
+  max: VENDOR_PAGE_RATE_MAX, windowMs: VENDOR_PAGE_RATE_WINDOW_MS, ceiling: 10_000, pruneEveryMs: 60_000,
+  reset: () => { hits.clear(); lastPrune = 0; }, size: () => hits.size,
+};
+/** The key an address is counted under: an IPv4 address as itself, an IPv6 address by its /64 (one household or host gets one count). */
+export function addressKey(addr: string): string {
+  let a = String(addr || "").trim().toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+  if (mapped) return mapped[1];
+  if (!a.includes(":")) return a || "unknown";
+  const [head, tail = ""] = a.split("::");
+  const h = head ? head.split(":") : [];
+  const t = a.includes("::") ? (tail ? tail.split(":") : []) : [];
+  const groups = a.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return `${groups.slice(0, 4).map((g) => (g || "0").replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
 /** The address Railway's edge saw: the last X-Forwarded-For entry, which a caller can't write (server/apiV1.ts apiAddress). */
 export function requestAddress(req: any): string {
   const raw = req?.headers?.["x-forwarded-for"];
@@ -70,13 +92,25 @@ export function requestAddress(req: any): string {
   return (parts.length ? parts[parts.length - 1] : String(req?.socket?.remoteAddress || "")).slice(0, 64) || "unknown";
 }
 function rateOk(addr: string, now = Date.now()): boolean {
-  const recent = (hits.get(addr) || []).filter((t) => now - t < vendorPageLimit.windowMs);
-  if (recent.length >= vendorPageLimit.max) { hits.set(addr, recent); return false; }
+  const key = addressKey(addr);
+  // Old addresses are dropped at most once a minute, so a flood of new ones can't make every request walk the whole map.
+  if (now - lastPrune >= vendorPageLimit.pruneEveryMs) {
+    lastPrune = now;
+    for (const [k, v] of hits) if (!v.some((t) => now - t < vendorPageLimit.windowMs)) hits.delete(k);
+  }
+  const held = hits.get(key);
+  // Full: an address already counted keeps its count; a new one waits until old ones age out.
+  if (!held && hits.size >= vendorPageLimit.ceiling) return false;
+  const recent = (held || []).filter((t) => now - t < vendorPageLimit.windowMs);
+  if (recent.length >= vendorPageLimit.max) { hits.set(key, recent); return false; }
   recent.push(now);
-  hits.set(addr, recent);
-  if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < vendorPageLimit.windowMs)) hits.delete(k);
+  hits.set(key, recent);
   return true;
 }
+
+/** Link ids with a sign request in progress (server/vendorPmSigning.ts signableFirst). Exported for the test to wait on. */
+const signingNow = new Set<number>();
+export const vendorSigningInFlight = { has: (linkId: number) => signingNow.has(linkId), size: () => signingNow.size };
 
 // ── Reading a link and what it signs ─────────────────────────────────────────────────────────────────
 
@@ -128,22 +162,29 @@ function resolveLink(sqlite: Sqlite, link: any, nowIso: string): Resolved {
   return { state: "ok", eq, live };
 }
 
-/** Each entry's vendor signature on one instrument, by root id, as the lab's screens show it. `names` hides a coworker's name from a limited Staff login. */
-export function vendorSignaturesFor(sqlite: Sqlite, eq: any, names: (row: any) => any): Map<number, any> {
+/**
+ * Each entry's vendor signature on one instrument, by root id, as the lab's screens show it. `names` hides a coworker's name from a
+ * limited Staff login; `full` (VeritaMaintain edit) adds the vendor's address, browser and the link's email, which stay on the row and
+ * the audit row for everyone else.
+ */
+export function vendorSignaturesFor(sqlite: Sqlite, eq: any, names: (row: any) => any, full: boolean): Map<number, any> {
   const rows = sqlite.prepare("SELECT * FROM equipment_vendor_signatures WHERE lab_id = ? AND equipment_id = ? ORDER BY id").all(eq.lab_id, eq.id) as any[];
   const out = new Map<number, any>();
   for (const r of rows) {
     const live = liveEntry(sqlite, eq.lab_id, r.event_id);
     const now = live ? signedContent(sqlite, eq, live).hash : null;
-    out.set(r.event_id, names(publicShape(r, now)));
+    out.set(r.event_id, names(publicShape(r, now, full)));
   }
   return out;
 }
-function publicShape(r: any, currentHash: string | null) {
+function publicShape(r: any, currentHash: string | null, full: boolean) {
   return {
-    id: r.id, typed_name: r.typed_name, company: r.company, link_email: r.link_email, link_emailed: r.link_emailed === 1,
-    signed_through: vendorSignedThrough(r.link_email, r.link_emailed === 1), signed_at: r.signed_at, attestation_text: r.attestation_text,
-    content_hash: r.content_hash, report_file_id: r.report_file_id, ip_address: r.ip_address, user_agent: r.user_agent,
+    id: r.id, typed_name: r.typed_name, company: r.company, link_emailed: r.link_emailed === 1,
+    ...(full ? { link_email: r.link_email, ip_address: r.ip_address, user_agent: r.user_agent } : {}),
+    signed_through: vendorSignedThrough(full ? r.link_email : null, r.link_emailed === 1), signed_at: r.signed_at, attestation_text: r.attestation_text,
+    content_hash: r.content_hash, report_file_id: r.report_file_id,
+    // A copied link's maker who then accepted its signature: not refused, said on every record of it.
+    copied_and_accepted_by_same_person: r.accepted_by_link_maker === 1,
     changed_after_signing: currentHash != null && currentHash !== r.content_hash,
     accepted_at: r.accepted_at, accepted_by_user_id: r.accepted_by_user_id, accepted_by_name: r.accepted_by_name, accepted_typed_name: r.accepted_typed_name,
     accepted_signed_with: r.accepted_signed_with, accepted_signed_with_provider: r.accepted_signed_with_provider,
@@ -253,9 +294,23 @@ export function registerVendorPmRoutes(app: Express, deps: {
     if (!technician || technician.length < 2) return res.status(400).json({ error: "Enter the technician's name", code: "NAME_REQUIRED" });
     if (!email || !EMAIL_RE.test(email)) return res.status(400).json({ error: "Enter the technician's email address", code: "EMAIL_REQUIRED" });
     const nowIso = new Date().toISOString();
-    const open = (sqlite().prepare("SELECT * FROM equipment_vendor_sign_links WHERE lab_id = ? AND event_id = ?").all(eq.lab_id, root) as any[]).filter((l) => linkStatus(l, nowIso) === "open");
-    if (open.length >= VENDOR_LINK_MAX_OPEN) {
+    const made = sqlite().prepare("SELECT * FROM equipment_vendor_sign_links WHERE lab_id = ? AND event_id = ?").all(eq.lab_id, root) as any[];
+    // Ever made on this entry, withdrawn and expired ones counted, so make-and-withdraw can't loop (the email volume review, 2026-12-04).
+    if (made.length >= VENDOR_LINKS_PER_ENTRY_EVER) {
+      return res.status(409).json({ error: `This entry has had ${VENDOR_LINKS_PER_ENTRY_EVER} signing links, the most one entry can have. Contact Veritas support if the vendor still needs to sign it.`, code: "LINK_CAP" });
+    }
+    if (made.filter((l) => linkStatus(l, nowIso) === "open").length >= VENDOR_LINK_MAX_OPEN) {
       return res.status(409).json({ error: `This entry already has ${VENDOR_LINK_MAX_OPEN} open links. Withdraw one first.`, code: "TOO_MANY_OPEN_LINKS" });
+    }
+    // The product's sender serves every customer: a lab emails at most VENDOR_EMAILS_PER_LAB_PER_DAY links in any 24 hours (sent or tried).
+    if (truthy(b.send_email)) {
+      const since = new Date(Date.now() - 86400000).toISOString();
+      const sent = Number((sqlite().prepare(
+        "SELECT COUNT(*) AS n FROM equipment_vendor_sign_links WHERE lab_id = ? AND (emailed_at > ? OR (email_error IS NOT NULL AND created_at > ?))"
+      ).get(eq.lab_id, since, since) as any).n);
+      if (sent >= VENDOR_EMAILS_PER_LAB_PER_DAY) {
+        return res.status(409).json({ error: `This lab has emailed ${VENDOR_EMAILS_PER_LAB_PER_DAY} signing links in the last 24 hours, the most a day. Make the link without email and copy it, or email it tomorrow.`, code: "EMAIL_CAP" });
+      }
     }
     const token = crypto.randomBytes(32).toString("base64url");
     const expires = new Date(Date.now() + VENDOR_LINK_DAYS * 86400000).toISOString();
@@ -312,18 +367,24 @@ export function registerVendorPmRoutes(app: Express, deps: {
     const input = { typedName: typed, password: req.body?.password, ssoProof: req.body?.sso_proof, purpose: "maintain_vendor_pm_review" as const };
     const missing = signerInputRefusal(input);
     if (missing) return res.status(missing.status).json(missing.body);
-    const signer = await verifySigner(sqlite(), req.userId, input, { ip: req.ip });
+    // The address Railway's edge saw, never the first X-Forwarded-For entry a caller can write.
+    const addr = requestAddress(req);
+    const signer = await verifySigner(sqlite(), req.userId, input, { ip: addr });
     if (!signer.ok) return res.status(signer.status).json(signer.body);
     const [signedWith, provider] = signedWithValues(signer.signedWith);
     const now = new Date().toISOString();
     const hash = signedContent(sqlite(), e.eq, e.live).hash;
+    // A link copied (not emailed) by the person now accepting its signature: they could have signed it themselves. Not refused; said.
+    const link = sig.link_id ? (sqlite().prepare("SELECT created_by_user_id, emailed_at FROM equipment_vendor_sign_links WHERE id = ? AND lab_id = ?").get(sig.link_id, e.eq.lab_id) as any) : null;
+    const sameMaker = !!link && !link.emailed_at && Number(link.created_by_user_id) === Number(req.userId) ? 1 : 0;
     const r = sqlite().prepare(
       `UPDATE equipment_vendor_signatures SET accepted_at = ?, accepted_by_user_id = ?, accepted_by_name = ?, accepted_typed_name = ?, accepted_content_hash = ?, accepted_signed_with = ?,
-         accepted_signed_with_provider = ?, accepted_ip = ?, accepted_user_agent = ? WHERE id = ? AND accepted_at IS NULL`
-    ).run(now, req.userId, userName(req.userId), typed, hash, signedWith, provider, req.ip ?? null, String(req.headers["user-agent"] || "").slice(0, 500) || null, sig.id);
+         accepted_signed_with_provider = ?, accepted_ip = ?, accepted_user_agent = ?, accepted_by_link_maker = ? WHERE id = ? AND accepted_at IS NULL`
+    ).run(now, req.userId, userName(req.userId), typed, hash, signedWith, provider, addr, String(req.headers["user-agent"] || "").slice(0, 500) || null, sameMaker, sig.id);
     if (Number(r?.changes || 0) !== 1) return res.status(409).json({ error: "Someone just reviewed it. Reload to see it.", code: "ALREADY_ACCEPTED" });
     audit(req, "update", "vendor_pm_signature", sig.id, `${e.eq.instrument_name}: vendor PM reviewed`, { accepted: false }, {
       accepted: true, typed_name: typed, signed_with: signedWith, event_id: e.root, content_hash: hash, changed_after_vendor_signed: hash !== sig.content_hash,
+      copied_and_accepted_by_same_person: sameMaker === 1,
     });
     res.json({ ok: true, accepted_at: now });
   });
@@ -340,7 +401,7 @@ export function registerVendorPmRoutes(app: Express, deps: {
     const lab = sqlite().prepare("SELECT lab_name, clia_number FROM labs WHERE id = ?").get(eq.lab_id) as any;
     const { content } = signedContent(sqlite(), eq, live);
     const files = (sqlite().prepare("SELECT kind, original_filename, uploaded_by_user_id, uploaded_by_name, uploaded_at, removed_at FROM equipment_files WHERE lab_id = ? AND event_id = ? ORDER BY id").all(eq.lab_id, root) as any[]).map(names);
-    const sig = vendorSignaturesFor(sqlite(), eq, names).get(root) ?? null;
+    const sig = vendorSignaturesFor(sqlite(), eq, names, deps.hasModuleEditAccess(eq.lab_id, req.userId, "veritamaintain")).get(root) ?? null;
     const { generateMaintainEventPDF } = await import("./maintainEventPdf");
     const pdf = await generateMaintainEventPDF({
       lab: { name: lab?.lab_name ?? null, clia: lab?.clia_number ?? null }, made: labLocalDate(new Date().toISOString(), false, tz),
@@ -406,7 +467,19 @@ export function registerVendorPmRoutes(app: Express, deps: {
   });
 
   // A link that can't sign is refused before any file is read, so a wrong token can't make the server hold an upload.
-  const signableFirst = (req: any, res: any, next: any) => { if (open(req, res)) next(); };
+  // One sign at a time per link: a second request while one is still uploading is refused, so one link can't hold many uploads at once.
+  const signableFirst = (req: any, res: any, next: any) => {
+    const o = open(req, res);
+    if (!o) return;
+    const id = Number(o.link.id);
+    if (signingNow.has(id)) return res.status(409).json({ error: "This link is already signing. Wait a moment, then reload the page.", code: "SIGNING_IN_PROGRESS" });
+    signingNow.add(id);
+    let freed = false;
+    const free = () => { if (!freed) { freed = true; signingNow.delete(id); } };
+    res.on("finish", free);
+    res.on("close", free);
+    next();
+  };
 
   // Sign. Multipart: typed_name, company, attest, content_hash, and the service report as file (optional).
   app.post("/api/public/vendor-pm/:token/sign", limited, signableFirst, upload, async (req: any, res: any) => {

@@ -47,10 +47,18 @@ export function vendorAttestation(eventType: string, eventDate: string): string 
   return `I performed the ${what} described above on ${longDate(eventDate)}, and the record is accurate.`;
 }
 
-/** How the signature came in, for the record and the printout. */
-export function vendorSignedThrough(email: string, emailed: boolean): string {
+/** How the signature came in, for the record and the printout. With no email (a reader without VeritaMaintain edit), the same words without it. */
+export function vendorSignedThrough(email: string | null | undefined, emailed: boolean): string {
+  if (!email) return emailed ? "Signed through a one-time link sent by email" : "Signed through a one-time link copied by the laboratory rather than emailed";
   return emailed ? `Signed through a one-time link sent to ${email}` : `Signed through a one-time link made for ${email}, copied by the laboratory rather than emailed`;
 }
+
+/** Said wherever the signature shows when the person who copied the link (not emailed) also accepted its signature. */
+export const SAME_PERSON_COPIED_AND_ACCEPTED = "The person who copied this link also accepted it";
+
+/** Per lab, links emailed in any 24 hours; per entry, links ever made (withdrawn and expired ones count). */
+export const VENDOR_EMAILS_PER_LAB_PER_DAY = 20;
+export const VENDOR_LINKS_PER_ENTRY_EVER = 10;
 
 /** One checklist step as the technician's page and the printout show it: "Pass", the step, its value and limits. */
 export interface SignedStep { position: number; step_text: string; kind: string; unit: string | null; min_value: number | null; max_value: number | null; result: string | null; value: number | null; corrective_action: string | null }

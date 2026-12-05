@@ -11,7 +11,7 @@ import { applyLicenseToPuppeteer, getBrowser } from "./pdfReport";
 import { limitsLabel } from "../shared/equipmentSchedules";
 import { EQUIP_EVENT_LABEL, EQUIP_FILE_KIND_LABEL } from "../shared/equipmentPm";
 import { signedWithText } from "../shared/eSignature";
-import { STEP_RESULT_WORD, stepValue } from "../shared/vendorPmSign";
+import { SAME_PERSON_COPIED_AND_ACCEPTED, STEP_RESULT_WORD, stepValue } from "../shared/vendorPmSign";
 
 const TEAL = "#01696F";
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -65,6 +65,7 @@ export function buildMaintainEventHTML(r: MaintainEventRecord): string {
   const labHtml = s?.accepted_at ? `
     <div class="sig">
       ${facts([["Vendor PM reviewed by", s.accepted_typed_name || "A laboratory reviewer"], ["Signed", r.when(s.accepted_at)], ["How", signedWithText(s.accepted_signed_with, s.accepted_signed_with_provider)]])}
+      ${s.copied_and_accepted_by_same_person ? `<p class="warn">${esc(SAME_PERSON_COPIED_AND_ACCEPTED)}.</p>` : ""}
       ${s.changed_after_acceptance ? `<p class="warn">This entry was corrected after the laboratory's review.</p>` : ""}
     </div>` : s ? `<p class="none">Not yet reviewed by the laboratory.</p>` : `<p class="none">Nothing to review.</p>`;
   return `<!doctype html><html><head><meta charset="utf-8"><title>VeritaMaintain™ Maintenance Entry</title><style>

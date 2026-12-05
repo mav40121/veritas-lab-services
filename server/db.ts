@@ -5145,6 +5145,7 @@ sqlite.exec(`
     accepted_signed_with_provider TEXT,
     accepted_ip TEXT,
     accepted_user_agent TEXT,
+    accepted_by_link_maker INTEGER,
     carried_from_lab_id INTEGER,
     carried_from_lab_name TEXT
   );
@@ -5164,7 +5165,7 @@ sqlite.exec(`
     for (const [c, t] of [["link_id", "INTEGER"], ["link_emailed", "INTEGER NOT NULL DEFAULT 0"], ["report_file_id", "INTEGER"], ["ip_address", "TEXT"], ["user_agent", "TEXT"],
       ["phi_flags", "TEXT"], ["accepted_at", "TEXT"], ["accepted_by_user_id", "INTEGER"], ["accepted_by_name", "TEXT"], ["accepted_typed_name", "TEXT"],
       ["accepted_content_hash", "TEXT"], ["accepted_signed_with", "TEXT"], ["accepted_signed_with_provider", "TEXT"], ["accepted_ip", "TEXT"], ["accepted_user_agent", "TEXT"],
-      ["carried_from_lab_id", "INTEGER"], ["carried_from_lab_name", "TEXT"]] as const) {
+      ["accepted_by_link_maker", "INTEGER"], ["carried_from_lab_id", "INTEGER"], ["carried_from_lab_name", "TEXT"]] as const) {
       if (!sigCols.includes(c)) { try { sqlite.exec(`ALTER TABLE equipment_vendor_signatures ADD COLUMN ${c} ${t}`); } catch {} }
     }
     // Off by default: "Require the vendor's signature before a vendor PM counts as complete".

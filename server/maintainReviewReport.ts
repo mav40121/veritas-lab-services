@@ -5,7 +5,7 @@
 import { CODE_LABELS } from "../shared/stainLogRules";
 import { EQUIP_EVENT_LABEL, EQUIP_FILE_KIND_LABEL } from "../shared/equipmentPm";
 import { limitsLabel, SCHEDULE_TYPE_LABEL } from "../shared/equipmentSchedules";
-import { vendorSignedThrough } from "../shared/vendorPmSign";
+import { SAME_PERSON_COPIED_AND_ACCEPTED, vendorSignedThrough } from "../shared/vendorPmSign";
 import { labLocalDate } from "./dateLocal";
 import { aboutRowHeight } from "./excelAboutRow";
 
@@ -142,7 +142,7 @@ export async function generateMaintainReviewReport(
       x.voided_at ? `Voided ${labLocalDate(x.voided_at)}: ${x.void_reason ?? ""}` : "",
       // B28 (server/vendorPmSigning.ts): the technician's signature through a one-time link, and the lab's acceptance.
       x.vendor_signed_at ? `${x.vendor_signed_name}, ${x.vendor_signed_company}, ${labLocalDate(x.vendor_signed_at)}. ${vendorSignedThrough(x.vendor_link_email, x.vendor_link_emailed === 1)}` : "",
-      x.vendor_accepted_at ? `Vendor PM reviewed ${labLocalDate(x.vendor_accepted_at)}${x.vendor_accepted_name ? ` by ${x.vendor_accepted_name}` : ""}` : x.vendor_signed_at ? "Not yet reviewed" : "",
+      x.vendor_accepted_at ? `Vendor PM reviewed ${labLocalDate(x.vendor_accepted_at)}${x.vendor_accepted_name ? ` by ${x.vendor_accepted_name}` : ""}${x.vendor_accepted_by_link_maker === 1 ? `. ${SAME_PERSON_COPIED_AND_ACCEPTED}.` : ""}` : x.vendor_signed_at ? "Not yet reviewed" : "",
     ]),
     (row, v) => {
       if (String(v[9]).startsWith("Waiting")) row.getCell(10).font = { name: "Calibri", size: 10, bold: true, color: { argb: AMBER } };

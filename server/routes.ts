@@ -46237,7 +46237,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   const { registerTemperatureLogRoutes } = await import('./temperatureLogs');
   registerTemperatureLogRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit);
   const { registerMaintainRecordReviewRoutes } = await import('./maintainRecordReview');
-  registerMaintainRecordReviewRoutes(app, authMiddleware, requireWriteAccess);
+  registerMaintainRecordReviewRoutes(app, authMiddleware, requireWriteAccess, (labId: number, userId: number) => hasModuleEditAccess(labId, userId, "veritamaintain"));
   // VeritaQC rule settings (/api/labs/:labId/qc/rule-settings; B12 part 2, server/qcRuleSets.ts)
   const { registerQcRuleSettingsRoutes } = await import('./qcRuleSets');
   registerQcRuleSettingsRoutes(app, authMiddleware, requireWriteAccess);

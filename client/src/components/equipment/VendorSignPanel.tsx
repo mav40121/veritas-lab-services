@@ -12,7 +12,7 @@ import { authHeaders } from "@/lib/auth";
 import { labStampLabel } from "@/lib/labDate";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import { signedWithText } from "@shared/eSignature";
-import { VENDOR_LINK_DAYS, VENDOR_LINK_STATUS_LABEL } from "@shared/vendorPmSign";
+import { SAME_PERSON_COPIED_AND_ACCEPTED, VENDOR_LINK_DAYS, VENDOR_LINK_STATUS_LABEL } from "@shared/vendorPmSign";
 import { equipmentApi, sendJson, type MaintEvent } from "./equipmentShared";
 
 interface LinkRow {
@@ -118,6 +118,7 @@ export function VendorSignPanel({ labId, equipmentId, ev, canEdit, live, onChang
         {sig.accepted_at ? (
           <div className="pt-1 border-t border-emerald-500/20" data-testid={`vendor-accepted-${ev.id}`}>
             <span className="font-medium">Vendor PM reviewed</span>{sig.accepted_typed_name ? ` by ${sig.accepted_typed_name}` : ""}, {labStampLabel(sig.accepted_at)}. {signedWithText(sig.accepted_signed_with, sig.accepted_signed_with_provider)}.
+            {sig.copied_and_accepted_by_same_person && <div className="text-amber-800 dark:text-amber-300" data-testid={`vendor-same-person-${ev.id}`}>{SAME_PERSON_COPIED_AND_ACCEPTED}.</div>}
             {sig.changed_after_acceptance && <span className="text-amber-800 dark:text-amber-300"> Changed after this review.</span>}
           </div>
         ) : (

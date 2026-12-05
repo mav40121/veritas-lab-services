@@ -84,8 +84,11 @@ export interface MaintEvent {
 }
 
 export interface VendorSignature {
-  id: number; typed_name: string; company: string; link_email: string; link_emailed: boolean; signed_through: string; signed_at: string; attestation_text: string;
+  id: number; typed_name: string; company: string; link_emailed: boolean; signed_through: string; signed_at: string; attestation_text: string;
+  /** Only for someone with VeritaMaintain edit. */
+  link_email?: string; ip_address?: string | null; user_agent?: string | null;
   content_hash: string; report_file_id: number | null; changed_after_signing: boolean; changed_after_acceptance: boolean; carried_from_lab_name: string | null;
+  copied_and_accepted_by_same_person?: boolean;
   accepted_at: string | null; accepted_by_name: string | null; accepted_typed_name: string | null; accepted_signed_with: string | null; accepted_signed_with_provider: string | null;
 }
 

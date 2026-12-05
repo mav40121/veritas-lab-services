@@ -33,6 +33,7 @@ import { positionLabel, type DelegationPosition } from "./directorDelegation";
 import { MANUAL_ITEM_TYPE, instrumentStainMonth, manualStainMonth } from "./stainLog";
 import { durationLabel, minutesInMonth } from "../shared/equipmentPm";
 import { scheduleMonth, scheduleReportRows } from "./equipmentScheduleReview";
+import { SAME_PERSON_COPIED_AND_ACCEPTED } from "../shared/vendorPmSign";
 
 const GATE = "equipment_record_review" as const;
 const isMonth = (v: any): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
@@ -131,7 +132,8 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
     const corrected = events.filter((v) => v.corrects_event_id).length;
     const voidedEvents = monthEvents.filter((v) => v.voided_at).length;
     // B28: the vendor's signatures through a one-time link on this month's entries, and the lab's acceptance of each.
-    const signatures = (sqlite.prepare("SELECT event_id, signed_at, accepted_at FROM equipment_vendor_signatures WHERE lab_id = ? AND equipment_id = ? AND carried_from_lab_id IS NULL").all(labId, e.id) as any[]).filter((s) => roots.has(s.event_id));
+    const signatures = (sqlite.prepare("SELECT event_id, signed_at, accepted_at, accepted_by_link_maker FROM equipment_vendor_signatures WHERE lab_id = ? AND equipment_id = ? AND carried_from_lab_id IS NULL").all(labId, e.id) as any[]).filter((s) => roots.has(s.event_id));
+    const selfAccepted = signatures.filter((s) => s.accepted_by_link_maker === 1).length;
     const signedRoots = new Set(signatures.map((s) => s.event_id));
     const vendorSigned = signatures.length;
     const vendorUnreviewed = signatures.filter((s) => !s.accepted_at).length;
@@ -158,6 +160,7 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
       waiting ? `${plural(waiting, "vendor PM", "vendor PMs")} waiting for the vendor report` : "",
       waitingSignature ? `${plural(waitingSignature, "vendor PM", "vendor PMs")} waiting for the vendor's signature` : "",
       vendorSigned ? `${plural(vendorSigned, "entry", "entries")} signed by the vendor through a one-time link${vendorUnreviewed ? `, ${vendorUnreviewed} not yet reviewed by the lab` : ""}` : "",
+      selfAccepted ? `${plural(selfAccepted, "vendor signature")}: ${SAME_PERSON_COPIED_AND_ACCEPTED.charAt(0).toLowerCase()}${SAME_PERSON_COPIED_AND_ACCEPTED.slice(1)}` : "",
       downMinutes ? `Out of service ${durationLabel(downMinutes)}` : "",
       ...scheduled.notes,
       ...stain.findings.notes,
@@ -166,7 +169,7 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
       entries: events.length, solution_changes: solutions, troubleshooting, entered_late: late, pm_overdue: overdue,
       ...(corrected ? { corrected } : {}), ...(voidedEvents ? { voided_entries: voidedEvents } : {}), ...(attached ? { files_attached: attached } : {}),
       ...(waiting ? { vendor_reports_waiting: waiting } : {}), ...(waitingSignature ? { vendor_signatures_waiting: waitingSignature } : {}),
-      ...(vendorSigned ? { vendor_signed: vendorSigned, vendor_signed_not_reviewed: vendorUnreviewed } : {}), ...(downMinutes ? { out_of_service_minutes: downMinutes } : {}),
+      ...(vendorSigned ? { vendor_signed: vendorSigned, vendor_signed_not_reviewed: vendorUnreviewed } : {}), ...(selfAccepted ? { vendor_signed_accepted_by_link_maker: selfAccepted } : {}), ...(downMinutes ? { out_of_service_minutes: downMinutes } : {}),
       ...(scheduled.summary.length ? { schedules: scheduled.summary } : {}), ...(stain.has_log ? stain.findings.summary : {}),
     };
     finish("equipment", e.id, e.instrument_name, e.location || null, !!retired, summary, problems, notes,
@@ -221,7 +224,7 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
   return items;
 }
 
-export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware: any, requireWriteAccess: any) {
+export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware: any, requireWriteAccess: any, canEditMaintain: (labId: number, userId: number) => boolean = () => false) {
   const labScopeMiddleware = (app as any).locals?.labScopeMiddleware;
   if (!labScopeMiddleware) throw new Error("registerMaintainRecordReviewRoutes: labScopeMiddleware not registered");
   const sqlite = () => (db as any).$client;
@@ -335,7 +338,7 @@ export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware:
                 WHERE f.lab_id = v.lab_id AND f.event_id = COALESCE(v.root_event_id, v.id) AND f.removed_at IS NULL) AS files,
               (SELECT COUNT(*) FROM equipment_files f WHERE f.lab_id = v.lab_id AND f.event_id = COALESCE(v.root_event_id, v.id) AND f.kind = 'vendor_report' AND f.removed_at IS NULL) AS vendor_reports,
               s.typed_name AS vendor_signed_name, s.company AS vendor_signed_company, s.link_email AS vendor_link_email, s.link_emailed AS vendor_link_emailed, s.signed_at AS vendor_signed_at,
-              s.accepted_at AS vendor_accepted_at, s.accepted_typed_name AS vendor_accepted_name, s.accepted_by_user_id AS vendor_accepted_by_user_id
+              s.accepted_at AS vendor_accepted_at, s.accepted_typed_name AS vendor_accepted_name, s.accepted_by_user_id AS vendor_accepted_by_user_id, s.accepted_by_link_maker AS vendor_accepted_by_link_maker
          FROM equipment_maintenance_events v JOIN lab_equipment e ON e.id = v.equipment_id
          LEFT JOIN equipment_vendor_signatures s ON s.lab_id = v.lab_id AND s.event_id = COALESCE(v.root_event_id, v.id)
         WHERE v.lab_id = ? AND substr(v.event_date, 1, 7) = ? AND v.superseded_by_event_id IS NULL AND v.carried_from_lab_id IS NULL ORDER BY e.instrument_name, v.event_date, v.id`
@@ -343,6 +346,8 @@ export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware:
     // A limited Staff login reads what was typed, as on paper, but not a coworker's sign-in name (server/equipment.ts).
     const limited = !!staffOwnScope(db0, req.userId, labId, "veritamaintain");
     if (limited) for (const e of events) { e.logged_by_name = null; e.corrected_by_name = null; if (e.vendor_accepted_by_user_id !== req.userId) e.vendor_accepted_name = null; }
+    // B28: the email a vendor's link went to is for someone with VeritaMaintain edit; the workbook says how it came without it.
+    if (!canEditMaintain(labId, req.userId)) for (const e of events) e.vendor_link_email = null;
     const last = lastOfMonth(month);
     const scheduled = scheduleReportRows(db0, labId, { first: `${month}-01`, last, asOf: last < today ? last : today, today });
     if (limited) for (const a of scheduled.answers) if (a.completed_by_user_id !== req.userId) a.completed_by_name = null;

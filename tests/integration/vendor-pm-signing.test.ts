@@ -13,11 +13,19 @@
 //   7. Audit rows for making, emailing, opening, signing, withdrawing, expiry, accepting.
 //   8. The per-address rate limit.
 //   9. A correction after signing shows as changed; the monthly review notes; the PDF; Download all records and the purge.
+//  10. The coordinator's security review (2026-12-04): the per-lab email cap and the per-entry lifetime cap; the limiter's /64 key and
+//      ceiling; one sign request per link at a time; the acceptance's address; the vendor's address, browser and link email only for
+//      VeritaMaintain edit (JSON, PDF, workbook); a copied link's maker accepting it is said everywhere; withdraw refusals; a void and a
+//      move close links; markup comes out escaped in the email and the PDF.
 //
 // Boots the REAL routes against a throwaway SQLite DB (made-up rows only; the mailer is a stub). Run: npm run test:vendor-pm-signing
 
 import http from "node:http";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import express from "express";
 import { createRequire } from "node:module";
 import { registerRoutes } from "../../server/routes";
@@ -25,8 +33,8 @@ import { db } from "../../server/db";
 import { EXPORT_TABLES } from "../../server/exportAllTables";
 import { exportContext, selectRecords, unclassifiedTables } from "../../server/exportAll";
 import { purgeRule, unruledTables } from "../../server/customerPurge";
-import { vendorPmMailer, vendorPageLimit } from "../../server/vendorPmSigning";
-import { VENDOR_LINK_TEXT } from "../../shared/vendorPmSign";
+import { addressKey, vendorPmMailer, vendorPageLimit, vendorSigningInFlight } from "../../server/vendorPmSigning";
+import { SAME_PERSON_COPIED_AND_ACCEPTED, VENDOR_LINK_TEXT } from "../../shared/vendorPmSign";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 // An em or en dash in what a customer reads (CLAUDE.md copy rules), built from its code points so this file holds none.
@@ -336,6 +344,180 @@ async function main() {
     const exLinks = rowsFor("equipment_vendor_sign_links", A.labId);
     check("9. Download all records takes the signatures and the links, and never a token hash", rowsFor("equipment_vendor_signatures", A.labId).length >= 3 && exLinks.length >= 4 && exLinks.every((r) => !("token_hash" in r)) && rowsFor("equipment_vendor_signatures", X.labId).length === 0);
     check("9. the other instrument's entry was never touched", !sqlite.prepare("SELECT 1 FROM equipment_vendor_signatures WHERE event_id = ?").get(otherEv));
+
+    // ── 10. The coordinator's security review (2026-12-04) ──
+    const mkVendorEntry = async (eqId: number, date: string) => (await call("POST", `${L}/equipment/${eqId}/events`, { event_type: "preventive_maintenance", event_date: date, by_vendor: true, vendor_company: "Made-up Service Co" }, A.token)).body.event_id as number;
+    const linkFor = (eqId: number, ev: number, body: any = {}, tok = editor.token) => call("POST", `${L}/equipment/${eqId}/events/${ev}/vendor-links`, { technician_name: "Tess Technician", technician_email: "tess@example.com", ...body }, tok);
+    const tokenOf = (r: any) => String(r.body.url || "").split("/vendor-pm/")[1] || "";
+    const sigRow = (ev: number) => sqlite.prepare("SELECT * FROM equipment_vendor_signatures WHERE event_id = ?").get(ev) as any;
+    const htmlFor = (ev: number, s: any, files: any[] = []) => buildMaintainEventHTML({ lab: { name: LAB_NAME, clia: null }, made: "2026-12-04", equipment: { instrument_name: "X" }, entry: evRow(ev), checklists: [], files, signature: s, when: (x) => String(x ?? "") });
+    const workbookCells = async (tok: string) => {
+      const r = await fetch(`${base}${L}/maintain-reviews/report.xlsx?month=2026-12`, { headers: { Authorization: `Bearer ${tok}` } });
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(Buffer.from(await r.arrayBuffer()));
+      const out: string[] = [];
+      book.getWorksheet("Equipment Entries")?.eachRow((row: any) => row.eachCell((c: any) => out.push(String(c.value ?? ""))));
+      return out;
+    };
+    const pdfWords = async (ev: number, tok: string) => {
+      const r = await fetch(`${base}${L}/equipment/${an}/events/${ev}/pdf`, { headers: { Authorization: `Bearer ${tok}` } });
+      const file = path.join(os.tmpdir(), `vendorpm-${process.pid}-${Date.now()}.pdf`);
+      fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+      // PyMuPDF reads the words the PDF itself carries (python -E, as the stewardship test does).
+      const words = JSON.parse(execFileSync("python", ["-E", "-c", "import sys, json, fitz\nsys.stdout.reconfigure(encoding='utf-8')\nprint(json.dumps(' '.join(p.get_text() for p in fitz.open(sys.argv[1]))))", file]).toString("utf-8")) as string;
+      fs.unlinkSync(file);
+      return { status: r.status, text: words.replace(/\s+/g, " ") };
+    };
+    const inst10 = (await call("POST", `${L}/equipment`, { instrument_name: "Made-up coag analyzer", model: "CG-1", serial_number: "SN-SIGN-333", pm_interval_days: 90, next_due_date: "2026-12-20" }, A.token)).body.id as number;
+
+    // 7 (escaping): markup typed by the editor and by the vendor comes out as text in the email and the PDF.
+    const before7 = mails.length;
+    const E10 = await mkVendorEntry(inst10, "2026-12-01");
+    const mk = await linkFor(inst10, E10, { technician_name: "<img src=x onerror=alert(1)>", company: "<b>Bold Co</b>", send_email: true });
+    const mm = mails[before7];
+    check("10.7 markup typed as the technician's name comes out escaped in the email", mk.status === 201 && !!mm && !mm.html.includes("<img src=x") && mm.html.includes("&lt;img src=x onerror=alert(1)&gt;"), mm?.html?.slice(0, 300));
+    const p10 = await page(tokenOf(mk));
+    check("10.7 ... and the link's company prefills the page as text", p10.body.company === "<b>Bold Co</b>");
+    const s10 = await sign(tokenOf(mk), { typed_name: "<script>alert(1)</script>", company: "<b>Bold Co</b>", attest: "true", content_hash: p10.body.content_hash }, PDF);
+    const ev10 = (await call("GET", `${L}/equipment/${inst10}/events`, undefined, A.token)).body.find((e: any) => e.id === E10);
+    const html10 = htmlFor(E10, ev10.vendor_signature, ev10.files);
+    check("10.7 markup typed as the vendor's name and company comes out escaped in the PDF (signature and file rows)", s10.status === 201 && !html10.includes("<script>alert") && !html10.includes("<b>Bold Co</b>")
+      && html10.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && html10.includes("&lt;b&gt;Bold Co&lt;/b&gt;"));
+
+    // 1: the per-lab email cap and the per-entry lifetime cap.
+    const emailedNow = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM equipment_vendor_sign_links WHERE lab_id = ? AND emailed_at IS NOT NULL").get(A.labId) as any).n);
+    const fill = sqlite.prepare("INSERT INTO equipment_vendor_sign_links (lab_id, equipment_id, event_id, token_hash, technician_name, technician_email, created_at, expires_at, emailed_at, revoked_at) VALUES (?,?,?,?,?,?,?,?,?,?)");
+    const stampNow = new Date().toISOString();
+    for (let i = emailedNow; i < 20; i++) fill.run(A.labId, inst10, 900000 + i, crypto.randomBytes(32).toString("hex"), "Filler", "filler@example.com", stampNow, stampNow, stampNow, stampNow);
+    const E11 = await mkVendorEntry(inst10, "2026-12-02");
+    const before11 = mails.length;
+    const capped = await linkFor(inst10, E11, { send_email: true });
+    check("10.1 a lab that emailed 20 links in 24 hours is refused a 21st: 409 EMAIL_CAP, nothing made or sent", capped.status === 409 && capped.body.code === "EMAIL_CAP" && mails.length === before11 && !sqlite.prepare("SELECT 1 FROM equipment_vendor_sign_links WHERE event_id = ?").get(E11), `${capped.status} ${capped.text}`);
+    check("10.1 ... the message is plain and says what to do", /emailed 20 signing links in the last 24 hours/.test(capped.body.error || "") && /copy it/.test(capped.body.error || ""));
+    check("10.1 ... a copied link is still made", (await linkFor(inst10, E11, { send_email: false })).status === 201);
+    sqlite.prepare("UPDATE equipment_vendor_sign_links SET emailed_at = ?, created_at = ? WHERE technician_name = 'Filler'").run(new Date(Date.now() - 25 * 3600000).toISOString(), new Date(Date.now() - 25 * 3600000).toISOString());
+    const later = await linkFor(inst10, E11, { send_email: true });
+    check("10.1 emails older than 24 hours don't count", later.status === 201 && mails.length === before11 + 1);
+    const E12 = await mkVendorEntry(inst10, "2026-12-03");
+    let madeAndWithdrawn = 0;
+    for (let i = 0; i < 10; i++) {
+      const r = await linkFor(inst10, E12);
+      if (r.status !== 201) break;
+      if ((await call("POST", `${L}/equipment/${inst10}/events/${E12}/vendor-links/${r.body.id}/revoke`, {}, editor.token)).status === 200) madeAndWithdrawn++;
+    }
+    const eleventh = await linkFor(inst10, E12, { send_email: true });
+    check("10.1 an entry gets at most 10 links ever, withdrawn ones counted: the 11th is 409 LINK_CAP", madeAndWithdrawn === 10 && eleventh.status === 409 && eleventh.body.code === "LINK_CAP" && (sqlite.prepare("SELECT COUNT(*) AS n FROM equipment_vendor_sign_links WHERE event_id = ?").get(E12) as any).n === 10, `${madeAndWithdrawn} ${eleventh.status} ${eleventh.text}`);
+
+    // 2: the limiter counts IPv6 by its /64 and holds at most a ceiling of addresses.
+    check("10.2 an IPv6 address counts by its /64; a mapped IPv4 address as itself", addressKey("2001:db8:1:2:aaaa::1") === "2001:db8:1:2::/64" && addressKey("2001:DB8:1:2::ffff") === "2001:db8:1:2::/64"
+      && addressKey("2001:db8:0001:0002:0:0:0:7") === "2001:db8:1:2::/64" && addressKey("::ffff:203.0.113.5") === "203.0.113.5" && addressKey("203.0.113.5") === "203.0.113.5");
+    vendorPageLimit.reset();
+    vendorPageLimit.max = 2;
+    const v6: number[] = [];
+    for (const a of ["2001:db8:1:2::1", "2001:db8:1:2::ffff", "2001:db8:1:2:9::9"]) v6.push((await page(crypto.randomBytes(32).toString("base64url"), { "X-Forwarded-For": a })).status);
+    const nextNet = await page(crypto.randomBytes(32).toString("base64url"), { "X-Forwarded-For": "2001:db8:1:3::1" });
+    check("10.2 addresses in one /64 share a count; the next /64 doesn't", v6.join(",") === "404,404,429" && nextNet.status === 404, `${v6.join(",")} ${nextNet.status}`);
+    vendorPageLimit.reset();
+    vendorPageLimit.max = 30;
+    vendorPageLimit.ceiling = 3;
+    const full: number[] = [];
+    for (const a of ["192.0.2.61", "192.0.2.62", "192.0.2.63", "192.0.2.64"]) full.push((await page(crypto.randomBytes(32).toString("base64url"), { "X-Forwarded-For": a })).status);
+    const known = await page(crypto.randomBytes(32).toString("base64url"), { "X-Forwarded-For": "192.0.2.61" });
+    check("10.2 at the ceiling a new address is refused with 429, one already counted keeps working, and the map stops growing", full.join(",") === "404,404,404,429" && known.status === 404 && vendorPageLimit.size() === 3, `${full.join(",")} ${known.status} ${vendorPageLimit.size()}`);
+    vendorPageLimit.ceiling = 10_000;
+    vendorPageLimit.reset();
+
+    // 3: one sign request per link at a time. The first is held mid-upload (headers and half the body sent) while the second arrives.
+    const E13 = await mkVendorEntry(inst10, "2026-12-04");
+    const l13 = await linkFor(inst10, E13);
+    const T13 = tokenOf(l13);
+    const h13 = (await page(T13)).body.content_hash as string;
+    const BND = `----vpm${Date.now()}`;
+    const part = (n: string, v: string) => `--${BND}\r\nContent-Disposition: form-data; name="${n}"\r\n\r\n${v}\r\n`;
+    const head = part("typed_name", "Tess Technician") + part("company", "Made-up Service Co");
+    const tail = part("attest", "true") + part("content_hash", h13) + `--${BND}--\r\n`;
+    const u13 = new URL(`${base}/api/public/vendor-pm/${T13}/sign`);
+    let finish13: () => void = () => {};
+    const first13 = new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const rq = http.request({ hostname: u13.hostname, port: u13.port, path: u13.pathname, method: "POST", headers: { "Content-Type": `multipart/form-data; boundary=${BND}`, "Content-Length": Buffer.byteLength(head + tail) } }, (rs) => {
+        let d = ""; rs.on("data", (c) => (d += c)); rs.on("end", () => resolve({ status: rs.statusCode || 0, body: d }));
+      });
+      rq.on("error", reject);
+      rq.write(head);
+      finish13 = () => rq.end(tail);
+    });
+    for (let i = 0; i < 150 && !vendorSigningInFlight.has(l13.body.id); i++) await new Promise((r) => setTimeout(r, 20));
+    const held13 = vendorSigningInFlight.has(l13.body.id);
+    const second13 = await sign(T13, { typed_name: "Tess Technician", company: "Made-up Service Co", attest: "true", content_hash: h13 });
+    finish13();
+    const done13 = await first13;
+    check("10.3 a second sign on a link while the first is still uploading is refused (409), and the first then signs", held13 && second13.status === 409 && second13.body.code === "SIGNING_IN_PROGRESS" && done13.status === 201 && !vendorSigningInFlight.has(l13.body.id) && !!sigRow(E13), `${held13} ${second13.status} ${done13.status} ${done13.body.slice(0, 120)}`);
+
+    // 4 and 6: the acceptance's address, and the maker of a copied link accepting its signature.
+    const acc2 = await call("POST", `${L}/equipment/${pm2}/events/${E2}/vendor-signature/accept`, { typed_signature: "Edie Editor", password: PW }, editor.token, { "X-Forwarded-For": "6.6.6.6, 203.0.113.20" });
+    check("10.4 the acceptance keeps the address the edge saw, not a forged first X-Forwarded-For entry", acc2.status === 200 && sigRow(E2).accepted_ip === "203.0.113.20", `${acc2.status} ${sigRow(E2)?.accepted_ip}`);
+    check("10.6 the editor who copied the link and then accepted its signature is recorded, with the audit row saying so", sigRow(E2).accepted_by_link_maker === 1
+      && audits("vendor_pm_signature", sigRow(E2).id).some((r) => JSON.parse(r.after_json || "{}").copied_and_accepted_by_same_person === true));
+    const acc4 = await call("POST", `${L}/equipment/${pm2}/events/${E4}/vendor-signature/accept`, { typed_signature: "Owner a", password: PW }, A.token);
+    check("10.6 not flagged: someone else accepting a copied link, or the maker accepting an emailed one", acc4.status === 200 && sigRow(E4).accepted_by_link_maker === 0 && sigRow(E1).accepted_by_link_maker === 0);
+    const pmHist = (await call("GET", `${L}/equipment/${pm2}/events`, undefined, A.token)).body;
+    const pmSig2 = pmHist.find((e: any) => e.id === E2).vendor_signature, pmSig4 = pmHist.find((e: any) => e.id === E4).vendor_signature;
+    check("10.6 the entry says so, and only that one", pmSig2.copied_and_accepted_by_same_person === true && pmSig4.copied_and_accepted_by_same_person === false);
+    check("10.6 the PDF says so, and only on that one", htmlFor(E2, pmSig2).includes(SAME_PERSON_COPIED_AND_ACCEPTED) && !htmlFor(E4, pmSig4).includes(SAME_PERSON_COPIED_AND_ACCEPTED));
+    const rv6 = (await call("GET", `${L}/maintain-reviews?month=2026-12`, undefined, A.token)).body.items.find((i: any) => i.type === "equipment" && i.id === pm2);
+    const cells6 = await workbookCells(A.token);
+    check("10.6 the monthly review notes it and the workbook's review cell says it", rv6.notes.some((n: string) => n.includes("the person who copied this link also accepted it")) && cells6.some((c) => c.includes(`by Edie Editor. ${SAME_PERSON_COPIED_AND_ACCEPTED}.`)), JSON.stringify(rv6.notes));
+
+    // 5: the vendor's address, browser and the link's email go only to VeritaMaintain edit, in the JSON, the PDF and the workbook.
+    const corrId = corr.body.event_id as number;
+    for (const [who, tok] of [["a view-only seat", viewer.token], ["a Staff login", staff.token]] as const) {
+      const r = await call("GET", `${L}/equipment/${an}/events`, undefined, tok);
+      const s = r.body.find((e: any) => e.id === corrId)?.vendor_signature;
+      check(`10.5 ${who} reads the vendor's signature without the address, browser or the link's email`, r.status === 200 && !!s && !("ip_address" in s) && !("user_agent" in s) && !("link_email" in s)
+        && s.signed_through === "Signed through a one-time link sent by email" && !r.text.includes("tess@example.com") && !r.text.includes("203.0.113.9") && !r.text.includes("MadeUpPhone"), JSON.stringify(s));
+      const pw5 = await pdfWords(corrId, tok);
+      check(`10.5 ... nor in the PDF`, pw5.status === 200 && pw5.text.includes("Tess Technician") && !pw5.text.includes("tess@example.com") && !pw5.text.includes("203.0.113.9") && !pw5.text.includes("MadeUpPhone"));
+    }
+    const ed5 = (await call("GET", `${L}/equipment/${an}/events`, undefined, editor.token)).body.find((e: any) => e.id === corrId).vendor_signature;
+    const edPdf = await pdfWords(corrId, editor.token);
+    check("10.5 an editor reads all three, on screen and in the PDF; the stored row keeps them", ed5.link_email === "tess@example.com" && ed5.ip_address === "203.0.113.9" && ed5.user_agent === "MadeUpPhone/1.0"
+      && edPdf.text.includes("tess@example.com") && edPdf.text.includes("203.0.113.9") && sigRow(E1).ip_address === "203.0.113.9");
+    const viewCells = await workbookCells(viewer.token);
+    check("10.5 the review workbook leaves the link's email out for a view-only reader and keeps it for an editor", !viewCells.some((c) => c.includes("@example.com")) && viewCells.some((c) => c.includes("one-time link copied by the laboratory rather than emailed"))
+      && (await workbookCells(editor.token)).some((c) => c.includes("made for tess@example.com")));
+
+    // 7: withdrawing is refused to a view-only seat, a Staff login, another customer and Veritas support; a void and a move close links.
+    const E14 = await mkVendorEntry(inst10, "2026-12-04");
+    const l14 = await linkFor(inst10, E14);
+    const REV = `${L}/equipment/${inst10}/events/${E14}/vendor-links/${l14.body.id}/revoke`;
+    for (const [who, tok] of [["a view-only seat", viewer.token], ["a Staff login", staff.token], ["another customer", X.token]] as const) {
+      const r = await call("POST", REV, {}, tok);
+      check(`10.7 ${who} can't withdraw a link`, r.status === 403 || r.status === 404, `${r.status}`);
+    }
+    const supRev = await call("POST", REV, {}, support.token);
+    check("10.7 Veritas support can't withdraw a link", supRev.status === 403 && supRev.body.code === "VLS_SUPPORT_CANNOT_SIGN", `${supRev.status} ${supRev.text}`);
+    check("10.7 ... and it is still open", !(sqlite.prepare("SELECT revoked_at FROM equipment_vendor_sign_links WHERE id = ?").get(l14.body.id) as any).revoked_at && (await page(tokenOf(l14))).status === 200);
+    await call("POST", `${L}/equipment/${inst10}/events/${E14}/void`, { reason: "Logged on the wrong instrument" }, editor.token);
+    const voided = await page(tokenOf(l14));
+    check("10.7 voiding the entry closes its link, with nothing of the laboratory", voided.status === 410 && voided.body.code === "CLOSED" && !voided.text.includes(LAB_NAME));
+    const B2 = await mkLab("b");
+    const org = Number(sqlite.prepare("INSERT INTO organizations (name, billing_owner_user_id) VALUES ('Made-up System', ?)").run(A.userId).lastInsertRowid);
+    sqlite.prepare("UPDATE labs SET organization_id = ?, is_demo = 0 WHERE id IN (?, ?)").run(org, A.labId, B2.labId);
+    sqlite.prepare("INSERT INTO lab_members (lab_id, user_id, role, status, is_primary_lab, accepted_at, created_at, updated_at) VALUES (?, ?, 'staff', 'active', 0, ?, ?, ?)").run(B2.labId, A.userId, now, now, now);
+    sqlite.prepare(`INSERT INTO user_seats (owner_user_id, seat_email, seat_user_id, invited_at, accepted_at, status, permissions, invite_token, lab_id, seat_type) VALUES (?, ?, ?, ?, ?, 'active', '{"mode":"edit_all"}', ?, ?, 'active')`)
+      .run(B2.userId, A.email, A.userId, now, now, `vpm-both-${Date.now()}`, B2.labId);
+    const mv = (await call("POST", `${L}/equipment`, { instrument_name: "Made-up moving analyzer", model: "MV-1", serial_number: "SN-SIGN-444", pm_interval_days: 90, next_due_date: "2026-12-20" }, A.token)).body.id as number;
+    const Ems = await mkVendorEntry(mv, "2026-12-01");
+    const lms = await linkFor(mv, Ems);
+    const sms = await sign(tokenOf(lms), { typed_name: "Tess Technician", company: "Made-up Service Co", attest: "true", content_hash: (await page(tokenOf(lms))).body.content_hash });
+    const Emo = await mkVendorEntry(mv, "2026-12-02");
+    const lmo = await linkFor(mv, Emo);
+    const moved = await call("POST", `${L}/equipment/${mv}/move`, { to_lab_id: B2.labId, reason: "Moved to the sister lab" }, A.token);
+    const afterMove = await page(tokenOf(lmo));
+    check("10.7 moving the instrument to a sister lab closes its open links", sms.status === 201 && moved.status === 200 && afterMove.status === 410 && afterMove.body.code === "CLOSED", `${sms.status} ${moved.status} ${moved.text.slice(0, 160)} ${afterMove.status}`);
+    const there = await call("GET", `/api/labs/${B2.labId}/equipment/${moved.body.equipment_id}/events`, undefined, A.token);
+    const carried = (there.body || []).find((e: any) => e.vendor_signature?.typed_name === "Tess Technician");
+    check("10.7 ... and the vendor's signature goes along, read-only, marked as carried", there.status === 200 && !!carried && carried.vendor_signature.carried_from_lab_name === LAB_NAME && moved.body.carried?.vendor_signatures === 1, `${there.status} ${JSON.stringify(moved.body.carried)}`);
   } finally {
     server.close();
   }

@@ -576,7 +576,8 @@ export function registerEquipmentRoutes(app: Express, deps: {
       "SELECT r.* FROM equipment_checklist_results r JOIN equipment_schedule_completions c ON c.id = r.completion_id AND c.lab_id = r.lab_id WHERE c.lab_id = ? AND c.equipment_id = ? ORDER BY r.completion_id, r.position, r.id"
     ).all(eq.lab_id, eq.id) as any[];
     // B28: the vendor's signature through a one-time link and the lab's acceptance, with whether the entry changed after it.
-    const signed = vendorSignaturesFor(sqlite(), eq, names);
+    // The vendor's address, browser and the link's email go only to someone with VeritaMaintain edit (B28 security review).
+    const signed = vendorSignaturesFor(sqlite(), eq, names, hasModuleEditAccess(eq.lab_id, req.userId, "veritamaintain"));
     const settings = readMaintainSettings(sqlite(), eq.lab_id);
     // What a waiting vendor PM waits for now: the report, the vendor's signature, or (settings since turned off) the report, as before.
     const waitingOn = (e: any): string[] | null => {
