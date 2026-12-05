@@ -27,7 +27,7 @@ import { logAudit } from "./audit";
 import { labTimeZoneById } from "./dateLocal";
 import { vlsContext } from "./vlsSupport";
 import { loadLotRuns, type LotRuns } from "./qcWestgard";
-import { addedAfterReview, insertQcRun, judgeQcRun, lotNotInUse, momentMs, qcReader, signedMonthOf, signedMonths, voidQcRun } from "./qcRuns";
+import { addedAfterReview, insertQcRun, judgeQcRun, lotNotInUse, momentMs, qcReader, signedMonthOf, signedMonths, voidQcRun, type JudgedRun, type QcRunInput } from "./qcRuns";
 import { detectPhi } from "../shared/phiPatterns";
 import {
   cellText, csvDelimiter, dataRowCount, headerLabels, likelyHeaderRow, missingColumns, nameKey, parseDelimited, patientColumn, readMapping, readRuns, sameTime, wallClock,
@@ -40,7 +40,7 @@ const BASE = "/api/labs/:labId/qc/file-imports";
 const MAX_COLUMNS = 300;
 const MAX_UNZIPPED = 100 * 1024 * 1024;
 
-class ImportRefused extends Error {
+export class ImportRefused extends Error {
   constructor(message: string, public code: string, public status = 400, public extra: Record<string, any> = {}) { super(message); }
 }
 
@@ -161,6 +161,8 @@ interface LabInstrument { id: number | null; name: string; label: string; keys: 
 interface LabNames { lots: LabLot[]; instruments: LabInstrument[]; choices: Map<string, { target: string; map_instrument_id: number | null }> }
 
 const choiceKey = (kind: NameKind, fileKey: string, contextKey: string) => `${kind}\u0000${fileKey}\u0000${contextKey}`;
+/** B27: where a test's name is remembered for results through the API that name no analyzer (context_key ""). */
+export const NO_ANALYZER_LABEL = "results that name no analyzer";
 
 function loadLabNames(sqlite: Sqlite, labId: number): LabNames {
   const lots = (sqlite.prepare("SELECT id, analyte, level, lot_number, status, out_of_use_date, held_date, expiration_date FROM qc_control_lots WHERE lab_id = ? ORDER BY analyte, level, id").all(labId) as any[])
@@ -214,6 +216,16 @@ export interface PlannedRow {
   row: number; column: string | null; outcome: RowOutcome; reason: string | null;
   lot_id: number | null; analyte: string; level: string; lot: string; instrument: string; map_instrument_id: number | null;
   date: string | null; time: string | null; value: number | null; operator: string | null; comment: string | null; notes: string[];
+  /** Can't be placed only because a name (analyzer, test, level or lot) isn't one this lab has yet: a person's choice settles it (B27). */
+  needs_match: boolean;
+}
+
+/** Who is asking for a plan. The file import's is unchanged; results through the API (B27, server/apiQcResults.ts) differ in two words. */
+export interface PlanOptions {
+  /** "api": a result may name no analyzer (its test is then matched for results that name none), and a twin is named by `twin`. */
+  source?: "file" | "api";
+  /** How a twin in the same batch is named (the file: "row 4 of this file"). */
+  twin?: (row: number) => string;
 }
 
 export interface ImportPlan {
@@ -226,7 +238,8 @@ export interface ImportPlan {
 const uniqueBy = <T,>(items: T[], key: (t: T) => string): T[] => { const seen = new Set<string>(); return items.filter((t) => { const k = key(t); if (seen.has(k)) return false; seen.add(k); return true; }); };
 
 /** What an import of these runs would do: each row's outcome, the names to choose, and what a person should know first. Writes nothing. */
-export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: string, now = new Date()): ImportPlan {
+export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: string, now = new Date(), opts: PlanOptions = {}): ImportPlan {
+  const api = opts.source === "api";
   const names = loadLabNames(sqlite, labId);
   const today = wallClock(now.getTime(), tz);
   const nowText = `${today.date} ${today.time.slice(0, 5)}`;
@@ -247,33 +260,39 @@ export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: st
     const value = "value" in r.value ? r.value.value : null;
     const out: PlannedRow = {
       row: r.row, column: r.column, outcome: "unplaced", reason: null, lot_id: null, analyte: r.analyte, level: r.level, lot: r.lot, instrument: r.instrument,
-      map_instrument_id: null, date: when?.date ?? null, time: when?.time ?? null, value, operator: r.operator, comment: r.comment, notes: [],
+      map_instrument_id: null, date: when?.date ?? null, time: when?.time ?? null, value, operator: r.operator, comment: r.comment, notes: [], needs_match: false,
     };
     const reasons: string[] = [];
+    // B27: which reasons a person's choice of a name settles (named), and whether any other one stands (other).
+    let named = false, other = false;
     const inst = r.instrument ? placeInstrument(r.instrument, names) : null;
-    if (!r.instrument) reasons.push("There is no analyzer.");
+    if (!r.instrument) { if (!api) { reasons.push("There is no analyzer."); other = true; } }
     else if (!inst) {
       ask("instrument", r.instrument, "", "", "", () => names.instruments.map((i) => ({ value: i.name, label: i.label, ...(i.id ? { map_instrument_id: i.id } : {}) })));
       const several = names.instruments.filter((i) => i.keys.includes(nameKey(r.instrument))).length > 1;
       reasons.push(quoted("instrument", r.instrument, several ? "is the name of more than one analyzer here. Choose which." : "isn't one this lab has. Choose which analyzer it is."));
+      named = true;
     } else { out.instrument = inst.name; out.map_instrument_id = inst.id; }
+    // The analyzer a test's name is remembered for: the placed one, or (API only) "" for results that name no analyzer.
+    const instKey = inst ? inst.key : api && !r.instrument ? "" : null;
+    const instLabel = inst ? inst.name : NO_ANALYZER_LABEL;
 
     let lots: LabLot[] = [];
-    if (!r.analyte) reasons.push("There is no test.");
+    if (!r.analyte) { reasons.push("There is no test."); other = true; }
     else {
       const k = nameKey(r.analyte);
       lots = names.lots.filter((l) => l.aKey === k);
-      if (!lots.length && inst) {
-        const choice = names.choices.get(choiceKey("analyte", k, inst.key));
+      if (!lots.length && instKey !== null) {
+        const choice = names.choices.get(choiceKey("analyte", k, instKey));
         if (choice) { const t = nameKey(choice.target); lots = names.lots.filter((l) => l.aKey === t); }
-        if (!lots.length) ask("analyte", r.analyte, "", inst.key, inst.name, () => uniqueBy(names.lots, (l) => l.analyte).map((l) => ({ value: l.analyte, label: l.analyte })));
+        if (!lots.length) ask("analyte", r.analyte, "", instKey, instLabel, () => uniqueBy(names.lots, (l) => l.analyte).map((l) => ({ value: l.analyte, label: l.analyte })));
       }
-      if (!lots.length) reasons.push(quoted("analyte", r.analyte, "has no control lot in this lab."));
+      if (!lots.length) { reasons.push(quoted("analyte", r.analyte, "has no control lot in this lab.")); named = true; }
       else out.analyte = lots[0].analyte;
     }
     if (lots.length) {
       const aKey = lots[0].aKey, aName = lots[0].analyte;
-      if (!r.level) { reasons.push("There is no control level."); lots = []; }
+      if (!r.level) { reasons.push("There is no control level."); other = true; lots = []; }
       else {
         const k = nameKey(r.level);
         let at = lots.filter((l) => l.lvKey === k);
@@ -284,6 +303,7 @@ export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: st
             const here = lots;
             ask("level", r.level, "", aKey, aName, () => uniqueBy(here, (l) => l.level).map((l) => ({ value: l.level, label: l.level })));
             reasons.push(quoted("level", r.level, `isn't a level of ${aName} here. Choose which it is.`));
+            named = true;
           }
         }
         lots = at;
@@ -292,7 +312,7 @@ export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: st
     }
     if (lots.length) {
       const { aKey, lvKey, analyte, level } = lots[0];
-      if (!r.lot) { reasons.push("There is no control lot."); lots = []; }
+      if (!r.lot) { reasons.push("There is no control lot."); other = true; lots = []; }
       else {
         const k = nameKey(r.lot);
         let at = lots.filter((l) => l.lotKey === k);
@@ -303,20 +323,23 @@ export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: st
             const here = lots;
             ask("lot", r.lot, level, `${aKey}|${lvKey}`, `${analyte} ${level}`, () => uniqueBy(here, (l) => l.lot_number).map((l) => ({ value: l.lot_number, label: `${l.lot_number}${l.status !== "active" ? ` (${l.status})` : ""}` })));
             reasons.push(quoted("lot", r.lot, `isn't a lot of ${analyte} ${level} here. Choose which it is, or add the lot on VeritaQC first.`));
+            named = true;
           }
         }
-        if (at.length > 1) { reasons.push("More than one control lot here matches. Give them different lot numbers first."); at = []; }
+        if (at.length > 1) { reasons.push("More than one control lot here matches. Give them different lot numbers first."); other = true; at = []; }
         lots = at;
         if (lots.length) { out.lot = lots[0].lot_number; out.lot_id = lots[0].id; }
       }
     }
+    const before = reasons.length;
     if ("error" in r.when) reasons.push(r.when.error);
     else if (`${r.when.date} ${(r.when.time ?? "00:00").slice(0, 5)}` > nowText) reasons.push(`The date is in the future (the lab's clock reads ${nowText}).`);
     else if (lots.length) { const closed = lotNotInUse(lots[0], r.when.date); if (closed) reasons.push(closed); }
     if ("error" in r.value) reasons.push(r.value.error);
     if (r.operator && r.operator.length > QC_IMPORT_TEXT_MAX) reasons.push(`The operator is longer than ${QC_IMPORT_TEXT_MAX} characters.`);
     if (r.comment && r.comment.length > QC_IMPORT_COMMENT_MAX) reasons.push(`The comment is longer than ${QC_IMPORT_COMMENT_MAX} characters.`);
-    if (reasons.length) { out.reason = reasons.join(" "); out.lot_id = null; return out; }
+    if (reasons.length > before) other = true;
+    if (reasons.length) { out.reason = reasons.join(" "); out.lot_id = null; out.needs_match = named && !other; return out; }
     out.outcome = "ready";
     return out;
   });
@@ -348,27 +371,39 @@ export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: st
     const k = nameKey(s.instrument);
     return !!k && (k === nameKey(r.instrument) || (instKeys.get(r.map_instrument_id ? `i:${r.map_instrument_id}` : `t:${nameKey(r.instrument)}`) ?? []).includes(k));
   };
+  // B27 security review: a row that names no analyzer (only a result through the API can) is the same run as any run of that lot,
+  // day, time and value, whatever analyzer that one names, on file or in this batch; so an API copy of a typed or imported run, or
+  // the same result sent twice under two ids, is never stored twice. A file's ready rows always name an analyzer, so none of this
+  // reaches the file import.
+  const noAnalyzer = (r: { map_instrument_id: number | null; instrument: string }) => !r.map_instrument_id && !nameKey(r.instrument);
   const inFile = new Map<string, PlannedRow[]>();
+  const inBatchByRun = new Map<string, PlannedRow[]>();
   const months = signedMonths(sqlite, labId, lotIds);
   const notes: ImportPlan["notes"] = { backdated: 0, same_day: 0, after_review: [], inactive_lot: 0, past_expiration: 0, maybe_same: 0 };
   const afterReview = new Map<string, ImportPlan["notes"]["after_review"][number]>();
   for (const r of ready) {
     const lotId = r.lot_id as number, date = r.date as string, value = r.value as number;
     const here = byRun.get(runKey(lotId, date, value)) ?? [];
-    const same = here.find((s) => sameInstrument(s, r) && sameTime(s.run_time, r.time));
+    const same = here.find((s) => (noAnalyzer(r) || sameInstrument(s, r)) && sameTime(s.run_time, r.time));
     if (same) {
       r.outcome = "duplicate";
-      r.reason = same.voided_at ? `The same run is on file and was voided (${String(same.void_reason || "no reason").slice(0, 120)}).` : `Already on file as run #${same.id}.`;
+      // Through the API the sender learns only that it is on file: never the run's number or a person's void reason (security review).
+      r.reason = api ? "Already on file in this laboratory: the same run (control lot, day, time and value) is recorded, so it isn't stored twice."
+        : same.voided_at ? `The same run is on file and was voided (${String(same.void_reason || "no reason").slice(0, 120)}).` : `Already on file as run #${same.id}.`;
       continue;
     }
     const fk = `${runKey(lotId, date, value)}|${r.map_instrument_id ?? nameKey(r.instrument)}`;
-    const twin = (inFile.get(fk) ?? []).find((o) => sameTime(o.time, r.time));
+    const batchRun = inBatchByRun.get(runKey(lotId, date, value)) ?? [];
+    const twin = (inFile.get(fk) ?? []).find((o) => sameTime(o.time, r.time))
+      ?? batchRun.find((o) => (noAnalyzer(r) || noAnalyzer(o)) && sameTime(o.time, r.time));
     if (twin) {
       r.outcome = "duplicate";
-      r.reason = `The same as row ${twin.row}${twin.column ? `, ${twin.column}` : ""} of this file${r.time ? "" : ", and there is no time to tell them apart"}.`;
+      r.reason = `The same as ${opts.twin ? opts.twin(twin.row) : `row ${twin.row}${twin.column ? `, ${twin.column}` : ""} of this file`}${r.time ? "" : ", and there is no time to tell them apart"}.`;
       continue;
     }
     (inFile.get(fk) ?? inFile.set(fk, []).get(fk)!).push(r);
+    batchRun.push(r);
+    if (!inBatchByRun.has(runKey(lotId, date, value))) inBatchByRun.set(runKey(lotId, date, value), batchRun);
     const lot = lotById.get(lotId)!;
     const maybeSame = (s: any) => !s.voided_at && ((!s.map_instrument_id && !nameKey(s.instrument)) || sameInstrument(s, r)) && (!s.run_time || !r.time || sameTime(s.run_time, r.time));
     if (here.some(maybeSame)) {
@@ -398,6 +433,38 @@ export function planImport(sqlite: Sqlite, labId: number, runs: RawRun[], tz: st
   };
 }
 
+export interface StoredRun { row: PlannedRow; id: number; judged: JudgedRun }
+
+/**
+ * Store and judge the rows of a plan that are ready, by lot, date and time (then their order in the plan), so the runs of one day are
+ * judged in the order they were made; each run's place in the lot's order (date, then entry) is after every run of its day or before.
+ * The file import and results through the API (B27) both store this way; `origin` says where each run came from. Call it inside the
+ * transaction that planned the rows.
+ */
+export function storeReadyRuns(client: Sqlite, labId: number, rows: PlannedRow[], at: string, origin: (r: PlannedRow) => Pick<QcRunInput, "from" | "api">): StoredRun[] {
+  const ready = rows.map((r, i) => ({ r, i })).filter((x) => x.r.outcome === "ready")
+    .sort((a, b) => (a.r.lot_id! - b.r.lot_id!) || (a.r.date! < b.r.date! ? -1 : a.r.date! > b.r.date! ? 1 : 0) || ((a.r.time ?? "") < (b.r.time ?? "") ? -1 : (a.r.time ?? "") > (b.r.time ?? "") ? 1 : 0) || a.i - b.i);
+  let lotId = -1, loaded: LotRuns | null = null;
+  const out: StoredRun[] = [];
+  for (const { r } of ready) {
+    if (r.lot_id !== lotId) {
+      lotId = r.lot_id!;
+      loaded = loadLotRuns(client, labId, lotId);
+    }
+    const id = insertQcRun(client, {
+      labId, controlLotId: lotId, instrument: r.instrument || null, mapInstrumentId: r.map_instrument_id, value: r.value!, date: r.date!, time: r.time,
+      operatorUserId: null, comment: r.comment, now: at, ...origin(r),
+    });
+    const h = loaded!.history;
+    let lo = 0, hi = h.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (h[mid].result_date <= r.date!) lo = mid + 1; else hi = mid; }
+    h.splice(lo, 0, { id, result_value: r.value!, result_date: r.date! });
+    // Under the lab's rules in force on the run's date (B12 part 2, server/qcRuleSets.ts), as a typed run is.
+    out.push({ row: r, id, judged: judgeQcRun(client, labId, lotId, id, at, loaded!) });
+  }
+  return out;
+}
+
 /** The import each of these runs came with, by import id (shown on the run). */
 export function importsOf(sqlite: Sqlite, labId: number, runs: Array<{ import_id?: number | null }>): Map<number, { id: number; file_name: string; file_sha256: string; imported_by_name: string; imported_at: string }> {
   const ids = Array.from(new Set(runs.map((r) => r.import_id).filter((v): v is number => !!v)));
@@ -411,12 +478,18 @@ export function importsOf(sqlite: Sqlite, labId: number, runs: Array<{ import_id
 
 /** Every run of an import that isn't voided: which would be voided, and which stay and why. */
 export function undoPlan(sqlite: Sqlite, labId: number, importId: number): { goes: any[]; stays: Array<any & { why: string }> } {
+  return undoPlanOf(sqlite, labId, "import_id", importId);
+}
+
+/** The same rule for the runs of an import or of one submission through the API (B27, server/apiQcResults.ts). */
+export function undoPlanOf(sqlite: Sqlite, labId: number, by: "import_id" | "api_submission_id", id: number): { goes: any[]; stays: Array<any & { why: string }> } {
+  const column = by === "api_submission_id" ? "api_submission_id" : "import_id";
   const runs = sqlite.prepare(
     `SELECT r.id, r.control_lot_id, r.import_row, r.import_column, r.result_date, r.run_time, r.result_value, r.created_at, l.analyte, l.level, l.lot_number,
             EXISTS (SELECT 1 FROM qc_corrective_actions ca WHERE ca.qc_result_id = r.id) AS has_ca
        FROM qc_results r JOIN qc_control_lots l ON l.id = r.control_lot_id
-      WHERE r.lab_id = ? AND r.import_id = ? AND r.voided_at IS NULL ORDER BY r.import_row, r.id`
-  ).all(labId, importId) as any[];
+      WHERE r.lab_id = ? AND r.${column} = ? AND r.voided_at IS NULL ORDER BY r.import_row, r.id`
+  ).all(labId, id) as any[];
   const months = signedMonths(sqlite, labId, runs.map((r) => r.control_lot_id));
   const goes: any[] = [], stays: any[] = [];
   for (const { has_ca, ...r } of runs) {
@@ -427,6 +500,68 @@ export function undoPlan(sqlite: Sqlite, labId: number, importId: number): { goe
     if (why) stays.push({ ...r, why }); else goes.push(r);
   }
   return { goes, stays };
+}
+
+// ── Remembered names ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface ChosenNameRow { kind: NameKind; text: string; fileKey: string; context: string; contextLabel: string | null; target: string; mapId: number | null }
+
+/**
+ * A person's choices of what names mean in this lab, each checked against this lab's own names (another lab's analyzer id is
+ * refused), then remembered in qc_import_names for its own place. The file import's names route and the API's waiting list (B27)
+ * both save through here. `noAnalyzer` (the API's list only) lets a test's name be remembered for results that name no analyzer
+ * (context_key ""). Throws ImportRefused.
+ */
+export function saveNameChoices(
+  sqlite: Sqlite, labId: number, list: any[], userId: number, who: string,
+  resolveLabMapInstrument: (sqlite: any, labId: number, id: any) => any, opts: { noAnalyzer?: boolean } = {},
+): ChosenNameRow[] {
+  const at = new Date().toISOString();
+  const names = loadLabNames(sqlite, labId);
+  const kept = list.map((c): ChosenNameRow => {
+    const kind = String(c?.kind ?? "") as NameKind, text = String(c?.text ?? "").replace(/\s+/g, " ").trim(), context = String(c?.context_key ?? "");
+    const bad = (m: string) => new ImportRefused(m, "BAD_CHOICE", 400, { kind, text });
+    if (!(kind in NAME_KIND_LABEL) || !text || text.length > QC_IMPORT_TEXT_MAX) throw bad("That name can't be remembered.");
+    if (detectPhi(`${text} ${c?.target ?? ""}`).length) throw new ImportRefused("That name looks like patient information.", "PHI_REFUSED", 400, { field: "name", labels: detectPhi(`${text} ${c?.target ?? ""}`) });
+    const target = String(c?.target ?? "").trim();
+    let contextLabel: string | null = null, mapId: number | null = null, kept = target;
+    if (kind === "instrument") {
+      if (context) throw bad("That name can't be remembered.");
+      if (c?.map_instrument_id !== undefined && c?.map_instrument_id !== null && c?.map_instrument_id !== "") {
+        const inst = resolveLabMapInstrument(sqlite, labId, c.map_instrument_id);
+        if (!inst) throw bad("Analyzer not found on this lab's test menu.");
+        mapId = inst.id; kept = inst.nickname || inst.instrument_name;
+      } else if (!target || target.length > QC_IMPORT_TEXT_MAX) throw bad("Name the analyzer.");
+    } else if (kind === "analyte") {
+      if (context === "" && opts.noAnalyzer) contextLabel = NO_ANALYZER_LABEL;
+      else {
+        const m = /^(i|t):(.+)$/.exec(context);
+        const inst = m ? names.instruments.find((i) => (m[1] === "i" ? i.id === Number(m[2]) : !i.id && i.keys.includes(m[2]))) : undefined;
+        const remembered = m?.[1] === "t" ? Array.from(names.choices.entries()).find(([k, v]) => k.startsWith("instrument\u0000") && !v.map_instrument_id && nameKey(v.target) === m[2])?.[1] : undefined;
+        if (!inst && !remembered) throw bad("Choose the analyzer first.");
+        contextLabel = inst?.name ?? remembered!.target;
+      }
+      const lot = names.lots.find((l) => l.analyte === target);
+      if (!lot) throw bad(`"${target}" isn't a test with a control lot in this lab.`);
+    } else if (kind === "level") {
+      const lot = names.lots.find((l) => l.aKey === context && l.level === target);
+      if (!lot) throw bad(`"${target}" isn't a level of that test in this lab.`);
+      contextLabel = lot.analyte;
+    } else {
+      const lot = names.lots.find((l) => `${l.aKey}|${l.lvKey}` === context && l.lot_number === target);
+      if (!lot) throw bad(`"${target}" isn't a lot of that test and level in this lab.`);
+      contextLabel = `${lot.analyte} ${lot.level}`;
+    }
+    return { kind, text, fileKey: nameKey(text), context, contextLabel, target: kept, mapId };
+  });
+  const put = sqlite.prepare(
+    `INSERT INTO qc_import_names (lab_id, kind, file_text, file_key, context_key, context_label, target, map_instrument_id, chosen_by_user_id, chosen_by_name, chosen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(lab_id, kind, file_key, context_key) DO UPDATE SET file_text = excluded.file_text, context_label = excluded.context_label, target = excluded.target,
+       map_instrument_id = excluded.map_instrument_id, chosen_by_user_id = excluded.chosen_by_user_id, chosen_by_name = excluded.chosen_by_name, chosen_at = excluded.chosen_at`
+  );
+  sqlite.transaction(() => { for (const k of kept) put.run(labId, k.kind, k.text, k.fileKey, k.context, k.contextLabel, k.target, k.mapId, userId, who, at); })();
+  return kept;
 }
 
 // ── Routes ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -556,48 +691,8 @@ export function registerQcFileImportRoutes(app: Express, deps: {
   app.put(`${BASE}/names`, ...edit, refusing((req, res) => {
     const list: any[] = Array.isArray(req.body?.choices) ? req.body.choices : [];
     if (!list.length || list.length > 2000) throw new ImportRefused("Choose at least one name.", "NO_CHOICES");
-    const labId = req.scope.labId, at = new Date().toISOString(), who = userName(req.userId);
-    const names = loadLabNames(sqlite(), labId);
-    const kept = list.map((c) => {
-      const kind = String(c?.kind ?? "") as NameKind, text = String(c?.text ?? "").replace(/\s+/g, " ").trim(), context = String(c?.context_key ?? "");
-      const bad = (m: string) => new ImportRefused(m, "BAD_CHOICE", 400, { kind, text });
-      if (!(kind in NAME_KIND_LABEL) || !text || text.length > QC_IMPORT_TEXT_MAX) throw bad("That name can't be remembered.");
-      if (detectPhi(`${text} ${c?.target ?? ""}`).length) throw new ImportRefused("That name looks like patient information.", "PHI_REFUSED", 400, { field: "name", labels: detectPhi(`${text} ${c?.target ?? ""}`) });
-      const target = String(c?.target ?? "").trim();
-      let contextLabel: string | null = null, mapId: number | null = null, kept = target;
-      if (kind === "instrument") {
-        if (context) throw bad("That name can't be remembered.");
-        if (c?.map_instrument_id !== undefined && c?.map_instrument_id !== null && c?.map_instrument_id !== "") {
-          const inst = resolveLabMapInstrument(sqlite(), labId, c.map_instrument_id);
-          if (!inst) throw bad("Analyzer not found on this lab's test menu.");
-          mapId = inst.id; kept = inst.nickname || inst.instrument_name;
-        } else if (!target || target.length > QC_IMPORT_TEXT_MAX) throw bad("Name the analyzer.");
-      } else if (kind === "analyte") {
-        const m = /^(i|t):(.+)$/.exec(context);
-        const inst = m ? names.instruments.find((i) => (m[1] === "i" ? i.id === Number(m[2]) : !i.id && i.keys.includes(m[2]))) : undefined;
-        const remembered = m?.[1] === "t" ? Array.from(names.choices.entries()).find(([k, v]) => k.startsWith("instrument\u0000") && !v.map_instrument_id && nameKey(v.target) === m[2])?.[1] : undefined;
-        if (!inst && !remembered) throw bad("Choose the analyzer first.");
-        contextLabel = inst?.name ?? remembered!.target;
-        const lot = names.lots.find((l) => l.analyte === target);
-        if (!lot) throw bad(`"${target}" isn't a test with a control lot in this lab.`);
-      } else if (kind === "level") {
-        const lot = names.lots.find((l) => l.aKey === context && l.level === target);
-        if (!lot) throw bad(`"${target}" isn't a level of that test in this lab.`);
-        contextLabel = lot.analyte;
-      } else {
-        const lot = names.lots.find((l) => `${l.aKey}|${l.lvKey}` === context && l.lot_number === target);
-        if (!lot) throw bad(`"${target}" isn't a lot of that test and level in this lab.`);
-        contextLabel = `${lot.analyte} ${lot.level}`;
-      }
-      return { kind, text, fileKey: nameKey(text), context, contextLabel, target: kept, mapId };
-    });
-    const put = sqlite().prepare(
-      `INSERT INTO qc_import_names (lab_id, kind, file_text, file_key, context_key, context_label, target, map_instrument_id, chosen_by_user_id, chosen_by_name, chosen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(lab_id, kind, file_key, context_key) DO UPDATE SET file_text = excluded.file_text, context_label = excluded.context_label, target = excluded.target,
-         map_instrument_id = excluded.map_instrument_id, chosen_by_user_id = excluded.chosen_by_user_id, chosen_by_name = excluded.chosen_by_name, chosen_at = excluded.chosen_at`
-    );
-    sqlite().transaction(() => { for (const k of kept) put.run(labId, k.kind, k.text, k.fileKey, k.context, k.contextLabel, k.target, k.mapId, req.userId, who, at); })();
+    const labId = req.scope.labId;
+    const kept = saveNameChoices(sqlite(), labId, list, req.userId, userName(req.userId), resolveLabMapInstrument);
     audit(req, "update", "qc_import_names", labId, `QC file import names chosen: ${kept.length}`, null,
       { choices: kept.slice(0, 200).map((k) => ({ kind: k.kind, file: k.text, for: k.contextLabel, means: k.target, map_instrument_id: k.mapId })) });
     res.json({ ok: true, saved: kept.length, names: namesOf(labId) });
@@ -610,7 +705,6 @@ export function registerQcFileImportRoutes(app: Express, deps: {
     sqlite().prepare("DELETE FROM qc_import_names WHERE id = ? AND lab_id = ?").run(row.id, req.scope.labId);
     res.json({ ok: true, names: namesOf(req.scope.labId) });
   });
-
   // ── The file: its columns and a few rows ──
   app.post(`${BASE}/inspect`, ...edit, upload, refusing(async (req, res) => {
     const f = fileOf(req);
@@ -661,29 +755,10 @@ export function registerQcFileImportRoutes(app: Express, deps: {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(labId, f.name, f.sha256, mappingName, JSON.stringify(mapping), req.userId, who, at, plan.counts.ready, plan.counts.duplicate, plan.counts.unplaced, rowNumbers("duplicate"), rowNumbers("unplaced")).lastInsertRowid);
       // By lot, date and time (then the file's order), so a file's runs of one day are judged in the order they were made.
-      const ready = plan.rows.map((r, i) => ({ r, i })).filter((x) => x.r.outcome === "ready")
-        .sort((a, b) => (a.r.lot_id! - b.r.lot_id!) || (a.r.date! < b.r.date! ? -1 : a.r.date! > b.r.date! ? 1 : 0) || ((a.r.time ?? "") < (b.r.time ?? "") ? -1 : (a.r.time ?? "") > (b.r.time ?? "") ? 1 : 0) || a.i - b.i);
-      let lotId = -1, loaded: LotRuns | null = null, flagged = 0, rejected = 0;
-      for (const { r } of ready) {
-        if (r.lot_id !== lotId) {
-          lotId = r.lot_id!;
-          loaded = loadLotRuns(client, labId, lotId);
-        }
-        const id = insertQcRun(client, {
-          labId, controlLotId: lotId, instrument: r.instrument, mapInstrumentId: r.map_instrument_id, value: r.value!, date: r.date!, time: r.time,
-          operatorUserId: null, comment: r.comment, now: at, from: { importId, row: r.row, column: r.column, operator: r.operator },
-        });
-        // The run's place in the lot's order (date, then entry): after every run of its day or before.
-        const h = loaded!.history;
-        let lo = 0, hi = h.length;
-        while (lo < hi) { const mid = (lo + hi) >> 1; if (h[mid].result_date <= r.date!) lo = mid + 1; else hi = mid; }
-        h.splice(lo, 0, { id, result_value: r.value!, result_date: r.date! });
-        // Under the lab's rules in force on the run's date (B12 part 2, server/qcRuleSets.ts), as a typed run is.
-        const judged = judgeQcRun(client, labId, lotId, id, at, loaded!);
-        if (judged.violations.length) flagged++;
-        if (judged.requires_corrective_action) rejected++;
-      }
-      return { importId, counts: plan.counts, flagged, rejected, lots: new Set(ready.map((x) => x.r.lot_id)).size };
+      const stored = storeReadyRuns(client, labId, plan.rows, at, (r) => ({ from: { importId, row: r.row, column: r.column, operator: r.operator } }));
+      const flagged = stored.filter((s) => s.judged.violations.length).length;
+      const rejected = stored.filter((s) => s.judged.requires_corrective_action).length;
+      return { importId, counts: plan.counts, flagged, rejected, lots: new Set(stored.map((s) => s.row.lot_id)).size };
     })();
     audit(req, "create", "qc_file_import", result.importId, `QC results imported from ${f.name}: ${result.counts.ready} runs`, null,
       { file_name: f.name, file_sha256: f.sha256, mapping_name: mappingName, ...result.counts, lots: result.lots, with_rules_fired: result.flagged, need_corrective_action: result.rejected });

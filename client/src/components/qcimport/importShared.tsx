@@ -45,11 +45,20 @@ export const num = (n: number) => n.toLocaleString("en-US");
 export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 export const SELECT = "h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground";
 
-/** On a run: where it came from when it was read from a file, and that it was stored after its month's review was signed. */
-export function RunOrigin({ run }: { run: { imported?: { id: number; file_name: string; imported_by_name: string; imported_at: string } | null; import_row?: number | null; import_column?: string | null; import_operator?: string | null; added_after_review?: string | null } }) {
-  if (!run.imported && !run.added_after_review) return null;
+/** A run received through the API (B27, server/apiQcResults.ts): the key's name, never a person, and who matched it if it waited. */
+export interface ApiOrigin { submission_id: number; key_name: string; result_id: string | null; received_at: string; matched_by: string | null }
+
+/** On a run: where it came from when it was read from a file or received through the API, and that it was stored after its month's review was signed. */
+export function RunOrigin({ run }: { run: { imported?: { id: number; file_name: string; imported_by_name: string; imported_at: string } | null; import_row?: number | null; import_column?: string | null; import_operator?: string | null; added_after_review?: string | null; api?: ApiOrigin | null } }) {
+  if (!run.imported && !run.added_after_review && !run.api) return null;
   return (
     <>
+      {run.api && (
+        <div className="text-[11px] leading-snug text-sky-800 dark:text-sky-300" data-testid="run-api" title={`Received ${labStampLabel(run.api.received_at)}, submission #${run.api.submission_id}`}>
+          Received through the API from {run.api.key_name}{run.api.result_id ? ` (result id ${run.api.result_id})` : ""}.
+          {run.api.matched_by ? ` Matched on the waiting list by ${run.api.matched_by}.` : ""}
+        </div>
+      )}
       {run.imported && (
         <div className="text-[11px] leading-snug text-muted-foreground" data-testid="run-imported" title={`Imported by ${run.imported.imported_by_name} on ${labStampLabel(run.imported.imported_at)}`}>
           Imported from {run.imported.file_name}, row {run.import_row}{run.import_column ? `, ${run.import_column}` : ""}, by {run.imported.imported_by_name}.

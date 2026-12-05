@@ -22,7 +22,7 @@ import {
 import { AlertTriangle, CheckCircle2, Lock, FlaskConical, LineChart, ClipboardCheck } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { ModuleHowToCard } from "@/components/ModuleHowToCard";
-import { RunOrigin } from "@/components/qcimport/importShared";
+import { RunOrigin, type ApiOrigin } from "@/components/qcimport/importShared";
 import { useStaffOwnScope } from "@/hooks/useStaffLogin";
 import { CORRECTION_EFFECT, CORRECTION_REASON_MAX, VALUE_SHEET_LABEL, VALUE_SHEET_MAX, valueSheetLine } from "@shared/qcValueSheet";
 
@@ -95,6 +95,8 @@ interface LinePoint {
   sdi: number;
   is_rejection: boolean;
   accepted_for_reporting: number;
+  // B27: a run received through the API, marked on the chart with the key's name.
+  api?: { key_name: string } | null;
 }
 
 interface LineData {
@@ -164,6 +166,8 @@ interface ResultRow {
   import_column?: string | null;
   import_operator?: string | null;
   added_after_review?: string | null;
+  // B27: a run received through the API (server/apiQcResults.ts): the key's name, never a person.
+  api?: ApiOrigin | null;
 }
 
 // Append-only investigation note on a saved QC point (2026-08-25, MedStar). The
@@ -209,6 +213,24 @@ function todayIsoDate(): string {
 function optionalNumber(s: string): number | null {
   const t = s.trim();
   return t === "" ? null : Number(t);
+}
+
+// B27: a run received through the API is drawn as a diamond in the point's own color (green, amber or red), outlined, so it reads
+// apart from a typed or imported run in light and dark; its tooltip names the key. ApiLegend says what the diamond means.
+function ApiPoint({ x, y, r, color, title }: { x: number; y: number; r: number; color: string; title: string }) {
+  return (
+    <path d={`M ${x} ${y - r} L ${x + r} ${y} L ${x} ${y + r} L ${x - r} ${y} Z`} fill={color} stroke="#0369a1" strokeWidth={1.1} data-testid="qc-lj-api-point">
+      <title>{title}</title>
+    </path>
+  );
+}
+function ApiLegend() {
+  return (
+    <div className="mt-1 px-1 flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="qc-lj-api-legend">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M 6 1 L 11 6 L 6 11 L 1 6 Z" fill="#16a34a" stroke="#0369a1" strokeWidth="1.1" /></svg>
+      Received through the API (a system's key, not a person). Hover a point to see which key.
+    </div>
+  );
 }
 
 // Inline Levey-Jennings chart for the selected control lot. Plots each logged
@@ -280,15 +302,19 @@ function LeveyJenningsChart({ mean, sd, results, basisLabel, mfr }: {
       {sdis.map((s, i) => {
         const rejected = pts[i].violations?.some(v => v.severity === "rejection");
         const color = rejected || Math.abs(s) > 3 ? "#dc2626" : Math.abs(s) > 2 ? "#d97706" : "#16a34a";
-        return (
+        const tip = `${pts[i].result_date}: ${pts[i].result_value} (SDI ${s.toFixed(2)})${pts[i].comment ? ` · ${pts[i].comment}` : ""}${pts[i].api ? `. Received through the API from ${pts[i].api!.key_name}` : ""}`;
+        return pts[i].api ? (
+          <ApiPoint key={i} x={xFor(i)} y={yFor(s)} r={4} color={color} title={tip} />
+        ) : (
           <circle key={i} cx={xFor(i)} cy={yFor(s)} r={3} fill={color} stroke="#fff" strokeWidth={0.6}>
-            <title>{`${pts[i].result_date}: ${pts[i].result_value} (SDI ${s.toFixed(2)})${pts[i].comment ? ` · ${pts[i].comment}` : ""}`}</title>
+            <title>{tip}</title>
           </circle>
         );
       })}
       <text x={PL + innerW / 2} y={H - 6} fontSize="8" fill="currentColor" textAnchor="middle">Run sequence (oldest to newest, n={n})</text>
       <text x="9" y={PT + innerH / 2} fontSize="8" fill="currentColor" textAnchor="middle" transform={`rotate(-90,9,${PT + innerH / 2})`}>SDI from mean</text>
     </svg>
+    {pts.some(r => r.api) && <ApiLegend />}
     <div className="flex items-start justify-between gap-4 mt-1 px-1 text-xs">
       <div>
         <div className="font-medium text-muted-foreground">Chart and Westgard rules use</div>
@@ -376,9 +402,12 @@ function ContinuousLeveyJenningsChart({ points }: { points: LinePoint[] }) {
       {points.map((p, i) => {
         const s = p.sdi;
         const color = p.is_rejection || Math.abs(s) > 3 ? "#dc2626" : Math.abs(s) > 2 ? "#d97706" : "#16a34a";
-        return (
+        const tip = `${p.result_date} · Lot ${p.lot_number}: ${p.result_value} (SDI ${s.toFixed(2)})${p.api ? `. Received through the API from ${p.api.key_name}` : ""}`;
+        return p.api ? (
+          <ApiPoint key={i} x={xFor(i)} y={yFor(s)} r={3.6} color={color} title={tip} />
+        ) : (
           <circle key={i} cx={xFor(i)} cy={yFor(s)} r={2.6} fill={color} stroke="#fff" strokeWidth={0.6}>
-            <title>{`${p.result_date} · Lot ${p.lot_number}: ${p.result_value} (SDI ${s.toFixed(2)})`}</title>
+            <title>{tip}</title>
           </circle>
         );
       })}
@@ -425,6 +454,17 @@ export default function VeritaQCAppPage() {
   const [chartPoints, setChartPoints] = useState<string>("30"); // visible LJ points; "all" shows every loaded point
   const [loadingResults, setLoadingResults] = useState(false);
   const [resultsError, setResultsError] = useState(false);
+  // B27: how many QC results received through the API wait to be matched (VeritaQC editors only; the list is theirs).
+  const [apiWaiting, setApiWaiting] = useState<number | null>(null);
+  useEffect(() => {
+    setApiWaiting(null);
+    if (!activeLabId || isReadOnly || staffLogin || !hasPlanAccess) return;
+    let gone = false;
+    fetch(`${API_BASE}/api/labs/${activeLabId}/qc/api-results/waiting`, { headers: authHeaders() })
+      .then(r => (r.ok ? r.json() : null)).then(j => { if (!gone && j) setApiWaiting(Array.isArray(j.rows) ? j.rows.length : null); })
+      .catch(() => {});
+    return () => { gone = true; };
+  }, [activeLabId, isReadOnly, staffLogin, hasPlanAccess]);
 
   // Entry form state
   const [formValue, setFormValue] = useState("");
@@ -1237,6 +1277,12 @@ export default function VeritaQCAppPage() {
               <Button asChild variant="outline" size="sm" data-testid="veritaqc-sigma-link">
                 <Link href={`/labs/${activeLabId}/veritaqc-app/sigma`}>Sigma metric</Link>
               </Button>
+              <Button asChild variant="outline" size="sm" data-testid="veritaqc-api-link">
+                <Link href={`/labs/${activeLabId}/veritaqc-app/api`}>
+                  Received through the API
+                  {!!apiWaiting && <Badge variant="outline" className="ml-1.5 border-amber-600/40 bg-amber-500/10 text-amber-900 dark:text-amber-300" data-testid="veritaqc-api-waiting">{apiWaiting} waiting</Badge>}
+                </Link>
+              </Button>
             </>
           )}
           <Button asChild variant="outline" size="sm">
@@ -1688,6 +1734,7 @@ export default function VeritaQCAppPage() {
                 ) : lineData && lineData.points.length > 0 ? (
                   <>
                     <ContinuousLeveyJenningsChart points={lineData.points} />
+                    {lineData.points.some(p => p.api) && <ApiLegend />}
                     <p className="text-xs text-muted-foreground mt-2">
                       Every point is measured against its own lot's mean and SD, so the chart re-centers at a lot change. The dashed marker shows each changeover for {selectedLot.analyte} ({selectedLot.level}).
                     </p>
@@ -1749,7 +1796,7 @@ export default function VeritaQCAppPage() {
                               </Link>
                             ) : (r.instrument || "-")}
                           </td>
-                          <td className="py-2 pr-2 text-xs text-muted-foreground max-w-[16rem] truncate" title={r.comment || undefined}>{r.comment || "-"}{(r.imported || r.added_after_review) && <div className="whitespace-normal"><RunOrigin run={r} /></div>}</td>
+                          <td className="py-2 pr-2 text-xs text-muted-foreground max-w-[16rem] truncate" title={r.comment || undefined}>{r.comment || "-"}{(r.imported || r.added_after_review || r.api) && <div className="whitespace-normal"><RunOrigin run={r} /></div>}</td>
                           <td className="py-2 pr-2">
                             {r.violations.length === 0 ? (
                               <span className="text-xs text-muted-foreground">none</span>

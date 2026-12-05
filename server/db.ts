@@ -11602,3 +11602,90 @@ try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(ke
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_key_labs_lab ON api_key_labs(lab_id)`); } catch {}
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_key_uses_key ON api_key_uses(api_key_id, used_at)`); } catch {}
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_api_key_uses_lab ON api_key_uses(lab_id)`); } catch {}
+
+// QC results through the API (B27, 2026-12-04; server/apiQcResults.ts). api_keys.kind: 'read' (B19's, every key made before) or
+// 'qc_results' (sends control results to VeritaQC only). qc_api_submissions: one row per request a QC results key makes to a
+// laboratory, with the key's name kept as it was (a run says "Received through the API" and that name, not a person) and the
+// counts it was answered with; taking one back is recorded on it. qc_api_results: one row per result in it, as sent (the sender's
+// result id, test, level, lot, analyzer, unit, value and time, and the time on the lab's own clock), its status (stored, duplicate,
+// waiting, refused, dropped, taken_back), why, and the run it became. A result id is taken in a laboratory once it is stored,
+// waiting or taken back (the unique index), so a resend is a duplicate, never a second run. qc_results.api_submission_id marks
+// a run that came this way. No foreign keys, as with B19's tables; the lab purge and the customer purge clear these rows by
+// literal statements and the export's lab scope. NEW DB TABLE RULE: CREATE + PRAGMA-checked ALTERs below.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS qc_api_submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    organization_id INTEGER,
+    api_key_id INTEGER NOT NULL,
+    api_key_name TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    result_count INTEGER NOT NULL DEFAULT 0,
+    stored_count INTEGER NOT NULL DEFAULT 0,
+    duplicate_count INTEGER NOT NULL DEFAULT 0,
+    waiting_count INTEGER NOT NULL DEFAULT 0,
+    refused_count INTEGER NOT NULL DEFAULT 0,
+    taken_back_at TEXT,
+    taken_back_by_user_id INTEGER,
+    taken_back_by_name TEXT,
+    take_back_reason TEXT,
+    taken_back_count INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS qc_api_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    submission_id INTEGER NOT NULL,
+    lab_id INTEGER NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    sender_id TEXT,
+    test_text TEXT,
+    level_text TEXT,
+    lot_text TEXT,
+    instrument_text TEXT,
+    unit TEXT,
+    result_value REAL,
+    result_time TEXT,
+    run_date TEXT,
+    run_time TEXT,
+    status TEXT NOT NULL,
+    reason TEXT,
+    notes_json TEXT,
+    qc_result_id INTEGER,
+    received_at TEXT NOT NULL,
+    settled_at TEXT,
+    settled_by_user_id INTEGER,
+    settled_by_name TEXT,
+    payload_sha256 TEXT,
+    resent_count INTEGER NOT NULL DEFAULT 0,
+    last_resent_at TEXT
+  );
+`);
+{
+  const addMissing = (table: string, rows: { name: string }[], required: Array<[string, string]>) => {
+    const have = rows.map((c) => c.name);
+    for (const [c, ddl] of required) if (!have.includes(c)) { try { sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${ddl}`); } catch {} }
+  };
+  addMissing("api_keys", sqlite.prepare("PRAGMA table_info(api_keys)").all() as { name: string }[], [["kind", "TEXT NOT NULL DEFAULT 'read'"]]);
+  addMissing("qc_results", sqlite.prepare("PRAGMA table_info(qc_results)").all() as { name: string }[], [["api_submission_id", "INTEGER"]]);
+  addMissing("qc_api_submissions", sqlite.prepare("PRAGMA table_info(qc_api_submissions)").all() as { name: string }[], [
+    ["lab_id", "INTEGER NOT NULL DEFAULT 0"], ["organization_id", "INTEGER"], ["api_key_id", "INTEGER NOT NULL DEFAULT 0"], ["api_key_name", "TEXT NOT NULL DEFAULT ''"],
+    ["received_at", "TEXT"], ["result_count", "INTEGER NOT NULL DEFAULT 0"], ["stored_count", "INTEGER NOT NULL DEFAULT 0"], ["duplicate_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["waiting_count", "INTEGER NOT NULL DEFAULT 0"], ["refused_count", "INTEGER NOT NULL DEFAULT 0"], ["taken_back_at", "TEXT"], ["taken_back_by_user_id", "INTEGER"],
+    ["taken_back_by_name", "TEXT"], ["take_back_reason", "TEXT"], ["taken_back_count", "INTEGER"],
+  ]);
+  addMissing("qc_api_results", sqlite.prepare("PRAGMA table_info(qc_api_results)").all() as { name: string }[], [
+    ["submission_id", "INTEGER NOT NULL DEFAULT 0"], ["lab_id", "INTEGER NOT NULL DEFAULT 0"], ["position", "INTEGER NOT NULL DEFAULT 0"], ["sender_id", "TEXT"],
+    ["test_text", "TEXT"], ["level_text", "TEXT"], ["lot_text", "TEXT"], ["instrument_text", "TEXT"], ["unit", "TEXT"], ["result_value", "REAL"], ["result_time", "TEXT"],
+    ["run_date", "TEXT"], ["run_time", "TEXT"], ["status", "TEXT NOT NULL DEFAULT 'refused'"], ["reason", "TEXT"], ["notes_json", "TEXT"], ["qc_result_id", "INTEGER"], ["received_at", "TEXT"],
+    ["settled_at", "TEXT"], ["settled_by_user_id", "INTEGER"], ["settled_by_name", "TEXT"],
+    // Security review: a result sent again by the same key with the same content gets its first answer back and writes no row; the
+    // content's SHA-256 says it is the same, and resent_count / last_resent_at count the resends.
+    ["payload_sha256", "TEXT"], ["resent_count", "INTEGER NOT NULL DEFAULT 0"], ["last_resent_at", "TEXT"],
+  ]);
+}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_results_api_submission ON qc_results(api_submission_id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_submissions_lab ON qc_api_submissions(lab_id, id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_results_submission ON qc_api_results(submission_id, position)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_results_lab_status ON qc_api_results(lab_id, status, received_at)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_results_run ON qc_api_results(qc_result_id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_results_sender ON qc_api_results(lab_id, sender_id)`); } catch {}
+try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_qc_api_results_sender ON qc_api_results(lab_id, sender_id) WHERE sender_id IS NOT NULL AND status IN ('stored', 'waiting', 'taken_back')`); } catch {}
