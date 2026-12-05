@@ -283,6 +283,7 @@ async function main() {
       [/^\/api\/seats\/invite\/:token$/, "invite token"],
       [/^\/api\/surveyor\/:token\//, "surveyor link token"],
       [/^\/api\/public\/policy-share\/:token(\/file)?$/, "document share link token; the route reads no id (server/policyShareLinks.ts, tests/integration/veritadc-share-link.test.ts)"],
+      [/^\/api\/public\/vendor-pm\/:token$/, "vendor's one-time signing link token; the route reads no id, only the one entry the link was made for (server/vendorPmSigning.ts, tests/integration/vendor-pm-signing.test.ts)"],
       [/^\/api\/scheduling\//, "public booking page"],
       [/^\/api\/labs\/:labId\/export-all$/, "owner only, checked per lab (ownerOnly)"],
       [/^\/api\/staff-portal-session\//, "session's own lab and roster row, in server/routes.ts staffPortalAuthMiddleware"],
