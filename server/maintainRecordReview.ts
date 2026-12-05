@@ -106,13 +106,15 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
 
   // Instruments
   const equipment = sqlite.prepare("SELECT * FROM lab_equipment WHERE lab_id = ? ORDER BY instrument_name").all(labId) as any[];
+  const setRow = sqlite.prepare("SELECT require_vendor_report, require_vendor_signature FROM maintain_settings WHERE lab_id = ?").get(labId) as any;
+  const settings = { require_vendor_report: setRow?.require_vendor_report === 1, require_vendor_signature: setRow?.require_vendor_signature === 1 };
   for (const e of equipment) {
     const monthEvents = sqlite.prepare(
       "SELECT id, root_event_id, event_type, event_date, created_at, corrects_event_id, superseded_by_event_id, voided_at, completes_pm, pm_complete FROM equipment_maintenance_events WHERE lab_id = ? AND equipment_id = ? AND substr(event_date, 1, 7) = ? AND carried_from_lab_id IS NULL"
     ).all(labId, e.id, month) as any[];
     const events = monthEvents.filter((v) => !v.superseded_by_event_id && !v.voided_at);
     const roots = new Set(events.map((v) => v.root_event_id ?? v.id));
-    const files = (sqlite.prepare("SELECT event_id, uploaded_at, removed_at FROM equipment_files WHERE lab_id = ? AND equipment_id = ? AND event_id IS NOT NULL AND carried_from_lab_id IS NULL").all(labId, e.id) as any[]).filter((f) => roots.has(f.event_id));
+    const files = (sqlite.prepare("SELECT event_id, kind, uploaded_at, removed_at FROM equipment_files WHERE lab_id = ? AND equipment_id = ? AND event_id IS NOT NULL AND carried_from_lab_id IS NULL").all(labId, e.id) as any[]).filter((f) => roots.has(f.event_id));
     const attached = files.filter((f) => !f.removed_at).length;
     const periods = sqlite.prepare("SELECT down_from, down_until FROM equipment_downtime WHERE lab_id = ? AND equipment_id = ? AND carried_from_lab_id IS NULL AND substr(down_from, 1, 7) <= ? AND (down_until IS NULL OR substr(down_until, 1, 7) >= ?)").all(labId, e.id, month, month) as any[];
     const downMinutes = periods.reduce((n, p) => n + minutesInMonth(p, month, nowLocal), 0);
@@ -128,7 +130,17 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
     const late = events.filter((v) => !v.corrects_event_id && String(v.created_at || "").slice(0, 10) > addDays(v.event_date, 2)).length;
     const corrected = events.filter((v) => v.corrects_event_id).length;
     const voidedEvents = monthEvents.filter((v) => v.voided_at).length;
-    const waiting = events.filter((v) => v.completes_pm === 1 && v.pm_complete === 0).length;
+    // B28: the vendor's signatures through a one-time link on this month's entries, and the lab's acceptance of each.
+    const signatures = (sqlite.prepare("SELECT event_id, signed_at, accepted_at FROM equipment_vendor_signatures WHERE lab_id = ? AND equipment_id = ? AND carried_from_lab_id IS NULL").all(labId, e.id) as any[]).filter((s) => roots.has(s.event_id));
+    const signedRoots = new Set(signatures.map((s) => s.event_id));
+    const vendorSigned = signatures.length;
+    const vendorUnreviewed = signatures.filter((s) => !s.accepted_at).length;
+    const waitingEvents = events.filter((v) => v.completes_pm === 1 && v.pm_complete === 0);
+    const lacksSignature = (v: any) => settings.require_vendor_signature && !signedRoots.has(v.root_event_id ?? v.id);
+    const lacksReport = (v: any) => settings.require_vendor_report && !files.some((f) => f.event_id === (v.root_event_id ?? v.id) && f.kind === "vendor_report" && !f.removed_at);
+    const waitingSignature = waitingEvents.filter(lacksSignature).length;
+    // A waiting entry that isn't waiting on the signature waits on the report, as before B28.
+    const waiting = waitingEvents.filter((v) => lacksReport(v) || !lacksSignature(v)).length;
     const troubleshooting = events.filter((v) => v.event_type === "troubleshooting").length;
     const solutions = events.filter((v) => v.event_type === "solution_change").length;
     // A first schedule that is daily is judged by its days, below, not by its due date.
@@ -144,6 +156,8 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
       voidedEvents ? plural(voidedEvents, "voided entry", "voided entries") : "",
       attached ? `${plural(attached, "file")} attached` : "",
       waiting ? `${plural(waiting, "vendor PM", "vendor PMs")} waiting for the vendor report` : "",
+      waitingSignature ? `${plural(waitingSignature, "vendor PM", "vendor PMs")} waiting for the vendor's signature` : "",
+      vendorSigned ? `${plural(vendorSigned, "entry", "entries")} signed by the vendor through a one-time link${vendorUnreviewed ? `, ${vendorUnreviewed} not yet reviewed by the lab` : ""}` : "",
       downMinutes ? `Out of service ${durationLabel(downMinutes)}` : "",
       ...scheduled.notes,
       ...stain.findings.notes,
@@ -151,11 +165,13 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
     const summary = {
       entries: events.length, solution_changes: solutions, troubleshooting, entered_late: late, pm_overdue: overdue,
       ...(corrected ? { corrected } : {}), ...(voidedEvents ? { voided_entries: voidedEvents } : {}), ...(attached ? { files_attached: attached } : {}),
-      ...(waiting ? { vendor_reports_waiting: waiting } : {}), ...(downMinutes ? { out_of_service_minutes: downMinutes } : {}),
+      ...(waiting ? { vendor_reports_waiting: waiting } : {}), ...(waitingSignature ? { vendor_signatures_waiting: waitingSignature } : {}),
+      ...(vendorSigned ? { vendor_signed: vendorSigned, vendor_signed_not_reviewed: vendorUnreviewed } : {}), ...(downMinutes ? { out_of_service_minutes: downMinutes } : {}),
       ...(scheduled.summary.length ? { schedules: scheduled.summary } : {}), ...(stain.has_log ? stain.findings.summary : {}),
     };
     finish("equipment", e.id, e.instrument_name, e.location || null, !!retired, summary, problems, notes,
-      [...events.map((v) => v.created_at), ...monthEvents.filter((v) => v.voided_at).map((v) => v.voided_at), ...files.map((f) => f.uploaded_at), ...files.filter((f) => f.removed_at).map((f) => f.removed_at), ...stain.entry_times]);
+      [...events.map((v) => v.created_at), ...monthEvents.filter((v) => v.voided_at).map((v) => v.voided_at), ...files.map((f) => f.uploaded_at), ...files.filter((f) => f.removed_at).map((f) => f.removed_at), ...stain.entry_times,
+        ...signatures.map((s) => s.signed_at), ...signatures.filter((s) => s.accepted_at).map((s) => s.accepted_at)]);
   }
 
   // Temperature and humidity units
@@ -316,13 +332,17 @@ export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware:
       `SELECT e.instrument_name, v.event_type, v.event_date, v.performed_by, v.notes, v.logged_by_name, v.by_vendor, v.vendor_company, v.vendor_technician, v.cost,
               v.completes_pm, v.pm_complete, v.corrected_at, v.corrected_by_name, v.correction_reason, v.voided_at, v.void_reason,
               (SELECT GROUP_CONCAT(f.kind || char(31) || f.original_filename, char(30)) FROM equipment_files f
-                WHERE f.lab_id = v.lab_id AND f.event_id = COALESCE(v.root_event_id, v.id) AND f.removed_at IS NULL) AS files
+                WHERE f.lab_id = v.lab_id AND f.event_id = COALESCE(v.root_event_id, v.id) AND f.removed_at IS NULL) AS files,
+              (SELECT COUNT(*) FROM equipment_files f WHERE f.lab_id = v.lab_id AND f.event_id = COALESCE(v.root_event_id, v.id) AND f.kind = 'vendor_report' AND f.removed_at IS NULL) AS vendor_reports,
+              s.typed_name AS vendor_signed_name, s.company AS vendor_signed_company, s.link_email AS vendor_link_email, s.link_emailed AS vendor_link_emailed, s.signed_at AS vendor_signed_at,
+              s.accepted_at AS vendor_accepted_at, s.accepted_typed_name AS vendor_accepted_name, s.accepted_by_user_id AS vendor_accepted_by_user_id
          FROM equipment_maintenance_events v JOIN lab_equipment e ON e.id = v.equipment_id
+         LEFT JOIN equipment_vendor_signatures s ON s.lab_id = v.lab_id AND s.event_id = COALESCE(v.root_event_id, v.id)
         WHERE v.lab_id = ? AND substr(v.event_date, 1, 7) = ? AND v.superseded_by_event_id IS NULL AND v.carried_from_lab_id IS NULL ORDER BY e.instrument_name, v.event_date, v.id`
     ).all(labId, month) as any[];
     // A limited Staff login reads what was typed, as on paper, but not a coworker's sign-in name (server/equipment.ts).
     const limited = !!staffOwnScope(db0, req.userId, labId, "veritamaintain");
-    if (limited) for (const e of events) { e.logged_by_name = null; e.corrected_by_name = null; }
+    if (limited) for (const e of events) { e.logged_by_name = null; e.corrected_by_name = null; if (e.vendor_accepted_by_user_id !== req.userId) e.vendor_accepted_name = null; }
     const last = lastOfMonth(month);
     const scheduled = scheduleReportRows(db0, labId, { first: `${month}-01`, last, asOf: last < today ? last : today, today });
     if (limited) for (const a of scheduled.answers) if (a.completed_by_user_id !== req.userId) a.completed_by_name = null;

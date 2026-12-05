@@ -433,6 +433,10 @@ jobs:
         # Several schedules per instrument, the days a daily one is due, checklist versions, the digest per schedule, the review due email,
         # days with no record on the monthly review, and who may change or complete one.
         run: npm run test:equipment-schedules
+      - name: Run VeritaMaintain vendor signing link integration test
+        # B28: the vendor's technician signs an entry through a one-time link (hash only, 7 days, once, revocable, rate limited); the page
+        # shows that entry alone; the lab accepts with its password; the setting keeps a vendor PM waiting until the vendor signs.
+        run: npm run test:vendor-pm-signing
       - name: Run VeritaMaintain schedule migration integration test
         # Booting on a database from before schedules moves no due date and gives each instrument its first schedule once.
         run: npm run test:maintain-schedule-migration

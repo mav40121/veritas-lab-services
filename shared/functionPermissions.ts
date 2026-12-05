@@ -173,6 +173,7 @@ export const FUNCTION_ROUTE_EXCEPTIONS: ReadonlyArray<{ route: string; why: stri
   { route: "POST /api/labs/:labId/director-delegations/:id/revoke", why: "a director's delegation of signing: signing rights stay as they are" },
   { route: "POST /api/labs/:labId/veritapolicy/delegations/:id/revoke", why: "ends a delegation of VeritaDC approval: taking a right away is never held back" },
   { route: "DELETE /api/labs/:labId/veritapolicy/documents/:id/share-links/:linkId", why: "ends a share link: taking access away is never held back" },
+  { route: "POST /api/labs/:labId/equipment/:id/events/:eventId/vendor-links/:linkId/revoke", why: "withdraws a vendor's one-time signing link (B28): taking access away is never held back; the row is kept" },
   { route: "DELETE /api/labs/:labId/veritapolicy/surveyor-links/:id", why: "ends a surveyor link: taking access away is never held back" },
   { route: "DELETE /api/labs/:labId/veritapolicy/email-templates/:reminderType", why: "puts a reminder email back to the standard words; a setting, not a record" },
   { route: "DELETE /api/labs/:labId/competency/programs/:id/not-applicable/:employeeId", why: "takes back a not-applicable mark, which puts the person back on the program; nothing is lost" },
