@@ -35,7 +35,13 @@
 // B24's export switch (shared/functionPermissions.ts): it limits an editing seat in one laboratory. A key is no seat: only an
 // organization's owner makes one, and owners keep every function, so /api/v1/ is outside the switches
 // (FUNCTION_PREFIX_EXCEPTIONS). The person reading through a key is the organization's own system, not a lab member.
+//
+// B27 (2026-12-04): a key has a kind (api_keys.kind). The endpoints above take a Read key only; a QC results key sends control
+// results and reads what became of its own submissions (server/apiQcResults.ts, registered here behind the same key check, reach,
+// limits and use log) and nothing else. Either the wrong way round answers 403 WRONG_KEY_KIND. Sending is the one write: POST
+// /api/v1/labs/:id/qc-results; every other write still answers 405.
 import type { Express } from "express";
+import { registerApiQcV1Routes } from "./apiQcResults";
 import { apiKeyLabs, apiKeyStatus, findApiKey, type ApiLabRow, type PlanOk } from "./apiKeys";
 import { computeLabReadiness } from "./labReadiness";
 import { deriveCompetencyStatus, patientTestingClearance } from "./competencyReminders";
@@ -51,7 +57,7 @@ import { MILESTONE_LABEL } from "@shared/competencySignoff";
 import { versionLabel } from "@shared/policyVersion";
 import {
   API_CACHE_SECONDS, API_FAILED_AUTH_PER_MINUTE, API_KEY_PREFIX, API_ORG_RATE_LIMIT_PER_MINUTE, API_PAGE_SIZE_DEFAULT, API_PAGE_SIZE_MAX,
-  API_RATE_LIMIT_PER_MINUTE, API_USE_LOG_KEEP_DAYS,
+  API_QC_MAX_BODY_BYTES, API_RATE_LIMIT_PER_MINUTE, API_USE_LOG_KEEP_DAYS,
 } from "@shared/apiAccess";
 
 type Sqlite = any;
@@ -336,6 +342,27 @@ function documentsAnswer(sqlite: Sqlite, labId: number, q: any) {
 
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * B27 security review: /api/v1 reads JSON with its own 512 KB parser, mounted ahead of the app's 5 MB one (server/index.ts), so a
+ * larger body is refused (413 BODY_TOO_LARGE) before it is read, and a body that isn't JSON answers 400 BAD_REQUEST in the API's own
+ * shape. The app's parser then sees the body already read and leaves it; every other route keeps its own limit.
+ */
+export function apiV1BodyParsers(express: any): any[] {
+  const parse = express.json({ limit: API_QC_MAX_BODY_BYTES, verify: (req: any, _res: any, buf: Buffer) => { req.rawBody = buf; } });
+  const refused = (err: any, _req: any, res: any, next: any) => {
+    if (err?.type === "entity.too.large") {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(413).json({ error: `The request is larger than ${API_QC_MAX_BODY_BYTES / 1024} KB. Nothing was stored; send the results in parts.`, code: "BODY_TOO_LARGE" });
+    }
+    if (err?.type === "entity.parse.failed") {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(400).json({ error: 'The body isn\'t JSON. Send { "results": [ ... ] } with Content-Type: application/json.', code: "BAD_REQUEST" });
+    }
+    return next(err);
+  };
+  return [parse, refused];
+}
+
 export function registerApiV1Routes(app: Express, deps: { sqlite: () => Sqlite; planOk: PlanOk }) {
   const refuse = (res: any, status: number, code: string, error: string) => res.status(status).json({ error, code });
 
@@ -383,6 +410,7 @@ export function registerApiV1Routes(app: Express, deps: { sqlite: () => Sqlite; 
       return refuse(res, 429, "RATE_LIMITED", `More than ${API_ORG_RATE_LIMIT_PER_MINUTE} requests in a minute across your organization's keys. Wait ${orgRate.retryAfter} seconds.`);
     }
     req.apiKey = key;
+    req.apiAddress = addr;
     req.apiLabs = apiKeyLabs(sqlite, key, deps.planOk);
     res.on("finish", () => use(res.statusCode));
     next();
@@ -398,6 +426,16 @@ export function registerApiV1Routes(app: Express, deps: { sqlite: () => Sqlite; 
     withLabClock(labTimeZoneOf(lab), next);
   }
 
+  /** B27: a key of the other kind is refused before its reach is looked at (403 WRONG_KEY_KIND, on the use log like any answer). */
+  const keyOfKind = (kind: "read" | "qc_results") => function keyKind(req: any, res: any, next: any) {
+    const have = req.apiKey?.kind === "qc_results" ? "qc_results" : "read";
+    if (have === kind) return next();
+    return refuse(res, 403, "WRONG_KEY_KIND", have === "qc_results"
+      ? "This is a QC results key. It only sends QC results (POST /api/v1/labs/{id}/qc-results) and reads what became of them. Use a Read key to read."
+      : "This is a Read key. It can't send QC results; make a QC results key on the API access page.");
+  };
+  const readKey = keyOfKind("read");
+
   const answer = (fn: (sqlite: Sqlite, req: any) => any) => (req: any, res: any) => {
     try {
       res.json(fn(deps.sqlite(), req));
@@ -408,9 +446,9 @@ export function registerApiV1Routes(app: Express, deps: { sqlite: () => Sqlite; 
     }
   };
 
-  app.get("/api/v1/labs", apiKeyAuth, answer((sqlite, req) => pageOf(labsAnswer(sqlite, req.apiLabs, sinceParam(req.query)), req.query)));
+  app.get("/api/v1/labs", apiKeyAuth, readKey, answer((sqlite, req) => pageOf(labsAnswer(sqlite, req.apiLabs, sinceParam(req.query)), req.query)));
 
-  app.get("/api/v1/labs/:id/readiness", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
+  app.get("/api/v1/labs/:id/readiness", apiKeyAuth, readKey, apiLabInReach, answer((sqlite, req) => {
     const r = computeLabReadiness(sqlite, req.apiLab.id);
     return { lab: labRef(req.apiLab), as_of: labToday(), modules: r.modules, overall: r.overall };
   }));
@@ -418,39 +456,48 @@ export function registerApiV1Routes(app: Express, deps: { sqlite: () => Sqlite; 
   // The cache's key for this request: the key's organization, the laboratory (reach already checked), the endpoint and its day.
   const cacheKey = (req: any, endpoint: string) => ({ orgId: Number(req.apiKey.organization_id), labId: Number(req.apiLab.id), endpoint, labDay: labToday() });
 
-  app.get("/api/v1/labs/:id/competency", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
+  app.get("/api/v1/labs/:id/competency", apiKeyAuth, readKey, apiLabInReach, answer((sqlite, req) => {
     paging(req.query);
     const people = cached(cacheKey(req, "competency"), () => competencyAnswer(sqlite, req.apiLab.id));
     return { lab: labRef(req.apiLab), as_of: labToday(), ...pageOf(people, req.query) };
   }));
 
-  app.get("/api/v1/labs/:id/verification-coverage", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
+  app.get("/api/v1/labs/:id/verification-coverage", apiKeyAuth, readKey, apiLabInReach, answer((sqlite, req) => {
     paging(req.query);
     const c = cached(cacheKey(req, "verification-coverage"), () => coverageAnswer(sqlite, req.apiLab.id));
     return { lab: labRef(req.apiLab), as_of: labToday(), has_map: c.has_map, totals: c.totals, ...pageOf(c.rows, req.query) };
   }));
 
-  app.get("/api/v1/labs/:id/qc-summary", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
+  app.get("/api/v1/labs/:id/qc-summary", apiKeyAuth, readKey, apiLabInReach, answer((sqlite, req) => {
     const month = monthParam(req.query);
     paging(req.query);
     return { lab: labRef(req.apiLab), month, ...pageOf(qcAnswer(sqlite, req.apiLab.id, month), req.query) };
   }));
 
-  app.get("/api/v1/labs/:id/findings", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
+  app.get("/api/v1/labs/:id/findings", apiKeyAuth, readKey, apiLabInReach, answer((sqlite, req) => {
     paging(req.query);
     return { lab: labRef(req.apiLab), as_of: labToday(), ...pageOf(findingsAnswer(sqlite, req.apiLab.id, req.query), req.query) };
   }));
 
-  app.get("/api/v1/labs/:id/documents", apiKeyAuth, apiLabInReach, answer((sqlite, req) => {
+  app.get("/api/v1/labs/:id/documents", apiKeyAuth, readKey, apiLabInReach, answer((sqlite, req) => {
     paging(req.query);
     return { lab: labRef(req.apiLab), as_of: labToday(), ...pageOf(documentsAnswer(sqlite, req.apiLab.id, req.query), req.query) };
   }));
+
+  // QC results (B27, server/apiQcResults.ts): a QC results key sends results and reads what became of them, behind the same key check,
+  // reach, limits and use log. Registered before the fallback below so its POST isn't answered 405.
+  registerApiQcV1Routes(app, { sqlite: deps.sqlite, apiKeyAuth, apiLabInReach, qcKey: keyOfKind("qc_results"), refuse, planOk: deps.planOk });
 
   // Anything else under /api/v1: a path that isn't an endpoint answers 404, and any method but GET (or HEAD) 405, whoever asks.
   app.all("/api/v1{/*rest}", function apiV1Fallback(req: any, res: any) {
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "GET" || req.method === "HEAD") return refuse(res, 404, "NOT_FOUND", "There is no such endpoint. The endpoints are listed on the API documentation page.");
+    // B27: the QC results path takes POST and GET; anything else there is 405 too.
+    if (/^\/api\/v1\/labs\/[^/]+\/qc-results(\/[^/]+)?\/?$/.test(req.path)) {
+      res.setHeader("Allow", /qc-results\/?$/.test(req.path) ? "GET, HEAD, POST" : "GET, HEAD");
+      return refuse(res, 405, "METHOD_NOT_ALLOWED", "Send QC results with POST; read what became of them with GET.");
+    }
     res.setHeader("Allow", "GET, HEAD");
-    return refuse(res, 405, "READ_ONLY", "This API only reads. Use GET.");
+    return refuse(res, 405, "READ_ONLY", "This API changes no record here. Use GET; the one write is POST /api/v1/labs/{id}/qc-results with a QC results key.");
   });
 }

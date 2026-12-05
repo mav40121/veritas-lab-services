@@ -18,7 +18,7 @@ export function buildMonthlyReviewPayload(sqlite: any, labId: number, lot: any, 
   const nextMonthDate = new Date(year, month, 1);
   const monthEnd = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, "0")}-01`;
   const rawResults = sqlite.prepare(
-    "SELECT r.id, r.result_value, r.result_date, r.run_time, r.instrument, r.accepted_for_reporting, r.rule_version_id, NULLIF(TRIM(COALESCE(se.first_name,'') || ' ' || COALESCE(se.last_name,'')), '') AS operator_name, r.created_at, r.control_lot_id, r.import_id, r.import_operator FROM qc_results r LEFT JOIN staff_employees se ON se.id = r.operator_staff_employee_id WHERE r.lab_id = ? AND r.control_lot_id = ? AND r.result_date >= ? AND r.result_date < ? AND r.voided_at IS NULL ORDER BY r.result_date DESC, r.id DESC"
+    "SELECT r.id, r.result_value, r.result_date, r.run_time, r.instrument, r.accepted_for_reporting, r.rule_version_id, NULLIF(TRIM(COALESCE(se.first_name,'') || ' ' || COALESCE(se.last_name,'')), '') AS operator_name, r.created_at, r.control_lot_id, r.import_id, r.import_operator, r.api_submission_id, (SELECT s.api_key_name FROM qc_api_submissions s WHERE s.id = r.api_submission_id AND s.lab_id = r.lab_id) AS api_key_name FROM qc_results r LEFT JOIN staff_employees se ON se.id = r.operator_staff_employee_id WHERE r.lab_id = ? AND r.control_lot_id = ? AND r.result_date >= ? AND r.result_date < ? AND r.voided_at IS NULL ORDER BY r.result_date DESC, r.id DESC"
   ).all(labId, lot.id, monthStart, monthEnd) as any[];
   const resultIds = rawResults.map((r: any) => r.id);
   const violationsByR: Record<number, any[]> = {};
@@ -31,14 +31,16 @@ export function buildMonthlyReviewPayload(sqlite: any, labId: number, lot: any, 
     for (const c of cs) (casByR[c.qc_result_id] = casByR[c.qc_result_id] || []).push(c);
   }
   // A run stored after the review was signed isn't part of what was signed: it prints marked, and the signed review stays as it is.
-  // A run read from a file prints the operator the file names (server/qcFileImport.ts).
+  // A run read from a file prints the operator the file names (server/qcFileImport.ts); one received through the API (B27,
+  // server/apiQcResults.ts) prints the key's name, never a person.
   const months = signedMonths(sqlite, labId, [lot.id]);
   // B12 part 2 (server/qcRuleSets.ts): each run says which rules judged it, and the page names the rules in force in the month.
   const judgedUnder = judgedUnderLabels(sqlite, labId, rawResults.map((r: any) => r.rule_version_id));
   const results: MonthlyReviewResult[] = rawResults.map((r: any) => ({
     id: r.id, result_value: r.result_value, result_date: r.result_date, run_time: r.run_time,
     instrument: r.instrument, accepted_for_reporting: r.accepted_for_reporting,
-    operator_name: r.operator_name || (r.import_id ? `${r.import_operator ? `${r.import_operator}, ` : ""}imported from a file` : null),
+    operator_name: r.operator_name || (r.import_id ? `${r.import_operator ? `${r.import_operator}, ` : ""}imported from a file`
+      : r.api_submission_id ? `received through the API${r.api_key_name ? ` from ${r.api_key_name}` : ""}` : null),
     added_after_review: !!addedAfterReview(months, r),
     violations: violationsByR[r.id] || [], corrective_actions: casByR[r.id] || [],
     judged_under: r.rule_version_id ? (judgedUnder.get(r.rule_version_id) ?? "-") : "Before rule settings",

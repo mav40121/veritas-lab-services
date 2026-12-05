@@ -333,6 +333,7 @@ import { openFindingsAcrossLabs } from "./systemFindings";
 import { registerCrossLabRoutes } from "./crossLabMenu";
 import { registerApiKeyRoutes } from "./apiKeys";
 import { registerApiV1Routes } from "./apiV1";
+import { apiOriginsOf, registerQcApiResultRoutes } from "./apiQcResults";
 import { ptSummaryForLab } from "./ptSummary";
 import { policyComplianceHeadline, policyOverdueDocuments, policyDueSoonDocuments } from "./policyComplianceCounts";
 import { scanStatusCounts } from "./veritascanCounts";
@@ -5345,8 +5346,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // recent 1000 to bound the payload, then re-sort ascending so the chart runs
     // oldest to newest. (1000 covers years of daily multi-level QC on one line.)
     const rows = sqlite.prepare(
-      "SELECT r.id, r.control_lot_id, l.lot_number, r.result_value, r.result_date, r.run_time, r.instrument, r.accepted_for_reporting, l.mfr_mean, l.mfr_sd FROM qc_results r JOIN qc_control_lots l ON r.control_lot_id = l.id WHERE r.lab_id = ? AND r.control_lot_id IN (" + ph + ") AND " + LIVE_RUN("r.") + " ORDER BY r.result_date DESC, r.id DESC LIMIT 1000"
+      "SELECT r.id, r.control_lot_id, l.lot_number, r.result_value, r.result_date, r.run_time, r.instrument, r.accepted_for_reporting, r.api_submission_id, l.mfr_mean, l.mfr_sd FROM qc_results r JOIN qc_control_lots l ON r.control_lot_id = l.id WHERE r.lab_id = ? AND r.control_lot_id IN (" + ph + ") AND " + LIVE_RUN("r.") + " ORDER BY r.result_date DESC, r.id DESC LIMIT 1000"
     ).all(req.scope.labId, ...lotIds).reverse() as any[];
+    const lineViaApi = apiOriginsOf(sqlite, req.scope.labId, rows); // B27: marked on the chart
     // Rejection flags for point coloring (same shape as the per-lot endpoint).
     const rejected = new Set<number>();
     if (rows.length > 0) {
@@ -5378,6 +5380,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         basis_sd: b ? b.sd : null,
         sdi: b && b.sd > 0 ? (r.result_value - b.mean) / b.sd : 0,
         is_rejection: rejected.has(r.id),
+        api: lineViaApi.has(r.id) ? { key_name: lineViaApi.get(r.id)!.key_name } : null,
       };
     });
     res.json({ analyte, level, lots: lots.map(l => ({ ...l, basis: basisByLot.get(l.id) || null })), points });
@@ -5385,6 +5388,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
   // Runs read from an analyzer, middleware or LIS file, and the sigma metric (B12, 2026-11-24).
   registerQcFileImportRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, resolveLabMapInstrument });
+  // Runs received through the API (B27, 2026-12-04; server/apiQcResults.ts): the "Waiting to be matched" list, matching, the
+  // submissions on file and taking one back. The sending itself is under /api/v1 (server/apiV1.ts).
+  registerQcApiResultRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, resolveLabMapInstrument, sqlite: () => (db as any).$client, planOk: readinessPlanOk });
   registerQcSigmaRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess });
   // A lot's manufacturer value sheet, and the lab's own correction of its manufacturer values (QCVS, 2026-12-02).
   registerQcLotValueSheetRoutes(app, { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess });
@@ -5403,7 +5409,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     ).get(controlLotId, req.scope.labId) as any;
     if (!lot) return res.status(404).json({ error: "Control lot not found in this lab" });
     const results = sqlite.prepare(
-      "SELECT id, lab_id, control_lot_id, instrument, map_instrument_id, result_value, result_date, run_time, operator_user_id, comment, accepted_for_reporting, created_at, voided_at, voided_by_user_id, void_reason, rule_version_id, import_id, import_row, import_column, import_operator FROM qc_results WHERE lab_id = ? AND control_lot_id = ? ORDER BY result_date DESC, id DESC LIMIT ?"
+      "SELECT id, lab_id, control_lot_id, instrument, map_instrument_id, result_value, result_date, run_time, operator_user_id, comment, accepted_for_reporting, created_at, voided_at, voided_by_user_id, void_reason, rule_version_id, import_id, import_row, import_column, import_operator, api_submission_id FROM qc_results WHERE lab_id = ? AND control_lot_id = ? ORDER BY result_date DESC, id DESC LIMIT ?"
     ).all(req.scope.labId, controlLotId, limit) as any[];
     if (results.length === 0) return res.json({ results: [], analyte: lot.analyte });
     const ids = results.map(r => r.id);
@@ -5433,6 +5439,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
     // A run read from a file says so (server/qcFileImport.ts), and a run stored after its month's review was signed is marked.
     const imports = importsOf(sqlite, req.scope.labId, results);
+    // B27: a run received through the API says so, with the key's name (server/apiQcResults.ts).
+    const viaApi = apiOriginsOf(sqlite, req.scope.labId, results);
     const months = signedMonths(sqlite, req.scope.labId, [controlLotId]);
     const judgedUnder = judgedUnderLabels(sqlite, req.scope.labId, results.map(r => r.rule_version_id));
     const enriched = results.map(r => ({
@@ -5442,6 +5450,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       corrective_actions: caByResult[r.id] || [],
       notes: notesByResult[r.id] || [],
       imported: r.import_id ? imports.get(r.import_id) ?? null : null,
+      api: viaApi.get(r.id) ?? null,
       added_after_review: r.voided_at ? null : addedAfterReview(months, r),
     }));
     res.json({ results: enriched, analyte: lot.analyte });
@@ -5569,7 +5578,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const limit = Math.min(Number(req.query.limit) || 100, 500);
     const sqlite = (db as any).$client;
     const params: any[] = [req.scope.labId];
-    let sql = "SELECT r.id, r.lab_id, r.control_lot_id, r.instrument, r.map_instrument_id, r.result_value, r.result_date, r.run_time, r.accepted_for_reporting, r.created_at, l.analyte, l.lot_number, l.level, r.operator_staff_employee_id, NULLIF(TRIM(COALESCE(se.first_name,'') || ' ' || COALESCE(se.last_name,'')), '') AS operator_name, r.import_id, r.import_row, r.import_column, r.import_operator, r.voided_at, r.void_reason FROM qc_results r JOIN qc_control_lots l ON r.control_lot_id = l.id LEFT JOIN staff_employees se ON se.id = r.operator_staff_employee_id WHERE r.lab_id = ? AND " + NOT_TAKEN_BACK("r.");
+    let sql = "SELECT r.id, r.lab_id, r.control_lot_id, r.instrument, r.map_instrument_id, r.result_value, r.result_date, r.run_time, r.accepted_for_reporting, r.created_at, l.analyte, l.lot_number, l.level, r.operator_staff_employee_id, NULLIF(TRIM(COALESCE(se.first_name,'') || ' ' || COALESCE(se.last_name,'')), '') AS operator_name, r.import_id, r.import_row, r.import_column, r.import_operator, r.api_submission_id, r.voided_at, r.void_reason FROM qc_results r JOIN qc_control_lots l ON r.control_lot_id = l.id LEFT JOIN staff_employees se ON se.id = r.operator_staff_employee_id WHERE r.lab_id = ? AND " + NOT_TAKEN_BACK("r.");
     // BUG-198: a voided run is listed, marked voided (a corrective action on it can still be closed out there), under All results only.
     // The two lists of what needs attention hold runs that count.
     if (status === "with_violation" || status === "missing_ca") sql += " AND " + LIVE_RUN("r.");
@@ -5597,6 +5606,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const nByR: Record<number, any[]> = {};
     for (const n of rNotes) (nByR[n.qc_result_id] = nByR[n.qc_result_id] || []).push(n);
     const imports = importsOf(sqlite, req.scope.labId, results);
+    const feedViaApi = apiOriginsOf(sqlite, req.scope.labId, results); // B27: received through the API, with the key's name
     const months = signedMonths(sqlite, req.scope.labId, results.map(r => r.control_lot_id));
     let enriched = results.map(r => ({
       ...r,
@@ -5604,6 +5614,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       corrective_actions: cByR[r.id] || [],
       notes: nByR[r.id] || [],
       imported: r.import_id ? imports.get(r.import_id) ?? null : null,
+      api: feedViaApi.get(r.id) ?? null,
       added_after_review: r.voided_at ? null : addedAfterReview(months, r),
     }));
     if (status === "with_violation") {
@@ -37868,6 +37879,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // No foreign key to labs either; above the block below for the same reason.
       sqlite.prepare("DELETE FROM api_key_labs WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM api_key_uses WHERE lab_id = ?").run(id);
+      // B27: QC results received through the API in this lab, and their submissions (no foreign key to labs either).
+      sqlite.prepare("DELETE FROM qc_api_results WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM qc_api_submissions WHERE lab_id = ?").run(id);
       // Defensive: clear every lab-scoped child of labs before deleting the lab.
       // These are all no-ops here (the 409 guard above rejects any non-empty lab),
       // but they make this DELETE FROM labs safe by construction and keep the

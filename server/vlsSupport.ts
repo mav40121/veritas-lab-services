@@ -72,6 +72,9 @@ const ALWAYS: Record<string, string> = {
   // Support sets up an import's mapping and names; the laboratory puts the runs on its record, takes them back, and chooses its allowable errors.
   "POST /api/labs/:labId/qc/file-imports": "import QC results",
   "POST /api/labs/:labId/qc/file-imports/:id/undo": "take back a QC import",
+  // B27: QC results received through the API: storing the waiting ones and taking a submission back are the lab's own, as an import is.
+  "POST /api/labs/:labId/qc/api-results/match": "store QC results received through the API",
+  "POST /api/labs/:labId/qc/api-submissions/:id/take-back": "take back QC results received through the API",
   "PUT /api/labs/:labId/qc/sigma/allowable-error": "set an allowable error",
   // B16b outside training (server/outsideTraining.ts): a certificate file carries the uploader's word that it holds no patient information,
   // and loading people's training records from a file, or taking a load back, is the laboratory's own work.
