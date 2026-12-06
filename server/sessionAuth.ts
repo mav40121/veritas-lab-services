@@ -54,25 +54,32 @@ export function checkAuthToken(sqlite: any, raw: string): TokenCheck {
   if (!Number.isInteger(userId) || userId <= 0) return { ok: false, code: "invalid" };
   if (p.purpose) return { ok: false, code: "not_a_session" };
   if (p.isDemo === true) return { ok: true, userId, sid: null, kind: "demo", isDemo: true };
-  if (typeof p.sid === "string" && p.sid) {
-    const row = sqlite
-      .prepare("SELECT is_active, last_active FROM user_sessions WHERE session_token = ? AND user_id = ?")
-      .get(p.sid, userId) as { is_active: number; last_active: string | null } | undefined;
-    if (row && Number(row.is_active) === 1) {
-      // System security settings (server/securityPolicy.ts): a session idle longer than the owner's
-      // limit ends here. last_active is stamped at most once a minute (touchSession), so the limit
-      // can fire up to a minute early, never late. The browser's own idle timer usually acts first.
-      const idle = effectivePolicy(sqlite, userId).idleMinutes;
-      const last = Date.parse(row.last_active || "");
-      if (idle && Number.isFinite(last) && Date.now() - last > idle * 60_000) {
-        endSessions(sqlite, userId, { reason: "idle", onlySid: p.sid });
-        return { ok: false, code: "session_ended", reason: "idle", idleMinutes: idle };
-      }
-      return { ok: true, userId, sid: p.sid, kind: "session", isDemo: false };
-    }
-    return { ok: false, code: "session_ended" };
-  }
+  if (typeof p.sid === "string" && p.sid) return checkSessionRow(sqlite, userId, p.sid);
   if (p.svc === true || p.ci_sandbox === true) return { ok: true, userId, sid: null, kind: "service", isDemo: false };
+  return { ok: false, code: "session_ended" };
+}
+
+/**
+ * One sign-in session's own rule: its row is active and it hasn't sat idle past the owner's limit (an idle one is ended
+ * here). checkAuthToken asks it for every session token; a training video's signed address asks it for the session it was
+ * made for (server/trainingVideos.ts), so the two can't drift.
+ */
+export function checkSessionRow(sqlite: any, userId: number, sid: string): TokenCheck {
+  const row = sqlite
+    .prepare("SELECT is_active, last_active FROM user_sessions WHERE session_token = ? AND user_id = ?")
+    .get(sid, userId) as { is_active: number; last_active: string | null } | undefined;
+  if (row && Number(row.is_active) === 1) {
+    // System security settings (server/securityPolicy.ts): a session idle longer than the owner's
+    // limit ends here. last_active is stamped at most once a minute (touchSession), so the limit
+    // can fire up to a minute early, never late. The browser's own idle timer usually acts first.
+    const idle = effectivePolicy(sqlite, userId).idleMinutes;
+    const last = Date.parse(row.last_active || "");
+    if (idle && Number.isFinite(last) && Date.now() - last > idle * 60_000) {
+      endSessions(sqlite, userId, { reason: "idle", onlySid: sid });
+      return { ok: false, code: "session_ended", reason: "idle", idleMinutes: idle };
+    }
+    return { ok: true, userId, sid, kind: "session", isDemo: false };
+  }
   return { ok: false, code: "session_ended" };
 }
 

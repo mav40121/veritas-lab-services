@@ -149,6 +149,7 @@ const GettingStartedPage = lazy(() => import("@/pages/GettingStartedPage"));
 const AccountSettingsPage = lazy(() => import("@/pages/AccountSettingsPage"));
 const VeritaAssurePage = lazy(() => import("@/pages/VeritaAssurePage"));
 const LearnPage = lazy(() => import("@/pages/LearnPage"));
+const TrainingVideosPage = lazy(() => import("@/pages/TrainingVideosPage"));
 const AdminReportPage = lazy(() => import("@/pages/AdminReportPage"));
 const JoinPage = lazy(() => import("@/pages/JoinPage"));
 const VerifyEmailPage = lazy(() => import("@/pages/VerifyEmailPage"));
@@ -579,6 +580,8 @@ function AppContent() {
           <Route path="/roadmap" component={RoadmapPage} />
           <Route path="/veritaassure" component={VeritaAssurePage} />
           <Route path="/learn" component={LearnPage} />
+          {/* The narrated training videos, signed in; a paid lab's members play them (server/trainingVideos.ts). */}
+          <Route path="/training-videos" component={TrainingVideosPage} />
           {/* Operations folded into the unified /veritaassure suite page. Server
               301s /operations (server/index.ts); this covers in-app SPA nav. */}
           <Route path="/operations">{() => <Redirect to="/veritaassure" />}</Route>

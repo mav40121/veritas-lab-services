@@ -14,3 +14,7 @@ qa-screens/
 
 # integration-test throwaway db
 .tmp-signup-gating.db
+
+# The narrated training videos live on the server volume only (server/trainingVideos.ts), never in this public repo.
+training-videos/
+.tmp-*-videos/

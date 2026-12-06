@@ -10,10 +10,12 @@ const check = (n, c) => { if (c) { pass++; console.log("PASS  " + n); } else { f
 
 // ── A) Request log (identical to server/logRedact.ts): no response body, and no credential in the path ──
 const TOKEN_IN_PATH = /^(\/api\/(?:surveyor|public\/policy-share|public\/vendor-pm|seats\/invite|pdf|zip|export-all\/file|scheduling\/booking)\/)[^/]+/;
-const requestLogLine = (method, path, status, ms) => `${method} ${path.replace(TOKEN_IN_PATH, "$1[REDACTED]")} ${status} in ${ms}ms`;
+const TOKEN_IN_QUERY = /^(\/api\/training-videos\/[^/?]+\/(?:stream|poster))\?.*$/;
+const requestLogLine = (method, path, status, ms) => `${method} ${path.replace(TOKEN_IN_PATH, "$1[REDACTED]").replace(TOKEN_IN_QUERY, "$1?[REDACTED]")} ${status} in ${ms}ms`;
 check("the log line masks a token in the path", requestLogLine("GET", "/api/surveyor/TOK/policies", 200, 5) === "GET /api/surveyor/[REDACTED]/policies 200 in 5ms");
 check("the log line masks a document share link token", requestLogLine("GET", "/api/public/policy-share/TOK/file", 200, 5) === "GET /api/public/policy-share/[REDACTED]/file 200 in 5ms");
 check("the log line masks a vendor signing link token", requestLogLine("POST", "/api/public/vendor-pm/TOK/sign", 201, 5) === "POST /api/public/vendor-pm/[REDACTED]/sign 201 in 5ms");
+check("the log line masks a training video's signed address", requestLogLine("GET", "/api/training-videos/meet-veritaassure/stream?t=1.2.abc.SIG", 206, 5) === "GET /api/training-videos/meet-veritaassure/stream?[REDACTED] 206 in 5ms");
 check("the log line leaves other paths alone", requestLogLine("GET", "/api/labs/3/members", 200, 5) === "GET /api/labs/3/members 200 in 5ms");
 
 // ── B) Login rate limiter (mirror of server/routes.ts, now injectable) ─────

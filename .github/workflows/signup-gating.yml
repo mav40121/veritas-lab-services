@@ -442,6 +442,10 @@ jobs:
         # B28: the vendor's technician signs an entry through a one-time link (hash only, 7 days, once, revocable, rate limited); the page
         # shows that entry alone; the lab accepts with its password; the setting keeps a vendor PM waiting until the vendor signs.
         run: npm run test:vendor-pm-signing
+      - name: Run narrated training videos integration test
+        # TV1: the admin upload (header only, MP4 by its bytes, 50 MB, dry run unless apply, replace keeps the row, one audit row each);
+        # signed addresses only for a paid lab's members and Veritas support; the stream's 206 and its one 404 for every refusal.
+        run: npm run test:training-videos
       - name: Run VeritaMaintain schedule migration integration test
         # Booting on a database from before schedules moves no due date and gives each instrument its first schedule once.
         run: npm run test:maintain-schedule-migration

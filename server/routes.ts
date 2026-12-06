@@ -44288,6 +44288,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerPolicyShareLinkRoutes(app, {
     sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, frontendUrl: FRONTEND_URL,
   });
+  // The narrated training videos, for paying customers only: admin upload, the list with signed addresses, the stream (server/trainingVideos.ts).
+  const { registerTrainingVideoRoutes } = await import("./trainingVideos");
+  registerTrainingVideoRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, adminSecret: ADMIN_SECRET });
 
   // ── Phase 7: new-version upload + history + search ─────────────────────
 
