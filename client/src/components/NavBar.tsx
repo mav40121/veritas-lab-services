@@ -5,7 +5,7 @@ import { useAuth } from "@/components/AuthContext";
 import { useIsStaffLogin } from "@/hooks/useStaffLogin";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Sun, Moon, Menu, X, ChevronDown, FlaskConical, TestTube, User, LogOut, LayoutDashboard, Play, ListChecks, ShieldCheck, Gauge, Newspaper } from "lucide-react";
+import { Sun, Moon, Menu, X, ChevronDown, FlaskConical, TestTube, User, LogOut, LayoutDashboard, Play, PlayCircle, ListChecks, ShieldCheck, Gauge, Newspaper } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { LabSwitcher, LabSwitcherMobile } from "@/components/LabSwitcher";
@@ -114,6 +114,8 @@ const mobileResourcesLinks: { href: string; label: string }[] = [
   { href: "/roadmap", label: "Roadmap" },
   { href: "/faq", label: "FAQ" },
 ];
+// Signed in only: the narrated training videos (server/trainingVideos.ts), after Video Library.
+const trainingVideosLink = { href: "/training-videos", label: "Training Videos" };
 const mobileFooterLinks: { href: string; label: string }[] = [
   { href: "/contact", label: "Contact" },
 ];
@@ -312,7 +314,7 @@ export function NavBar() {
             <DropdownMenuTrigger asChild>
               <button className={cn(
                 "flex items-center gap-1 px-2 py-1.5 rounded-md text-sm font-medium transition-colors",
-                ["/learn","/resources","/faq","/book","/study-guide","/roadmap","/getting-started"].some(p => location.startsWith(p))
+                ["/learn","/training-videos","/resources","/faq","/book","/study-guide","/roadmap","/getting-started"].some(p => location.startsWith(p))
                   ? "text-foreground bg-secondary"
                   : "text-muted-foreground hover:text-foreground hover:bg-secondary"
               )}>
@@ -330,6 +332,17 @@ export function NavBar() {
                   </div>
                 </Link>
               </DropdownMenuItem>
+              {isLoggedIn && (
+                <DropdownMenuItem asChild>
+                  <Link href="/training-videos" className="flex items-start gap-2 py-2" data-testid="nav-training-videos">
+                    <PlayCircle size={15} className="mt-0.5 text-primary shrink-0" />
+                    <div>
+                      <div className="text-sm font-medium">Training Videos</div>
+                      <div className="text-xs text-muted-foreground">Narrated walkthroughs for subscribers</div>
+                    </div>
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem asChild>
                 <Link href="/getting-started" className="flex items-start gap-2 py-2">
                   <ListChecks size={15} className="mt-0.5 text-primary shrink-0" />
@@ -509,7 +522,7 @@ export function NavBar() {
               label="Resources"
               expanded={mobileExpanded.has("res")}
               onToggle={() => toggleMobileGroup("res")}
-              links={mobileResourcesLinks}
+              links={isLoggedIn ? [mobileResourcesLinks[0], trainingVideosLink, ...mobileResourcesLinks.slice(1)] : mobileResourcesLinks}
               onLinkClick={closeMobile}
             />
             </>)}

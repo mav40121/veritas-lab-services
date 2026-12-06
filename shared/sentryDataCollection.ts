@@ -30,10 +30,11 @@ export function sentryBreadcrumbFilter<T extends { category?: string; message?: 
 
 // An error report also carries the web address of the request or page. Some addresses hold a credential in the query or
 // the path (an invite, reset, surveyor or document share link, a vendor's signing link, a one-time PDF or zip, an export file, a
-// booking), so it is masked.
+// booking, a training video's signed address), so it is masked.
 export function maskTokenInAddress(address: string): string {
   return address
     .replace(/([?&][a-z_]*token=)[^&#\s]+/gi, "$1[REDACTED]")
+    .replace(/(\/training-videos\/[^/?#\s]+\/(?:stream|poster)\?)[^#\s]*/gi, "$1[REDACTED]")
     .replace(/(\/(?:surveyor|policy|public\/policy-share|vendor-pm|public\/vendor-pm|seats\/invite|pdf|zip|export-all\/file|scheduling\/booking)\/)[^/?#\s]+/gi, "$1[REDACTED]");
 }
 

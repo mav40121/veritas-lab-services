@@ -401,6 +401,8 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   ecfr_clia_alerts: exclude("Veritas system monitoring (which eCFR changes were emailed to Veritas)."),
   nightly_snapshots: exclude("Daily counts Veritas derives from the records; the records themselves are exported."),
   pt_vendor_programs: exclude(REFERENCE),
+  // TV1 (server/trainingVideos.ts): Veritas's narrated training videos, one row per video; no lab, no person.
+  training_videos: exclude("Veritas Lab Services training content (the narrated videos), the same for every lab; not the lab's records."),
   state_lab_licensure_registry: exclude(REFERENCE),
 };
 

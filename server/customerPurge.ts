@@ -163,6 +163,7 @@ export const PURGE_EXCLUDED: Record<string, PurgeRule> = {
   ecfr_clia_alerts: retain(MONITORING),
   nightly_snapshots: del(`user_id ${IN("accounts")}`),
   pt_vendor_programs: retain(REFERENCE),
+  training_videos: retain("Veritas Lab Services training content (the narrated videos); no lab, no person. Kept."),
   state_lab_licensure_registry: retain(REFERENCE),
 };
 

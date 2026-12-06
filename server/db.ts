@@ -11778,3 +11778,37 @@ try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_results_lab_status ON q
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_results_run ON qc_api_results(qc_result_id)`); } catch {}
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_qc_api_results_sender ON qc_api_results(lab_id, sender_id)`); } catch {}
 try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_qc_api_results_sender ON qc_api_results(lab_id, sender_id) WHERE sender_id IS NOT NULL AND status IN ('stored', 'waiting', 'taken_back')`); } catch {}
+// The narrated training videos (TV1, 2026-12-06; server/trainingVideos.ts). One row per video; the file itself is on the volume
+// in TRAINING_VIDEO_ROOT (default /data/training-videos), never in the database or the repo, and no off-site copy takes it (it
+// is uploaded again from OneDrive). Veritas's own content, not any lab's: no lab_id, no person. NEW DB TABLE RULE: CREATE +
+// PRAGMA-checked ALTERs below.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS training_videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    description TEXT,
+    module_key TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    duration_seconds REAL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL DEFAULT '',
+    file_name TEXT NOT NULL DEFAULT '',
+    poster_file TEXT,
+    poster_sha256 TEXT,
+    poster_type TEXT,
+    uploaded_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+{
+  const have = (sqlite.prepare("PRAGMA table_info(training_videos)").all() as { name: string }[]).map((c) => c.name);
+  const required: Array<[string, string]> = [
+    ["title", "TEXT NOT NULL DEFAULT ''"], ["description", "TEXT"], ["module_key", "TEXT"], ["sort_order", "INTEGER NOT NULL DEFAULT 0"],
+    ["duration_seconds", "REAL"], ["size_bytes", "INTEGER NOT NULL DEFAULT 0"], ["sha256", "TEXT NOT NULL DEFAULT ''"],
+    ["file_name", "TEXT NOT NULL DEFAULT ''"], ["poster_file", "TEXT"], ["poster_sha256", "TEXT"], ["poster_type", "TEXT"], ["uploaded_at", "TEXT"],
+    ["created_at", "TEXT"],
+  ];
+  for (const [c, ddl] of required) if (!have.includes(c)) { try { sqlite.exec(`ALTER TABLE training_videos ADD COLUMN ${c} ${ddl}`); } catch {} }
+}
+try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_training_videos_slug ON training_videos(slug)`); } catch {}

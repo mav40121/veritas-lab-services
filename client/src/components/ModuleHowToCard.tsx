@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, X, Info, CheckCircle2, Circle } from "lucide-react";
+import { Link } from "wouter";
+import { ChevronDown, ChevronUp, X, Info, CheckCircle2, Circle, PlayCircle } from "lucide-react";
 import { stepKeysForModule } from "@/lib/gettingStartedContent";
+import { useAuth } from "@/components/AuthContext";
+import { TRAINING_VIDEO_TEXT, type TrainingVideoList } from "@shared/trainingVideos";
 
 // Phase B of the in-app Getting Started (parking lot #79, 2026-10-07): the
 // module card shows live progress on the system-path steps that belong to the
@@ -67,6 +70,11 @@ export function ModuleHowToCard({
   const gsUrl = labId && stepKeys.length > 0 ? `/api/labs/${labId}/getting-started` : "";
   const { data: gs } = useQuery<GettingStartedPayload>({ queryKey: [gsUrl], enabled: !!gsUrl });
   const progress = gs ? gs.phases.flatMap((p) => p.steps).filter((s) => stepKeys.includes(s.key)) : [];
+  // The narrated walkthrough (server/trainingVideos.ts): a reader allowed to watch gets a link when this module has one.
+  // Same query key as the Training videos page, which asks again on open for fresh addresses.
+  const { isLoggedIn } = useAuth();
+  const { data: tv } = useQuery<TrainingVideoList>({ queryKey: ["/api/training-videos"], enabled: isLoggedIn });
+  const hasWalkthrough = !!tv?.canWatch && tv.videos.some((v) => v.moduleKey === moduleKey);
 
   if (dismissed) return null;
 
@@ -126,6 +134,16 @@ export function ModuleHowToCard({
                 <source src={`/tutorials/${videoStem}.mp4`} type="video/mp4" />
               </video>
             </div>
+          )}
+          {hasWalkthrough && (
+            <Link
+              href={`/training-videos?module=${encodeURIComponent(moduleKey)}`}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold hover:underline"
+              style={{ color: accent }}
+              data-testid="module-howto-walkthrough"
+            >
+              <PlayCircle size={15} className="shrink-0" aria-hidden="true" /> {TRAINING_VIDEO_TEXT.cardLink}
+            </Link>
           )}
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: accent }}>
