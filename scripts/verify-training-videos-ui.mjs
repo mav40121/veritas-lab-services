@@ -90,6 +90,7 @@ try {
   const players = await p1.getByTestId("training-video-player").count();
   const text1 = await p1.getByTestId("training-videos-page").innerText();
   check("T1. the paying owner sees both videos, each with a player, its length and description", cards === 2 && players === 2 && text1.includes("VeritaMap® part 1 - a test clip") && text1.includes("0:06") && text1.includes("A six-second test clip"), `${cards} cards, ${players} players`);
+  check("T1. the players load nothing until play is pressed (preload none), so the page holds no stream open", await p1.evaluate(() => Array.from(document.querySelectorAll("video")).every((v) => v.preload === "none")));
   const streamStatuses = [];
   p1.on("response", (r) => { if (r.url().includes("/stream?")) streamStatuses.push(r.status()); });
   const played = await p1.evaluate(async () => {
@@ -168,6 +169,7 @@ try {
   const link = p5.getByTestId("module-howto-walkthrough");
   const linkShown = await link.waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
   check("T5. the VeritaMap® card shows 'Watch the full walkthrough' to the paying owner", linkShown && (await link.innerText()).includes("Watch the full walkthrough"));
+  check("T5. ... from the summary alone: the module page set no video cookie and holds no address", !(await c5.cookies()).some((c) => c.name === "vls_tv") && !(await p5.content()).includes("/stream?"));
   await p5.getByTestId("module-howto-card").screenshot({ path: path.join(OUT, "tv1-module-card-light.png") });
   console.log(`INFO  screenshot ${path.join(OUT, "tv1-module-card-light.png").replace(/\\/g, "/")}`);
   if (linkShown) {

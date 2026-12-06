@@ -7,7 +7,8 @@ Upload the narrated training videos (TV1, 2026-12-06; server/trainingVideos.ts) 
   python scripts/training-videos-upload.py "<folder>" --apply --base URL       uploads (a local server)
   python scripts/training-videos-upload.py "<folder>" --apply --base https://www.veritaslabservices.com --go   production
 
-Any --base that isn't this computer (localhost, 127.0.0.1, ::1) also needs --go. The admin secret comes from the ADMIN_SECRET
+Any --base that isn't this computer (localhost, 127.0.0.1, ::1) also needs --go and must be https, and a redirect is never
+followed (it would carry the admin secret header elsewhere): the upload fails and stops. The admin secret comes from the ADMIN_SECRET
 environment variable and is never printed. Each .mp4 is read for its bytes, SHA-256, duration (OpenCV) and one poster frame
 (OpenCV, a tenth of the way in, encoded as JPEG in memory); nothing is written to disk and no video is changed.
 
@@ -155,21 +156,35 @@ def length(seconds):
     return f"{t // 60}:{t % 60:02d}"
 
 
-def main():
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is never followed: following one would carry the x-admin-secret header to wherever it points."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises HTTPError with the 3xx code, and the upload fails
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Upload the narrated training videos (dry run unless --apply).")
     ap.add_argument("folder")
     ap.add_argument("--base", default="http://127.0.0.1:5290", help="server address (default a local server)")
     ap.add_argument("--apply", action="store_true", help="upload and keep (apply: true)")
     ap.add_argument("--check", action="store_true", help="send each video for the server's own dry run (apply: false)")
     ap.add_argument("--go", action="store_true", help="required when --base isn't this computer")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
     sending = args.apply or args.check
-    host = urllib.parse.urlparse(args.base).hostname or ""
+    parsed = urllib.parse.urlparse(args.base)
+    host = parsed.hostname or ""
     if sending and host not in LOCAL_HOSTS and not args.go:
         print(f"REFUSED  {args.base} isn't this computer; add --go to send to it.")
+        return 2
+    if sending and host not in LOCAL_HOSTS and parsed.scheme != "https":
+        print(f"REFUSED  {args.base} isn't https; the admin secret only goes to another computer over https.")
         return 2
     secret = os.environ.get("ADMIN_SECRET", "")
     if sending and not secret:
@@ -218,10 +233,13 @@ def main():
         req = urllib.request.Request(args.base.rstrip("/") + "/api/admin/training-videos", data=body, method="POST",
                                      headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "x-admin-secret": secret})
         try:
-            with urllib.request.urlopen(req, timeout=300) as r:
+            with OPENER.open(req, timeout=300) as r:
                 out = json.loads(r.read().decode("utf-8"))
                 print(f"OK    {line} | {r.status} {out.get('action')}{' (dry run)' if out.get('dryRun') else ''}")
         except urllib.error.HTTPError as e:
+            if 300 <= e.code < 400:
+                print(f"FAIL  {line} | {e.code} redirect to {e.headers.get('Location', '?')} not followed; stopping (check --base)")
+                return 1
             try:
                 out = json.loads(e.read().decode("utf-8"))
             except Exception:

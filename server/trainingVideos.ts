@@ -22,11 +22,16 @@
 // session and an expiry about 4 hours on. Not one-time: a video makes many Range requests. The same answer sets an HttpOnly,
 // SameSite=Strict cookie (Path=/api/training-videos) signed over the user and the session tag, so an address copied out of the
 // browser that asked for it opens nothing. GET /api/training-videos/:slug/stream?t=... checks the signature, the expiry, the
-// cookie, that the session is still signed in, and the person's paid reach again, then sends the file with Range (206),
-// `Cache-Control: private, no-store`, no attachment disposition and `X-Content-Type-Options: nosniff`. A wrong slug, a bad,
-// tampered or expired address, another person's address, a signed-out session and a person who no longer qualifies all get
-// the one identical 404. The address is masked in the request log (server/logRedact.ts) and in error reports
-// (shared/sentryDataCollection.ts). No per-view logging beyond the normal request log.
+// cookie, that the session is still signed in under the sign-in check's own rule (sessionAuth.ts checkSessionRow, idle limit
+// included; a stream request counts as activity), and the person's paid reach again, then sends the file with Range (206),
+// `Cache-Control: private, no-store`, no attachment disposition and `X-Content-Type-Options: nosniff`, through pipeline() so the
+// file closes when the viewer drops the request. A wrong slug, a bad, tampered or expired address, another person's address, a
+// signed-out or idle session and a person who no longer qualifies all get the one identical 404. One person holds at most
+// MAX_STREAMS_PER_USER (4) video streams at once (429 with Retry-After). The module cards ask GET /api/training-videos/summary
+// (can this reader watch, which modules have videos), which gives no address and no cookie. The address is masked in the
+// request log (server/logRedact.ts) and in error reports (shared/sentryDataCollection.ts). No per-view logging beyond the
+// normal request log. The routes stay off, with an error in the log, if the video folder overlaps a folder the document
+// backup copies (backupOverlap).
 //
 // Admin (header `x-admin-secret` only): POST /api/admin/training-videos (multipart: one video, an optional poster, its fields;
 // an MP4 by its bytes; 50 MB; a dry run unless apply is true; the same slug again replaces the file and keeps the row; one
@@ -37,12 +42,16 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { pipeline } from "stream";
+import { checkSessionRow, touchSession } from "./sessionAuth";
+import { defaultRoots } from "./fileBackup";
 import {
   TRAINING_VIDEO_MODULE_KEYS,
   TRAINING_VIDEO_SLUG,
   isTrainingVideoPlan,
   type TrainingVideoItem,
   type TrainingVideoList,
+  type TrainingVideoSummary,
 } from "../shared/trainingVideos";
 import { laterExpiry, orgSubscriptionExpiryForLab } from "./organizationBilling";
 
@@ -52,6 +61,9 @@ export const MAX_POSTER_BYTES = 2 * 1024 * 1024;
 export const ADDRESS_TTL_SECONDS = 4 * 60 * 60;
 export const TRAINING_VIDEO_COOKIE = "vls_tv";
 const COOKIE_PATH = "/api/training-videos";
+/** Video streams one person may hold open at once; more answer 429 with Retry-After (posters aren't counted: small, quick). */
+export const MAX_STREAMS_PER_USER = 4;
+const RETRY_AFTER_SECONDS = 5;
 // Stop before the volume fills: the database lives on the same volume (server/veritadcBulkLoad.ts keeps the same margin).
 const MIN_FREE_BYTES = 100 * 1024 * 1024;
 const NOT_FOUND = { error: "Not found" };
@@ -201,6 +213,8 @@ export function readAddress(token: unknown, slug: string, now = Date.now()): { u
 }
 
 const cookieValue = (userId: number, tag: string) => `${userId}.${tag}.${mac(`training-video-cookie|v1|${userId}|${tag}`)}`;
+/** The cookie's value for a person and session tag (the list sets it; exported for the integration test). */
+export const trainingVideoCookieValue = cookieValue;
 
 function readCookie(req: any): string | null {
   const raw = String(req.headers?.cookie || "");
@@ -215,10 +229,15 @@ function isHttps(req: any): boolean {
   return !!req.secure || String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
 }
 
-/** Whether the session the address was made for is still signed in. */
-function sessionStillOn(sqlite: any, userId: number, tag: string): boolean {
+/**
+ * The session the address was made for, while it is still signed in under the same rule as every signed-in request
+ * (server/sessionAuth.ts checkSessionRow: active, and not idle past the owner's limit, which ends it). Null otherwise.
+ */
+function liveSession(sqlite: any, userId: number, tag: string): string | null {
   const rows = sqlite.prepare("SELECT session_token FROM user_sessions WHERE user_id = ? AND is_active = 1").all(userId) as { session_token: string }[];
-  return rows.some((r) => !!r.session_token && sessionTag(r.session_token) === tag);
+  const sid = rows.find((r) => !!r.session_token && sessionTag(r.session_token) === tag)?.session_token;
+  if (!sid) return null;
+  return checkSessionRow(sqlite, userId, sid).ok ? sid : null;
 }
 
 // ── Rows ─────────────────────────────────────────────────────────────────────
@@ -249,7 +268,23 @@ const publicItem = (r: Row): TrainingVideoItem => ({
 
 // ── The file, with Range ─────────────────────────────────────────────────────
 
-function sendStored(req: any, res: any, file: string, mime: string): void {
+// Open video streams per person (the cap), and every file this module has open (so a test can see each one closed).
+const openStreams = new Map<number, number>();
+const openFiles = new Set<fs.ReadStream>();
+export function trainingStreamStats(): { open: number; byUser: Record<string, number>; filesOpen: number } {
+  let open = 0;
+  const byUser: Record<string, number> = {};
+  openStreams.forEach((n, u) => { open += n; byUser[String(u)] = n; });
+  return { open, byUser, filesOpen: openFiles.size };
+}
+const openFor = (userId: number) => openStreams.get(userId) || 0;
+
+/**
+ * Sends the file (or one byte range of it). pipeline() closes the file whenever the response ends, finished or not (a
+ * viewer seeking, a preload cut short, a page left), so no file handle outlives its request. `countFor` is the person
+ * a video stream counts against; null for a poster.
+ */
+function sendStored(req: any, res: any, file: string, mime: string, countFor: number | null): void {
   let size: number;
   try {
     size = fs.statSync(file).size;
@@ -288,8 +323,20 @@ function sendStored(req: any, res: any, file: string, mime: string): void {
     return;
   }
   const stream = fs.createReadStream(file, { start, end });
-  stream.on("error", () => res.destroy());
-  stream.pipe(res);
+  stream.on("open", () => openFiles.add(stream));
+  stream.on("close", () => openFiles.delete(stream));
+  if (countFor != null) openStreams.set(countFor, openFor(countFor) + 1);
+  let released = false;
+  pipeline(stream, res, () => {
+    if (released) return;
+    released = true;
+    if (!stream.destroyed) stream.destroy();
+    if (countFor != null) {
+      const n = openFor(countFor) - 1;
+      if (n > 0) openStreams.set(countFor, n);
+      else openStreams.delete(countFor);
+    }
+  });
 }
 
 function noStore(res: any): void {
@@ -446,9 +493,35 @@ export async function uploadTrainingVideo(
   return { status: before ? 200 : 201, body: { dryRun: false, ...report, video: summary(next) } };
 }
 
+// ── The folder and the document backup ───────────────────────────────────────
+
+const norm = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+/** Whether one folder is the other or lies inside it. */
+export function foldersOverlap(a: string, b: string): boolean {
+  const x = norm(a);
+  const y = norm(b);
+  const inside = (p: string, q: string) => p === q || p.startsWith(q.endsWith(path.sep) ? q : q + path.sep);
+  return inside(x, y) || inside(y, x);
+}
+/** The document backup folder the video folder overlaps (server/fileBackup.ts defaultRoots), or null when they are apart. */
+export function backupOverlap(root: string = trainingVideoRoot()): string | null {
+  for (const r of defaultRoots()) if (foldersOverlap(root, r.dir)) return r.dir;
+  return null;
+}
+
 // ── Routes ───────────────────────────────────────────────────────────────────
 
-export function registerTrainingVideoRoutes(app: any, deps: { sqlite: () => any; authMiddleware: any; adminSecret: string | undefined }) {
+/**
+ * Registers the routes, or none of them when the video folder overlaps a folder the nightly document backup copies off-site
+ * (POLICY_STORAGE_ROOT inside it, or it inside POLICY_STORAGE_ROOT): the videos must never leave the volume that way. Says so
+ * in the log and returns false then.
+ */
+export function registerTrainingVideoRoutes(app: any, deps: { sqlite: () => any; authMiddleware: any; adminSecret: string | undefined }): boolean {
+  const clash = backupOverlap();
+  if (clash) {
+    console.error(`[training-videos] ERROR: the video folder (${trainingVideoRoot()}) overlaps the document backup folder (${clash}); the training video routes are off. Set TRAINING_VIDEO_ROOT to a folder apart from it.`);
+    return false;
+  }
   const upload = require("multer")({
     storage: require("multer").memoryStorage(),
     limits: { fileSize: MAX_VIDEO_BYTES, files: 2, fields: 20 },
@@ -498,12 +571,26 @@ export function registerTrainingVideoRoutes(app: any, deps: { sqlite: () => any;
     res.json({ videos: allRows(deps.sqlite()).map(publicItem) });
   });
 
+  const reachFor = (sqlite: any, req: any): WatchReach => {
+    const reach = trainingVideoReach(sqlite, Number(req.userId), { isDemo: !!req.isDemo });
+    return reach.canWatch && !req.sessionSid ? { canWatch: false, reason: "no_session" } : reach;
+  };
+
+  // GET /api/training-videos/summary (signed in): whether this reader can watch and which modules have a video, for the
+  // module cards. No address and no cookie: only the Training videos page asks for those.
+  app.get("/api/training-videos/summary", deps.authMiddleware, (req: any, res: any) => {
+    const sqlite = deps.sqlite();
+    noStore(res);
+    const modules = Array.from(new Set(allRows(sqlite).map((r) => r.module_key).filter((k): k is string => !!k)));
+    const body: TrainingVideoSummary = { canWatch: reachFor(sqlite, req).canWatch, modules };
+    res.json(body);
+  });
+
   // GET /api/training-videos (signed in): the list, and for a reader allowed to watch, the signed addresses and the cookie.
   app.get("/api/training-videos", deps.authMiddleware, (req: any, res: any) => {
     const sqlite = deps.sqlite();
     noStore(res);
-    let reach = trainingVideoReach(sqlite, Number(req.userId), { isDemo: !!req.isDemo });
-    if (reach.canWatch && !req.sessionSid) reach = { canWatch: false, reason: "no_session" };
+    const reach = reachFor(sqlite, req);
     const rows = allRows(sqlite);
     if (!reach.canWatch) {
       const body: TrainingVideoList = { canWatch: false, videos: rows.map((r) => ({ slug: r.slug, ...publicItem(r) })) };
@@ -530,34 +617,44 @@ export function registerTrainingVideoRoutes(app: any, deps: { sqlite: () => any;
     res.json(body);
   });
 
-  /** The row the address opens, or null for every reason it doesn't (all answered with the same 404). */
-  const opened = (req: any): Row | null => {
+  /** The row the address opens and whose it is, or null for every reason it doesn't (all answered with the same 404). */
+  const opened = (req: any): { row: Row; userId: number } | null => {
     const sqlite = deps.sqlite();
     const slug = String(req.params.slug || "");
     const addr = readAddress(req.query?.t, slug);
     if (!addr) return null;
     const cookie = readCookie(req);
     if (!cookie || !sameText(cookie, cookieValue(addr.userId, addr.tag))) return null;
-    if (!sessionStillOn(sqlite, addr.userId, addr.tag)) return null;
+    const sid = liveSession(sqlite, addr.userId, addr.tag);
+    if (!sid) return null;
     if (!trainingVideoReach(sqlite, addr.userId).canWatch) return null;
-    return rowBySlug(sqlite, slug) ?? null;
+    const row = rowBySlug(sqlite, slug);
+    if (!row) return null;
+    // Watching counts as activity, as any signed-in request does (stamped at most once a minute).
+    touchSession(sqlite, sid);
+    return { row, userId: addr.userId };
   };
 
   // GET /api/training-videos/:slug/stream?t=...: the video, with Range. No Content-Disposition, so it plays and never downloads.
   app.get("/api/training-videos/:slug/stream", (req: any, res: any) => {
     noStore(res);
-    const row = opened(req);
-    const file = row ? storedPath(row.file_name) : null;
-    if (!row || !file) return res.status(404).json(NOT_FOUND);
-    sendStored(req, res, file, "video/mp4");
+    const got = opened(req);
+    const file = got ? storedPath(got.row.file_name) : null;
+    if (!got || !file) return res.status(404).json(NOT_FOUND);
+    if (req.method !== "HEAD" && openFor(got.userId) >= MAX_STREAMS_PER_USER) {
+      res.setHeader("Retry-After", String(RETRY_AFTER_SECONDS));
+      return res.status(429).json({ error: "Too many videos are open at once. Close one and try again.", code: "TOO_MANY_STREAMS" });
+    }
+    sendStored(req, res, file, "video/mp4", got.userId);
   });
 
   // GET /api/training-videos/:slug/poster?t=...: the poster frame, on the same address.
   app.get("/api/training-videos/:slug/poster", (req: any, res: any) => {
     noStore(res);
-    const row = opened(req);
-    const file = row ? storedPath(row.poster_file) : null;
-    if (!row || !file || !row.poster_type) return res.status(404).json(NOT_FOUND);
-    sendStored(req, res, file, row.poster_type);
+    const got = opened(req);
+    const file = got ? storedPath(got.row.poster_file) : null;
+    if (!got || !file || !got.row.poster_type) return res.status(404).json(NOT_FOUND);
+    sendStored(req, res, file, got.row.poster_type, null);
   });
+  return true;
 }

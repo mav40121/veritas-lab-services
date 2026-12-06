@@ -29,7 +29,9 @@ function LengthTag({ seconds }: { seconds: number | null }) {
   );
 }
 
-// src on the element itself (not a <source> child), so a failed load fires the element's own error event.
+// src on the element itself (not a <source> child), so a failed load fires the element's own error event. preload="none":
+// nothing streams until the reader presses play, so a page of sixteen videos holds no streams open (the server caps them
+// at four per person); the length shown comes from the list.
 function VideoPlayer({ video, onFail }: { video: TrainingVideoItem; onFail: () => void }) {
   return (
     <video
@@ -37,7 +39,7 @@ function VideoPlayer({ video, onFail }: { video: TrainingVideoItem; onFail: () =
       src={video.streamUrl}
       controls
       playsInline
-      preload="metadata"
+      preload="none"
       controlsList="nodownload"
       poster={video.posterUrl || undefined}
       className="w-full aspect-video bg-black"

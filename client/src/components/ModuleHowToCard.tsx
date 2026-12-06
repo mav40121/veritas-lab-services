@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { ChevronDown, ChevronUp, X, Info, CheckCircle2, Circle, PlayCircle } from "lucide-react";
 import { stepKeysForModule } from "@/lib/gettingStartedContent";
 import { useAuth } from "@/components/AuthContext";
-import { TRAINING_VIDEO_TEXT, type TrainingVideoList } from "@shared/trainingVideos";
+import { TRAINING_VIDEO_TEXT, type TrainingVideoSummary } from "@shared/trainingVideos";
 
 // Phase B of the in-app Getting Started (parking lot #79, 2026-10-07): the
 // module card shows live progress on the system-path steps that belong to the
@@ -71,10 +71,10 @@ export function ModuleHowToCard({
   const { data: gs } = useQuery<GettingStartedPayload>({ queryKey: [gsUrl], enabled: !!gsUrl });
   const progress = gs ? gs.phases.flatMap((p) => p.steps).filter((s) => stepKeys.includes(s.key)) : [];
   // The narrated walkthrough (server/trainingVideos.ts): a reader allowed to watch gets a link when this module has one.
-  // Same query key as the Training videos page, which asks again on open for fresh addresses.
+  // The summary carries no address and sets no cookie; only the Training videos page asks for those.
   const { isLoggedIn } = useAuth();
-  const { data: tv } = useQuery<TrainingVideoList>({ queryKey: ["/api/training-videos"], enabled: isLoggedIn });
-  const hasWalkthrough = !!tv?.canWatch && tv.videos.some((v) => v.moduleKey === moduleKey);
+  const { data: tv } = useQuery<TrainingVideoSummary>({ queryKey: ["/api/training-videos/summary"], enabled: isLoggedIn });
+  const hasWalkthrough = !!tv?.canWatch && tv.modules.includes(moduleKey);
 
   if (dismissed) return null;
 

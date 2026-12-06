@@ -60,6 +60,13 @@ export interface TrainingVideoItem {
   posterUrl?: string | null;
 }
 
+/** GET /api/training-videos/summary: for the module cards; no address and no cookie. */
+export interface TrainingVideoSummary {
+  canWatch: boolean;
+  /** Module keys that have at least one video. */
+  modules: string[];
+}
+
 export interface TrainingVideoList {
   canWatch: boolean;
   /** When the addresses stop working (ISO), for a reader allowed to watch. */

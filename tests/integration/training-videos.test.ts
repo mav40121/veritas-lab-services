@@ -32,7 +32,12 @@ import { purgeRule, unruledTables } from "../../server/customerPurge";
 import { defaultRoots } from "../../server/fileBackup";
 import { redactPath, requestLogLine } from "../../server/logRedact";
 import { maskTokenInAddress } from "../../shared/sentryDataCollection";
-import { mp4Info, signAddress, trainingVideoRoot } from "../../server/trainingVideos";
+import {
+  MAX_STREAMS_PER_USER, backupOverlap, foldersOverlap, mp4Info, registerTrainingVideoRoutes, sessionTag, signAddress,
+  trainingStreamStats, trainingVideoCookieValue, trainingVideoRoot,
+} from "../../server/trainingVideos";
+import { POLICY_STORAGE_ROOT } from "../../server/veritapolicyApproval";
+import { clearPolicyCache } from "../../server/securityPolicy";
 import { TRAINING_VIDEO_PLANS, TRAINING_VIDEO_TEXT } from "../../shared/trainingVideos";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
@@ -51,15 +56,20 @@ const box = (type: string, payload: Buffer) => {
   head.write(type, 4, "latin1");
   return Buffer.concat([head, payload]);
 };
-function makeMp4(seconds: number, fill: number, brand = "isom"): Buffer {
+function makeMp4(seconds: number, fill: number, brand = "isom", mdatBytes = 4000): Buffer {
   const ftyp = box("ftyp", Buffer.concat([Buffer.from(brand, "latin1"), Buffer.from([0, 0, 2, 0]), Buffer.from("isomiso2mp41", "latin1")]));
   const mvhd = Buffer.alloc(100);
   mvhd.writeUInt32BE(1000, 12); // timescale
   mvhd.writeUInt32BE(Math.round(seconds * 1000), 16); // duration
   const moov = box("moov", box("mvhd", mvhd));
-  const mdat = box("mdat", Buffer.alloc(4000, fill));
+  const mdat = box("mdat", Buffer.alloc(mdatBytes, fill));
   return Buffer.concat([ftyp, moov, mdat]);
 }
+const waitFor = async (cond: () => boolean, ms = 4000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (cond()) return true; await new Promise((r) => setTimeout(r, 25)); }
+  return cond();
+};
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 1)]);
 const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
@@ -319,6 +329,98 @@ async function main() {
     const resolved = path.resolve(ROOT);
     check("5b. the document backup (server/fileBackup.ts) doesn't take the video folder", defaultRoots().every((r) => { const d = path.resolve(r.dir); return d !== resolved && !resolved.startsWith(d + path.sep) && !d.startsWith(resolved + path.sep); }));
     check("5c. the table is classified: left out of Download all records, kept by the customer purge", EXPORT_TABLES.training_videos?.scope.kind === "exclude" && purgeRule("training_videos")?.kind === "retain" && unclassifiedTables(sqlite).length === 0 && unruledTables(sqlite).length === 0, [...unclassifiedTables(sqlite), ...unruledTables(sqlite)].join(", "));
+
+    // ── 6. Security review 2026-12-06, item 1: a dropped request closes its file ──
+    const BIG = makeMp4(12, 0x44, "isom", 8 * 1024 * 1024);
+    const upBig = await upload({ slug: "made-up-long-walkthrough", title: "A made-up long walkthrough", description: "Eight made-up megabytes.", moduleKey: "veritacheck", order: "3", apply: "true" }, { video: BIG });
+    const l6 = await list(A.token);
+    const ck6 = cookieOf(l6);
+    const bigUrl = l6.body.videos.find((v: any) => v.slug === "made-up-long-walkthrough").streamUrl as string;
+    check("6. setup: an 8 MB made-up video, no stream or file open yet", upBig.status === 201 && trainingStreamStats().open === 0 && trainingStreamStats().filesOpen === 0, `${upBig.status} ${JSON.stringify(trainingStreamStats())}`);
+    const hold = async (url: string, cookie: string) => {
+      const ac = new AbortController();
+      const r = await fetch(base + url, { headers: { Cookie: cookie, Range: "bytes=0-" }, signal: ac.signal });
+      return { status: r.status, headers: r.headers, abort: () => ac.abort(), read: () => r.arrayBuffer() };
+    };
+    const h1 = await hold(bigUrl, ck6);
+    const heldOne = await waitFor(() => trainingStreamStats().open === 1 && trainingStreamStats().filesOpen === 1);
+    check("6a. while the viewer holds a ranged request, one stream and one file are open", h1.status === 206 && heldOne, `${h1.status} ${JSON.stringify(trainingStreamStats())}`);
+    h1.abort();
+    const closedOne = await waitFor(() => trainingStreamStats().open === 0 && trainingStreamStats().filesOpen === 0);
+    check("6b. the viewer drops it (a seek, a cut-off preload, a page left): the file closes and the count is back to 0", closedOne, JSON.stringify(trainingStreamStats()));
+    const fullBig = Buffer.from(await (await fetch(base + bigUrl, { headers: { Cookie: ck6 } })).arrayBuffer());
+    const posterRead = await stream(vA.posterUrl, ownCookie);
+    check("6c. a request read to its end, and a poster, close their files too", sha(fullBig) === sha(BIG) && posterRead.status === 200 && await waitFor(() => trainingStreamStats().filesOpen === 0 && trainingStreamStats().open === 0), JSON.stringify(trainingStreamStats()));
+
+    // ── 7. Item 3: at most four video streams per person ──
+    const held: Array<Awaited<ReturnType<typeof hold>>> = [];
+    for (let i = 0; i < MAX_STREAMS_PER_USER; i++) held.push(await hold(bigUrl, ck6));
+    const four = await waitFor(() => trainingStreamStats().byUser[String(A.userId)] === 4);
+    const fifth = await stream(bigUrl, ck6, { Range: "bytes=0-99" });
+    check("7a. four streams open; the fifth is refused with 429 and Retry-After", MAX_STREAMS_PER_USER === 4 && held.every((h) => h.status === 206) && four && fifth.status === 429 && fifth.headers.get("retry-after") === "5" && JSON.parse(fifth.text).code === "TOO_MANY_STREAMS", `${held.map((h) => h.status)} ${fifth.status} ${fifth.headers.get("retry-after")}`);
+    const adminSeatList = paidLists.admin;
+    const otherPerson = await stream(adminSeatList.body.videos[0].streamUrl, cookieOf(adminSeatList), { Range: "bytes=0-9" });
+    check("7b. the cap is per person: someone else in the lab still plays", otherPerson.status === 206, `${otherPerson.status}`);
+    held[0].abort();
+    const freed = await waitFor(() => trainingStreamStats().byUser[String(A.userId)] === 3);
+    const sixth = await stream(bigUrl, ck6, { Range: "bytes=0-99" });
+    check("7c. closing one frees a slot: the next request plays", freed && sixth.status === 206 && sixth.buf.length === 100, `${freed} ${sixth.status}`);
+    for (const h of held.slice(1)) h.abort();
+    check("7d. all closed: no stream and no file left open", await waitFor(() => trainingStreamStats().open === 0 && trainingStreamStats().filesOpen === 0), JSON.stringify(trainingStreamStats()));
+
+    // ── 8. Item 2: the sign-in check's idle rule, and watching counts as activity ──
+    sqlite.prepare("INSERT OR REPLACE INTO system_security_settings (owner_user_id, idle_minutes, require_symbol, updated_at) VALUES (?, 15, 0, ?)").run(A.userId, now);
+    clearPolicyCache();
+    const idler = await addPerson(A.labId, A.userId, "idler", "editor");
+    const idlerList = await list(idler.token);
+    sqlite.prepare("UPDATE user_sessions SET last_active = ? WHERE user_id = ? AND is_active = 1").run(new Date(Date.now() - 20 * 60_000).toISOString(), idler.userId);
+    const idleTry = await stream(idlerList.body.videos[0].streamUrl, cookieOf(idlerList), { Range: "bytes=0-9" });
+    const idleRow = sqlite.prepare("SELECT is_active, ended_reason FROM user_sessions WHERE user_id = ? ORDER BY id DESC LIMIT 1").get(idler.userId) as any;
+    check("8a. a session idle past the lab's limit (15 minutes) gets the same 404, and is ended as the sign-in check ends it", idlerList.body.canWatch === true && idleTry.status === 404 && idleTry.text === NF && idleRow.is_active === 0 && idleRow.ended_reason === "idle", `${idleTry.status} ${JSON.stringify(idleRow)}`);
+    const watcher = await addPerson(A.labId, A.userId, "watcher", "editor");
+    const wSid = (jwt.decode(watcher.token) as any).sid as string;
+    const wTag = sessionTag(wSid);
+    const tenAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    sqlite.prepare("UPDATE user_sessions SET last_active = ? WHERE session_token = ?").run(tenAgo, wSid);
+    const wUrl = `/api/training-videos/${fieldsA.slug}/stream?t=${encodeURIComponent(signAddress(watcher.userId, fieldsA.slug, wTag, Math.floor(Date.now() / 1000) + 600))}`;
+    const wPlay = await stream(wUrl, `vls_tv=${trainingVideoCookieValue(watcher.userId, wTag)}`, { Range: "bytes=0-9" });
+    const wLast = Date.parse((sqlite.prepare("SELECT last_active FROM user_sessions WHERE session_token = ?").get(wSid) as any).last_active);
+    check("8b. within the limit it plays, and the stream request counts as activity (last_active moves to now)", wPlay.status === 206 && Date.now() - wLast < 10_000, `${wPlay.status} ${new Date(wLast).toISOString()}`);
+    sqlite.prepare("DELETE FROM system_security_settings WHERE owner_user_id = ?").run(A.userId);
+    clearPolicyCache();
+
+    // ── 9. Item 5: the module cards' summary carries no address and sets no cookie ──
+    const sumPaid = await call("GET", "/api/training-videos/summary", undefined, A.token);
+    const sumFree = await call("GET", "/api/training-videos/summary", undefined, free.token);
+    const sumOut = await call("GET", "/api/training-videos/summary");
+    check("9a. a paid reader's summary: can watch, which modules have videos; no cookie, no address, no slug", sumPaid.status === 200 && sumPaid.body.canWatch === true && sumPaid.body.modules.includes("veritamap") && sumPaid.body.modules.includes("veritacheck")
+      && !sumPaid.headers.get("set-cookie") && !sumPaid.text.includes("/stream") && !sumPaid.text.includes("t=") && !sumPaid.text.includes("made-up-walkthrough") && (sumPaid.headers.get("cache-control") || "").includes("no-store"), sumPaid.text);
+    check("9b. a free reader's summary says no, with no cookie; signed out is 401", sumFree.status === 200 && sumFree.body.canWatch === false && !sumFree.headers.get("set-cookie") && sumOut.status === 401, `${sumFree.text} ${sumOut.status}`);
+
+    // ── 10. Item 6: the video folder may never overlap the document backup's ──
+    const policyAbs = path.resolve(POLICY_STORAGE_ROOT);
+    check("10a. the overlap rule: inside, containing and the same folder overlap; siblings don't", foldersOverlap(path.join(policyAbs, "videos"), policyAbs) && foldersOverlap(path.dirname(policyAbs), policyAbs) && foldersOverlap(policyAbs, policyAbs)
+      && !foldersOverlap(path.join(path.dirname(policyAbs), "training-videos"), policyAbs) && !foldersOverlap(policyAbs + "-videos", policyAbs) && backupOverlap() === null);
+    const savedRoot = process.env.TRAINING_VIDEO_ROOT;
+    const savedErr = console.error;
+    for (const [why, root] of [["the video folder inside the policy folder", path.join(policyAbs, "training-videos")], ["the policy folder inside the video folder", path.dirname(policyAbs)]] as const) {
+      const errs: string[] = [];
+      console.error = (...a: any[]) => { errs.push(a.join(" ")); };
+      process.env.TRAINING_VIDEO_ROOT = root;
+      const app2 = express();
+      let registered: boolean;
+      try {
+        registered = registerTrainingVideoRoutes(app2, { sqlite: () => sqlite, authMiddleware: (_q: any, _s: any, n: any) => n(), adminSecret: ADMIN });
+      } finally {
+        console.error = savedErr;
+        if (savedRoot === undefined) delete process.env.TRAINING_VIDEO_ROOT; else process.env.TRAINING_VIDEO_ROOT = savedRoot;
+      }
+      const paths = ((app2 as any).router?.stack || []).map((l: any) => String(l.route?.path || "")).filter((p: string) => p.includes("training-videos"));
+      check(`10b. refused at startup, every video route left off and an error logged: ${why}`, registered === false && paths.length === 0 && errs.some((e) => e.includes("overlaps the document backup folder")), `${registered} ${paths.join(",")} ${errs.join(" | ")}`);
+    }
+    const app3 = express();
+    const okApart = registerTrainingVideoRoutes(app3, { sqlite: () => sqlite, authMiddleware: (_q: any, _s: any, n: any) => n(), adminSecret: ADMIN });
+    check("10c. control: a folder apart from it registers the routes", okApart === true && ((app3 as any).router?.stack || []).some((l: any) => String(l.route?.path || "") === "/api/training-videos/:slug/stream"));
   } finally {
     server.close();
   }
