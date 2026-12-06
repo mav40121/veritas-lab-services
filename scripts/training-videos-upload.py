@@ -56,6 +56,12 @@ DESCRIPTIONS = {
     "veritastaff-continuing-education-and-letters-of-delegation": "Continuing education and letters of delegation.",
 }
 
+# A title the file name gets wrong by the repo's label rules (CLAUDE.md: "Correlation / Method Comparison", never "Method
+# Comparison" alone). The slug still comes from the file name, so a rerun matches the same row.
+TITLE_OVERRIDES = {
+    "veritacheck-running-a-method-comparison": "VeritaCheck - running a Correlation / Method Comparison",
+}
+
 NAME = re.compile(r"^(\d+)\s+(.+)\.mp4$", re.IGNORECASE)
 PRODUCT = re.compile(r"(?<![A-Za-z])(Verita[A-Z][A-Za-z]*)")
 
@@ -93,7 +99,7 @@ def plan_for(path):
         return None
     order, words = int(m.group(1)), m.group(2).strip()
     slug = slug_of(words)
-    return {"file": path, "order": order, "words": words, "title": with_marks(words), "slug": slug,
+    return {"file": path, "order": order, "words": words, "title": with_marks(TITLE_OVERRIDES.get(slug, words)), "slug": slug,
             "moduleKey": module_of(words), "description": DESCRIPTIONS.get(slug)}
 
 
