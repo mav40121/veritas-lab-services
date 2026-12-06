@@ -139,6 +139,7 @@ const VeritaPolicyIqcpPage = lazy(() => import("@/pages/VeritaPolicyIqcpPage"));
 const VeritaPolicyCfrReferencePage = lazy(() => import("@/pages/VeritaPolicyCfrReferencePage"));
 const SurveyorViewPage = lazy(() => import("@/pages/SurveyorViewPage"));
 const PolicySharePage = lazy(() => import("@/pages/PolicySharePage"));
+const VendorPmSignPage = lazy(() => import("@/pages/VendorPmSignPage"));
 const SsoSignDonePage = lazy(() => import("@/pages/SsoSignDonePage"));
 const VeritaPolicyPage = lazy(() => import("@/pages/VeritaPolicyPage"));
 const CumsumPage = lazy(() => import("@/pages/CumsumPage"));
@@ -411,6 +412,11 @@ function AppContent() {
   // banners, onboarding or GA, for someone outside the lab such as nursing. See PolicySharePage.tsx.
   if (/^\/policy\/[^/]+$/.test(location)) {
     return <Suspense fallback={<PageFallback />}><PolicySharePage /></Suspense>;
+  }
+
+  // A vendor's one-time signing link (/vendor-pm/:token, no login; B28): the maintenance record to sign alone, the same way.
+  if (/^\/vendor-pm\/[^/]+$/.test(location)) {
+    return <Suspense fallback={<PageFallback />}><VendorPmSignPage /></Suspense>;
   }
 
   // The hospital sign-in window's last page when signing (components/SignaturePrompt.tsx): alone, no navigation or banners.

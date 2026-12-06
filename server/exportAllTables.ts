@@ -272,6 +272,10 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   equipment_files: lab("VeritaMaintain"), // service reports, certificates and checklists, bytes in the row (server/equipment.ts)
   equipment_downtime: lab("VeritaMaintain"),
   maintain_settings: lab("VeritaMaintain"),
+  // B28 (server/vendorPmSigning.ts): a vendor's signing links (who, when, state; the token's hash is a sign-in secret and never
+  // exported, DROPPED_COLUMN token_hash) and the vendor's signatures with the lab's acceptance.
+  equipment_vendor_sign_links: lab("VeritaMaintain"),
+  equipment_vendor_signatures: lab("VeritaMaintain"),
   equipment_schedules: lab("VeritaMaintain"), // schedules, their checklists by version, and each completion (server/equipmentSchedules.ts)
   equipment_checklist_versions: lab("VeritaMaintain"),
   equipment_checklist_steps: lab("VeritaMaintain"),

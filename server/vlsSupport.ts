@@ -174,6 +174,10 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/equipment/:id/schedules/:scheduleId/complete": "complete a maintenance schedule",
   "POST /api/labs/:labId/equipment/:id/events/:eventId/correct": "correct a maintenance entry",
   "POST /api/labs/:labId/equipment/:id/events/:eventId/void": "void a maintenance entry",
+  // B28: a signing link goes out in the lab's name to a vendor's technician, and accepting their signature is the lab's own review.
+  "POST /api/labs/:labId/equipment/:id/events/:eventId/vendor-links": "make a vendor signing link",
+  "POST /api/labs/:labId/equipment/:id/events/:eventId/vendor-links/:linkId/revoke": "withdraw a vendor signing link",
+  "POST /api/labs/:labId/equipment/:id/events/:eventId/vendor-signature/accept": "accept a vendor's PM signature",
   // Attaching a vendor report can be what makes a vendor PM count as complete.
   "POST /api/labs/:labId/equipment/:id/events/:eventId/files": "attach a file to a maintenance entry",
   "POST /api/labs/:labId/equipment/:id/files/:fileId/remove": "remove a maintenance file",

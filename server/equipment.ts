@@ -20,6 +20,10 @@
 // B10, schedules and checklists, is server/equipmentSchedules.ts; this file's events are how a schedule gets completed. A completion belongs
 // to an event by its root id, so a correction keeps it, and each schedule's due date moves by the same rule as the PM's.
 //
+// B28, the vendor's technician signing an entry through a one-time link and the lab accepting it, is server/vendorPmSigning.ts. A lab
+// can require that signature before a vendor PM counts as complete (stillWaits): then it waits for whichever of the report and the
+// signature the lab requires, and completes when the last one comes (completeWaiting).
+//
 // Access is the module's split: setup and corrections need VeritaMaintain edit; logging an event is recording work open to every active
 // member, Staff logins included. A limited Staff login reads what was typed, as on paper, but not a coworker's sign-in name (stainLog.ts).
 import type { Express } from "express";
@@ -42,6 +46,7 @@ import {
 import { planScheduleDue, scheduleStatus, type StepOutcome } from "../shared/equipmentSchedules";
 import { activeSchedules, currentChecklist, ensurePrimary, primaryOf, setScheduleDue, syncPrimaryFromEquipment, type ChecklistVersion, type ScheduleRow } from "./equipmentScheduleData";
 import { registerEquipmentScheduleRoutes } from "./equipmentSchedules";
+import { registerVendorPmRoutes, vendorSignaturesFor } from "./vendorPmSigning";
 
 type Sqlite = any;
 
@@ -63,10 +68,10 @@ export function equipmentStatus(nextDue: string | null): string {
   return "ok";
 }
 
-export interface MaintainSettings { require_vendor_report: boolean; review_due_email: boolean }
+export interface MaintainSettings { require_vendor_report: boolean; review_due_email: boolean; require_vendor_signature: boolean }
 export function readMaintainSettings(sqlite: Sqlite, labId: number): MaintainSettings {
-  const row = sqlite.prepare("SELECT require_vendor_report, review_due_email FROM maintain_settings WHERE lab_id = ?").get(labId) as any;
-  return { require_vendor_report: row?.require_vendor_report === 1, review_due_email: row?.review_due_email === 1 };
+  const row = sqlite.prepare("SELECT require_vendor_report, review_due_email, require_vendor_signature FROM maintain_settings WHERE lab_id = ?").get(labId) as any;
+  return { require_vendor_report: row?.require_vendor_report === 1, review_due_email: row?.review_due_email === 1, require_vendor_signature: row?.require_vendor_signature === 1 };
 }
 
 const nowLocal = () => labLocalDate(new Date().toISOString(), true).replace(" ", "T");
@@ -100,6 +105,8 @@ export function registerEquipmentRoutes(app: Express, deps: {
   resolveLabMapInstrument: (sqlite: any, labId: number, id: any) => any;
   /** True when this person can add records in that lab now (its subscription or trial hasn't ended). */
   labAcceptsWrites: (labId: number, userId: number) => boolean;
+  /** The license band on a printout (routes.ts), for an entry's PDF (B28). */
+  licenseCtxFromReq?: (req: any, productName?: string) => any;
 }) {
   const { authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, resolveLabMapInstrument } = deps;
   const sqlite = (): Sqlite => (db as any).$client;
@@ -140,11 +147,14 @@ export function registerEquipmentRoutes(app: Express, deps: {
     const limited = !!staffOwnScope(sqlite(), req.userId, req.scope.labId, "veritamaintain");
     const pairs: [string, string][] = [["logged_by_user_id", "logged_by_name"], ["corrected_by_user_id", "corrected_by_name"], ["voided_by_user_id", "voided_by_name"],
       ["uploaded_by_user_id", "uploaded_by_name"], ["removed_by_user_id", "removed_by_name"], ["started_by_user_id", "started_by_name"],
-      ["retired_by_user_id", "retired_by_name"], ["completed_by_user_id", "completed_by_name"], ["ended_by_user_id", "ended_by_name"], ["created_by_user_id", "created_by_name"]];
+      ["retired_by_user_id", "retired_by_name"], ["completed_by_user_id", "completed_by_name"], ["ended_by_user_id", "ended_by_name"], ["created_by_user_id", "created_by_name"],
+      ["accepted_by_user_id", "accepted_by_name"]];
     return <T extends Record<string, any>>(row: T): T => {
       if (!limited) return row;
       const out: any = { ...row };
       for (const [id, name] of pairs) if (name in out && out[id] !== req.userId) out[name] = null;
+      // The lab's acceptance of a vendor signature carries the accepter's typed name too (server/vendorPmSigning.ts).
+      if ("accepted_typed_name" in out && out.accepted_by_user_id !== req.userId) out.accepted_typed_name = null;
       return out;
     };
   };
@@ -170,7 +180,12 @@ export function registerEquipmentRoutes(app: Express, deps: {
     const waiting = new Map((sqlite().prepare(
       `SELECT equipment_id, COUNT(*) AS n FROM equipment_maintenance_events WHERE lab_id = ? AND completes_pm = 1 AND pm_complete = 0 AND ${LIVE_EVENT()} GROUP BY equipment_id`
     ).all(req.scope.labId) as any[]).map((r) => [r.equipment_id, r.n]));
-    res.json(rows.map((r) => names({ ...decorate(r), awaiting_vendor_report: waiting.get(r.id) ?? 0 })));
+    // B28: of those, the ones the vendor's technician hasn't signed yet while the lab requires it.
+    const unsigned = readMaintainSettings(sqlite(), req.scope.labId).require_vendor_signature ? new Map((sqlite().prepare(
+      `SELECT e.equipment_id, COUNT(*) AS n FROM equipment_maintenance_events e WHERE e.lab_id = ? AND e.completes_pm = 1 AND e.pm_complete = 0 AND e.by_vendor = 1 AND ${LIVE_EVENT("e.")}
+         AND NOT EXISTS (SELECT 1 FROM equipment_vendor_signatures s WHERE s.lab_id = e.lab_id AND s.event_id = COALESCE(e.root_event_id, e.id)) GROUP BY e.equipment_id`
+    ).all(req.scope.labId) as any[]).map((r) => [r.equipment_id, r.n])) : new Map();
+    res.json(rows.map((r) => names({ ...decorate(r), awaiting_vendor_report: waiting.get(r.id) ?? 0, awaiting_vendor_signature: unsigned.get(r.id) ?? 0 })));
   });
 
   // The fields both add and edit write; a problem is the message to send back.
@@ -274,12 +289,14 @@ export function registerEquipmentRoutes(app: Express, deps: {
     const next = {
       require_vendor_report: req.body?.require_vendor_report !== undefined ? truthy(req.body.require_vendor_report) : before.require_vendor_report,
       review_due_email: req.body?.review_due_email !== undefined ? truthy(req.body.review_due_email) : before.review_due_email,
+      // B28: a vendor PM waits for the technician's signature through a one-time link (server/vendorPmSigning.ts).
+      require_vendor_signature: req.body?.require_vendor_signature !== undefined ? truthy(req.body.require_vendor_signature) : before.require_vendor_signature,
     };
     const now = new Date().toISOString();
     sqlite().prepare(
-      `INSERT INTO maintain_settings (lab_id, require_vendor_report, review_due_email, updated_by_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?)
-       ON CONFLICT(lab_id) DO UPDATE SET require_vendor_report = excluded.require_vendor_report, review_due_email = excluded.review_due_email, updated_by_user_id = excluded.updated_by_user_id, updated_at = excluded.updated_at`
-    ).run(req.scope.labId, next.require_vendor_report ? 1 : 0, next.review_due_email ? 1 : 0, req.userId, now, now);
+      `INSERT INTO maintain_settings (lab_id, require_vendor_report, review_due_email, require_vendor_signature, updated_by_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(lab_id) DO UPDATE SET require_vendor_report = excluded.require_vendor_report, review_due_email = excluded.review_due_email, require_vendor_signature = excluded.require_vendor_signature, updated_by_user_id = excluded.updated_by_user_id, updated_at = excluded.updated_at`
+    ).run(req.scope.labId, next.require_vendor_report ? 1 : 0, next.review_due_email ? 1 : 0, next.require_vendor_signature ? 1 : 0, req.userId, now, now);
     if (JSON.stringify(before) !== JSON.stringify(next)) audit(req, "update", "maintain_settings", req.scope.labId, "VeritaMaintain settings", before, next);
     res.json(next);
   });
@@ -558,11 +575,26 @@ export function registerEquipmentRoutes(app: Express, deps: {
     const results = sqlite().prepare(
       "SELECT r.* FROM equipment_checklist_results r JOIN equipment_schedule_completions c ON c.id = r.completion_id AND c.lab_id = r.lab_id WHERE c.lab_id = ? AND c.equipment_id = ? ORDER BY r.completion_id, r.position, r.id"
     ).all(eq.lab_id, eq.id) as any[];
+    // B28: the vendor's signature through a one-time link and the lab's acceptance, with whether the entry changed after it.
+    // The vendor's address, browser and the link's email go only to someone with VeritaMaintain edit (B28 security review).
+    const signed = vendorSignaturesFor(sqlite(), eq, names, hasModuleEditAccess(eq.lab_id, req.userId, "veritamaintain"));
+    const settings = readMaintainSettings(sqlite(), eq.lab_id);
+    // What a waiting vendor PM waits for now: the report, the vendor's signature, or (settings since turned off) the report, as before.
+    const waitingOn = (e: any): string[] | null => {
+      if (e.pm_complete !== 0 || e.voided_at) return null;
+      const on = [
+        ...(settings.require_vendor_report && !files.some((f) => f.event_id === rootOf(e) && f.kind === "vendor_report" && !f.removed_at) ? ["report"] : []),
+        ...(settings.require_vendor_signature && !signed.has(rootOf(e)) ? ["signature"] : []),
+      ];
+      return on.length ? on : ["report"];
+    };
     res.json(all.filter((e) => !e.superseded_by_event_id).map((e) => ({
       ...e,
       completions: done.filter((c) => c.event_id === rootOf(e) && !c.voided_at).map((c) => ({ ...c, results: results.filter((r) => r.completion_id === c.id) })),
       files: files.filter((f) => f.event_id === rootOf(e)),
       earlier_versions: all.filter((x) => x.id !== e.id && x.superseded_by_event_id && rootOf(x) === rootOf(e)).sort((a, b) => b.id - a.id),
+      vendor_signature: signed.get(rootOf(e)) ?? null,
+      waiting_on: waitingOn(e),
     })));
   });
 
@@ -643,7 +675,9 @@ export function registerEquipmentRoutes(app: Express, deps: {
     const user = { id: req.userId as number, name: userName(req.userId) };
     const completesPm = o.primary || o.others.some(isPm);
     const completesAny = o.primary || o.others.length > 0;
-    const waits = completesPm && v.by_vendor === 1 && readMaintainSettings(sqlite(), eq.lab_id).require_vendor_report;
+    // A new entry has no report and no vendor signature yet, so it waits when the lab requires either (B28).
+    const settings = readMaintainSettings(sqlite(), eq.lab_id);
+    const waits = completesPm && v.by_vendor === 1 && (settings.require_vendor_report || settings.require_vendor_signature);
     const done: Done[] = [];
     let eventId = 0;
     sqlite().transaction(() => {
@@ -703,7 +737,7 @@ export function registerEquipmentRoutes(app: Express, deps: {
     const completesPm = keepsFirst || othersPm;
     const completesAny = keepsFirst || others.length > 0;
     const hasReport = hasVendorReport(eq.lab_id, root);
-    const waits = completesPm && v.by_vendor === 1 && !hasReport && readMaintainSettings(sqlite(), eq.lab_id).require_vendor_report && old.pm_complete !== 1;
+    const waits = completesPm && v.by_vendor === 1 && stillWaits(eq.lab_id, root) && old.pm_complete !== 1;
     const wasWaiting = old.pm_complete === 0;
     const user = { id: req.userId as number, name: userName(req.userId) };
     const done: Done[] = [];
@@ -783,6 +817,26 @@ export function registerEquipmentRoutes(app: Express, deps: {
   }
   const liveOf = (labId: number, rootEventId: number): any =>
     sqlite().prepare("SELECT * FROM equipment_maintenance_events WHERE lab_id = ? AND (id = ? OR root_event_id = ?) AND superseded_by_event_id IS NULL ORDER BY id DESC LIMIT 1").get(labId, rootEventId, rootEventId) ?? null;
+  const hasVendorSignature = (labId: number, rootEventId: number): boolean =>
+    !!sqlite().prepare("SELECT 1 FROM equipment_vendor_signatures WHERE lab_id = ? AND event_id = ? LIMIT 1").get(labId, rootEventId);
+  /** A vendor PM still waits while the lab requires a report it doesn't have, or the vendor's signature it doesn't have (B28). */
+  function stillWaits(labId: number, rootEventId: number): boolean {
+    const s = readMaintainSettings(sqlite(), labId);
+    return (s.require_vendor_report && !hasVendorReport(labId, rootEventId)) || (s.require_vendor_signature && !hasVendorSignature(labId, rootEventId));
+  }
+  /**
+   * A waiting vendor PM counts as complete once nothing it waits for is missing: the due date moves by the same rule as at logging.
+   * Called inside the caller's transaction after a report is attached or the vendor signs. Null when it wasn't waiting or still is.
+   */
+  function completeWaiting(eq: any, rootEventId: number, now: string): any {
+    const live = liveOf(eq.lab_id, rootEventId);
+    if (!live || live.pm_complete !== 0 || live.voided_at || stillWaits(eq.lab_id, rootEventId)) return null;
+    const done = standingOf(eq.lab_id, rootEventId).filter((x) => !x.counts).map((x) => replan(x, live.event_date, { typed: x.typed_due, allowEarlier: x.allow_earlier === 1, now })).filter(Boolean) as Done[];
+    const set = done.find((d) => d.is_primary)?.due_set ?? null;
+    sqlite().prepare("UPDATE equipment_maintenance_events SET pm_complete = 1, pm_completed_at = ?, next_due_date = ? WHERE id = ?").run(now, set, live.id);
+    const due = (sqlite().prepare("SELECT next_due_date FROM lab_equipment WHERE id = ?").get(eq.id) as any).next_due_date;
+    return { event_id: live.id, next_due_date: due, due_date_held: primaryHeld(done), completed_schedules: done };
+  }
 
   const saveFile = async (req: any, res: any, eq: any, ev: any | null) => {
     if (!req.file?.buffer?.length) return res.status(400).json({ error: "Choose a file", code: "NO_FILE" });
@@ -800,14 +854,9 @@ export function registerEquipmentRoutes(app: Express, deps: {
       if (ev && kind === "vendor_report") {
         const live = liveOf(eq.lab_id, root!);
         sqlite().prepare("UPDATE equipment_maintenance_events SET vendor_report_attached = 1 WHERE id = ?").run(live.id);
-        // The report is what a vendor PM was waiting for: it counts as complete now, and the due date moves by the same rule.
-        if (live.pm_complete === 0 && !live.voided_at) {
-          const done = standingOf(eq.lab_id, root!).filter((x) => !x.counts).map((x) => replan(x, live.event_date, { typed: x.typed_due, allowEarlier: x.allow_earlier === 1, now })).filter(Boolean) as Done[];
-          const set = done.find((d) => d.is_primary)?.due_set ?? null;
-          sqlite().prepare("UPDATE equipment_maintenance_events SET pm_complete = 1, pm_completed_at = ?, next_due_date = ? WHERE id = ?").run(now, set, live.id);
-          const due = (sqlite().prepare("SELECT next_due_date FROM lab_equipment WHERE id = ?").get(eq.id) as any).next_due_date;
-          completed = { event_id: live.id, next_due_date: due, due_date_held: primaryHeld(done), completed_schedules: done };
-        }
+        // The report is what a vendor PM was waiting for: it counts as complete now, and the due date moves by the same rule. Where the
+        // lab also requires the vendor's signature (B28), it waits for that too.
+        completed = completeWaiting(eq, root!, now);
       }
     })();
     audit(req, "create", "equipment_file", fileId, `${eq.instrument_name}: ${EQUIP_FILE_KIND_LABEL[kind]} ${req.file.originalname}`, null,
@@ -951,8 +1000,15 @@ export function registerEquipmentRoutes(app: Express, deps: {
       counts.schedules = schedules.filter((r) => r.active).length;
       counts.completions = completions.length;
       const files = sqlite().prepare("SELECT * FROM equipment_files WHERE equipment_id = ? AND lab_id = ? ORDER BY id").all(eq.id, eq.lab_id) as any[];
-      copyRows(sqlite(), "equipment_files", files, (r) => ({ ...from(r), event_id: to(r.event_id) }));
+      const fileIds = copyRows(sqlite(), "equipment_files", files, (r) => ({ ...from(r), event_id: to(r.event_id) }));
       counts.files = files.length;
+      // B28: a vendor's signature and the lab's acceptance go along, read-only, with the entries they sign; open links stay here and stop working.
+      const signatures = (sqlite().prepare("SELECT * FROM equipment_vendor_signatures WHERE equipment_id = ? AND lab_id = ? ORDER BY id").all(eq.id, eq.lab_id) as any[]).filter((r) => eventIds.has(r.event_id));
+      copyRows(sqlite(), "equipment_vendor_signatures", signatures, (r) => ({
+        ...from(r), event_id: eventIds.get(r.event_id), signed_event_id: to(r.signed_event_id) ?? eventIds.get(r.event_id), link_id: null,
+        report_file_id: r.report_file_id == null ? null : fileIds.get(r.report_file_id) ?? null,
+      }));
+      counts.vendor_signatures = signatures.length;
       // An open out of service period ends here and goes on in the new lab as that lab's own, on its own clock.
       const open = openDowntime(eq.lab_id, eq.id);
       closeDowntime(eq, `Moved to ${target.lab_name}`, req.userId, name, now);
@@ -995,4 +1051,10 @@ export function registerEquipmentRoutes(app: Express, deps: {
 
   // ── Schedules and checklists ────────────────────────────────────────────────────────────────────────
   registerEquipmentScheduleRoutes(app, { read, record, setup, sqlite, equipmentIn, notFound, movedAway, audit, namesFor, userName, text, truthy, cleanEvent, logEvent, hasModuleEditAccess });
+
+  // ── B28: the vendor's technician signs an entry through a one-time link; the lab accepts it ─────────
+  registerVendorPmRoutes(app, {
+    read, setup, sqlite, equipmentIn, notFound, movedAway, eventIn, rootOf, liveOf, audit, namesFor, userName, text, truthy, completeWaiting, hasModuleEditAccess,
+    licenseCtxFromReq: deps.licenseCtxFromReq,
+  });
 }

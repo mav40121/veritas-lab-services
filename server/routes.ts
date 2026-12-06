@@ -23092,7 +23092,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // ── MLC-1: Equipment / instrument maintenance (VeritaMaintain; server/equipment.ts) ──
   const { registerEquipmentRoutes } = await import("./equipment");
   registerEquipmentRoutes(app, {
-    authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, resolveLabMapInstrument,
+    authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, resolveLabMapInstrument, licenseCtxFromReq,
     // requireWriteAccess's rule for a lab the request isn't scoped to (the lab an instrument is moving to), trials included.
     labAcceptsWrites: (labId: number, userId: number) => {
       const sqlite = (db as any).$client;
@@ -37868,6 +37868,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // No foreign key to labs either; above the block below for the same reason.
       sqlite.prepare("DELETE FROM api_key_labs WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM api_key_uses WHERE lab_id = ?").run(id);
+      // B28: a vendor's signing links and signatures on the lab's maintenance entries (no foreign key to labs; server/vendorPmSigning.ts).
+      sqlite.prepare("DELETE FROM equipment_vendor_signatures WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM equipment_vendor_sign_links WHERE lab_id = ?").run(id);
       // Defensive: clear every lab-scoped child of labs before deleting the lab.
       // These are all no-ops here (the 409 guard above rejects any non-empty lab),
       // but they make this DELETE FROM labs safe by construction and keep the
@@ -46234,7 +46237,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   const { registerTemperatureLogRoutes } = await import('./temperatureLogs');
   registerTemperatureLogRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit);
   const { registerMaintainRecordReviewRoutes } = await import('./maintainRecordReview');
-  registerMaintainRecordReviewRoutes(app, authMiddleware, requireWriteAccess);
+  registerMaintainRecordReviewRoutes(app, authMiddleware, requireWriteAccess, (labId: number, userId: number) => hasModuleEditAccess(labId, userId, "veritamaintain"));
   // VeritaQC rule settings (/api/labs/:labId/qc/rule-settings; B12 part 2, server/qcRuleSets.ts)
   const { registerQcRuleSettingsRoutes } = await import('./qcRuleSets');
   registerQcRuleSettingsRoutes(app, authMiddleware, requireWriteAccess);

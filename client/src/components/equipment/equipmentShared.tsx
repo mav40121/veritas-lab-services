@@ -42,6 +42,8 @@ export interface Equipment {
   move_note?: string | null;
   out_of_service?: { id: number; down_from: string; reason: string } | null;
   awaiting_vendor_report?: number;
+  /** B28: of those, the ones waiting for the vendor's signature through a one-time link. */
+  awaiting_vendor_signature?: number;
   schedules?: ScheduleSummary[];
 }
 
@@ -75,6 +77,19 @@ export interface MaintEvent {
   correction_reason?: string | null; corrected_by_name?: string | null; corrected_at?: string | null;
   voided_at?: string | null; voided_by_name?: string | null; void_reason?: string | null; carried_from_lab_name?: string | null;
   files: EquipFile[]; earlier_versions: MaintEvent[]; completions?: Completion[];
+  /** B28: the vendor technician's signature through a one-time link and the lab's review of it (server/vendorPmSigning.ts). */
+  vendor_signature?: VendorSignature | null;
+  /** A waiting vendor PM: what it still waits for, "report" and/or "signature". */
+  waiting_on?: string[] | null;
+}
+
+export interface VendorSignature {
+  id: number; typed_name: string; company: string; link_emailed: boolean; signed_through: string; signed_at: string; attestation_text: string;
+  /** Only for someone with VeritaMaintain edit. */
+  link_email?: string; ip_address?: string | null; user_agent?: string | null;
+  content_hash: string; report_file_id: number | null; changed_after_signing: boolean; changed_after_acceptance: boolean; carried_from_lab_name: string | null;
+  copied_and_accepted_by_same_person?: boolean;
+  accepted_at: string | null; accepted_by_name: string | null; accepted_typed_name: string | null; accepted_signed_with: string | null; accepted_signed_with_provider: string | null;
 }
 
 export function DueBadge({ status }: { status: string }) {
