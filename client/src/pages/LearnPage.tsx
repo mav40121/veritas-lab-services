@@ -3,14 +3,14 @@ import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { API_BASE } from "@/lib/queryClient";
 import { useAuth } from "@/components/AuthContext";
-import { TRAINING_VIDEO_TEXT, formatVideoLength, type TrainingVideoItem } from "@shared/trainingVideos";
+import { TRAINING_VIDEO_TEXT, formatVideoLength, type TrainingVideoItem, type TrainingVideoSummary } from "@shared/trainingVideos";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   FlaskConical, Map, ClipboardCheck, Award, Users, FileText,
   ChevronRight, Play, Shield, CalendarDays, TestTubes, ClipboardList,
-  Activity, BarChart3, TrendingUp, Clock, Boxes, Calculator, Gauge, Lock,
+  Activity, BarChart3, TrendingUp, Clock, Boxes, Calculator, Gauge, Lock, PlayCircle,
 } from "lucide-react";
 
 // Public "Learn VeritaAssure" video library. One short getting-started
@@ -82,6 +82,9 @@ function LessonGrid({ modules }: { modules: LessonModule[] }) {
 // The narrated training videos are for subscribers (server/trainingVideos.ts): this page lists their titles with a lock, from
 // GET /api/public/training-videos, which carries no video and no address. Fetched without the sign-in header, so a signed-in
 // visitor's session rules (the terms gate) never hide the list on a public page. Nothing shows until videos are uploaded.
+// A signed-in reader whose account can watch (GET /api/training-videos/summary, the module cards' answer: no address, no cookie)
+// sees a play mark on each title, each a link to the Training videos page, in place of the lock (Michael 2026-12-06, option 1:
+// a subscriber read the locks as "not included"). Anyone else, or a summary that hasn't come back, sees the locks as before.
 function NarratedWalkthroughs({ isLoggedIn }: { isLoggedIn: boolean }) {
   const { data } = useQuery<{ videos: TrainingVideoItem[] }>({
     queryKey: ["/api/public/training-videos"],
@@ -91,6 +94,8 @@ function NarratedWalkthroughs({ isLoggedIn }: { isLoggedIn: boolean }) {
       return r.json();
     },
   });
+  const { data: tv } = useQuery<TrainingVideoSummary>({ queryKey: ["/api/training-videos/summary"], enabled: isLoggedIn });
+  const canWatch = isLoggedIn && tv?.canWatch === true;
   const videos = data?.videos ?? [];
   if (videos.length === 0) return null;
   return (
@@ -100,19 +105,32 @@ function NarratedWalkthroughs({ isLoggedIn }: { isLoggedIn: boolean }) {
       </div>
       <p className="text-sm text-muted-foreground mb-6 max-w-2xl">
         Longer videos, narrated step by step, from setting up your lab to the core modules.{" "}
-        <span className="font-medium text-foreground">{TRAINING_VIDEO_TEXT.learnNote}.</span>
+        <span className="font-medium text-foreground">{canWatch ? TRAINING_VIDEO_TEXT.learnNoteCanWatch : TRAINING_VIDEO_TEXT.learnNote}.</span>
       </p>
       <Card>
         <ol className="divide-y divide-border">
-          {videos.map((v) => (
-            <li key={`${v.order}-${v.title}`} className="flex items-start gap-3 px-4 py-3" data-testid="learn-training-video">
-              <Lock size={14} className="mt-0.5 shrink-0 text-muted-foreground" aria-label="Subscribers only" />
-              <span className="text-sm flex-1 min-w-0">{v.title}</span>
-              {formatVideoLength(v.durationSeconds) && (
-                <span className="text-xs text-muted-foreground whitespace-nowrap">{formatVideoLength(v.durationSeconds)}</span>
-              )}
-            </li>
-          ))}
+          {videos.map((v) => {
+            const length = formatVideoLength(v.durationSeconds);
+            return canWatch ? (
+              <li key={`${v.order}-${v.title}`} data-testid="learn-training-video">
+                <Link
+                  href="/training-videos"
+                  className="flex items-start gap-3 px-4 py-3 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                  data-testid="learn-training-video-watch"
+                >
+                  <PlayCircle size={14} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="text-sm flex-1 min-w-0 text-foreground">{v.title}</span>
+                  {length && <span className="text-xs text-muted-foreground whitespace-nowrap">{length}</span>}
+                </Link>
+              </li>
+            ) : (
+              <li key={`${v.order}-${v.title}`} className="flex items-start gap-3 px-4 py-3" data-testid="learn-training-video">
+                <Lock size={14} className="mt-0.5 shrink-0 text-muted-foreground" aria-label="Subscribers only" />
+                <span className="text-sm flex-1 min-w-0">{v.title}</span>
+                {length && <span className="text-xs text-muted-foreground whitespace-nowrap">{length}</span>}
+              </li>
+            );
+          })}
         </ol>
       </Card>
       <div className="mt-4">

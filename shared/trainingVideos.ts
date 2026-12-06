@@ -44,6 +44,8 @@ export const TRAINING_VIDEO_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const TRAINING_VIDEO_TEXT = {
   locked: "Available on a VeritaAssure® subscription",
   learnNote: "Subscribers watch these in the app",
+  /** /learn, to a signed-in reader whose account can watch (Michael 2026-12-06, option 1). */
+  learnNoteCanWatch: "Your subscription includes these: select a title to watch it",
   cardLink: "Watch the full walkthrough",
 } as const;
 
