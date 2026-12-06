@@ -22,6 +22,11 @@
 //
 // Every make and revoke writes an audit_log row (module account, entity api_key, before and after, never the key or its hash);
 // every request a known key makes writes an api_key_uses row (server/apiV1.ts).
+//
+// B27 (2026-12-04): a key is one of two kinds (api_keys.kind, shared/apiAccess.ts ApiKeyKind), chosen when it is made and never
+// changed: "read" (B19's, every key made before) or "qc_results", which only sends control results to VeritaQC and reads what
+// became of its own submissions (server/apiQcResults.ts). Same maker, password, reach, expiry and revoke; both kinds count toward
+// the one API_KEYS_PER_ORGANIZATION_MAX cap of active keys (owner decision named in the B27 report).
 import crypto from "crypto";
 import type { Express } from "express";
 import { detectPhi } from "@shared/phiPatterns";
@@ -31,7 +36,7 @@ import { clientIp } from "./sessionAuth";
 import { isVlsSupportUser } from "./vlsSupport";
 import {
   API_KEY_EXPIRY_DAYS_DEFAULT, API_KEY_EXPIRY_DAYS_MAX, API_KEY_NAME_MAX, API_KEY_PATTERN, API_KEY_PREFIX, API_KEY_RANDOM_BYTES,
-  API_KEY_SHOWN_CHARS, API_KEYS_PER_ORGANIZATION_MAX, type ApiKeyStatus, type ApiKeyView,
+  API_KEY_SHOWN_CHARS, API_KEYS_PER_ORGANIZATION_MAX, type ApiKeyKind, type ApiKeyStatus, type ApiKeyView,
 } from "@shared/apiAccess";
 
 type Sqlite = any;
@@ -141,7 +146,7 @@ const personName = (sqlite: Sqlite, userId: number | null): string | null => {
 function keyView(sqlite: Sqlite, row: any, orgLabNames: Map<number, string>): ApiKeyView {
   const chosen = row.lab_scope === "all" ? [] : (sqlite.prepare("SELECT lab_id FROM api_key_labs WHERE api_key_id = ? ORDER BY lab_id").all(row.id) as { lab_id: number }[]).map((r) => Number(r.lab_id));
   return {
-    id: row.id, name: row.name, shown: row.key_prefix, status: apiKeyStatus(row),
+    id: row.id, name: row.name, kind: row.kind === "qc_results" ? "qc_results" : "read", shown: row.key_prefix, status: apiKeyStatus(row),
     lab_scope: row.lab_scope === "all" ? "all" : "chosen",
     // A chosen laboratory that has since left the organization isn't named (the key no longer reaches it).
     labs: chosen.filter((id) => orgLabNames.has(id)).map((id) => ({ id, name: orgLabNames.get(id)! })),
@@ -190,7 +195,10 @@ export function planApiKey(sqlite: Sqlite, req: any, planOk: PlanOk) {
   const org = ownedOrg(sqlite, req);
   const body = req.body || {};
   const name = cleanName(body.name);
-  const scope = body.labScope === "chosen" ? "chosen" : body.labScope == null || body.labScope === "all" ? "all" : null;
+  // B27: Read (the default, B19's) or QC results; anything else is refused rather than read as one of them.
+  const kind = body.kind == null || body.kind === "" || body.kind === "read" ? "read" : body.kind === "qc_results" ? "qc_results" : null;
+  if (!kind) throw new ApiKeyError(400, "KIND_INVALID", "kind is read (reads the laboratories) or qc_results (sends QC results to VeritaQC).");
+  const scope =body.labScope === "chosen" ? "chosen" : body.labScope == null || body.labScope === "all" ? "all" : null;
   if (!scope) throw new ApiKeyError(400, "LAB_SCOPE_INVALID", "labScope is all (every laboratory of the organization) or chosen.");
   const labs = organizationApiLabs(sqlite, org.id, planOk);
   if (!labs.length) throw new ApiKeyError(403, "PLAN_REQUIRED", "None of this organization's laboratories is on a plan that includes the API.");
@@ -210,7 +218,7 @@ export function planApiKey(sqlite: Sqlite, req: any, planOk: PlanOk) {
   if (active >= API_KEYS_PER_ORGANIZATION_MAX) {
     throw new ApiKeyError(409, "TOO_MANY_KEYS", `An organization holds ${API_KEYS_PER_ORGANIZATION_MAX} active keys at most. Revoke one it no longer uses first.`);
   }
-  return { org, name, scope: scope as "all" | "chosen", labIds, days };
+  return { org, name, kind: kind as ApiKeyKind, scope: scope as "all" | "chosen", labIds, days };
 }
 
 export function insertApiKey(sqlite: Sqlite, req: any, plan: ReturnType<typeof planApiKey>, verdict: Extract<SignerVerdict, { ok: true }>, planOk: PlanOk) {
@@ -221,14 +229,14 @@ export function insertApiKey(sqlite: Sqlite, req: any, plan: ReturnType<typeof p
   let id = 0;
   sqlite.transaction(() => {
     id = Number(sqlite.prepare(
-      `INSERT INTO api_keys (organization_id, name, key_prefix, key_hash, lab_scope, created_by_user_id, created_at, created_signed_with, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(plan.org.id, plan.name, prefix, hash, plan.scope, userId, now.toISOString(), signedWithValues(verdict.signedWith)[0], expires).lastInsertRowid);
+      `INSERT INTO api_keys (organization_id, name, kind, key_prefix, key_hash, lab_scope, created_by_user_id, created_at, created_signed_with, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(plan.org.id, plan.name, plan.kind, prefix, hash, plan.scope, userId, now.toISOString(), signedWithValues(verdict.signedWith)[0], expires).lastInsertRowid);
     const ins = sqlite.prepare("INSERT INTO api_key_labs (api_key_id, lab_id) VALUES (?, ?)");
     for (const labId of plan.labIds) ins.run(id, labId);
     logAudit({
       userId, ownerUserId: orgBillingOwner(sqlite, plan.org.id) ?? userId, module: "account", action: "create", entityType: "api_key", entityId: id, entityLabel: plan.name,
-      after: { organization_id: plan.org.id, name: plan.name, shown: prefix, lab_scope: plan.scope, lab_ids: plan.labIds, expires_at: expires, signed_with: verdict.signedWith.method },
+      after: { organization_id: plan.org.id, name: plan.name, kind: plan.kind, shown: prefix, lab_scope: plan.scope, lab_ids: plan.labIds, expires_at: expires, signed_with: verdict.signedWith.method },
       ipAddress: clientIp(req) ?? undefined,
     });
   })();
@@ -251,15 +259,42 @@ export function planRevoke(sqlite: Sqlite, req: any) {
   return { org, row };
 }
 
+/**
+ * B27 security review: a QC results key's results still waiting to be matched go when the key is revoked, so a later match can't
+ * store what a revoked key sent. Each is dropped with the reason (the sender's status says why) and each laboratory gets one
+ * VeritaQC audit row. server/apiQcResults.ts drops the same way for a key that expired or no longer reaches the laboratory.
+ */
+function dropWaitingOfRevokedKey(sqlite: Sqlite, key: { id: number; name: string }, userId: number, at: string): number {
+  const rows = sqlite.prepare(
+    `SELECT r.id, r.lab_id, r.sender_id, r.submission_id FROM qc_api_results r JOIN qc_api_submissions s ON s.id = r.submission_id
+      WHERE s.api_key_id = ? AND r.status = 'waiting' ORDER BY r.id`
+  ).all(key.id) as Array<{ id: number; lab_id: number; sender_id: string | null; submission_id: number }>;
+  if (!rows.length) return 0;
+  const drop = sqlite.prepare("UPDATE qc_api_results SET status = 'dropped', settled_at = ?, settled_by_user_id = ?, reason = ? WHERE id = ? AND status = 'waiting'");
+  const reason = "Dropped because the key that sent it was revoked. Nothing was stored from it.";
+  const byLab = new Map<number, typeof rows>();
+  for (const r of rows) { drop.run(at, userId, reason, r.id); byLab.set(r.lab_id, [...(byLab.get(r.lab_id) ?? []), r]); }
+  for (const [labId, list] of byLab) {
+    const owner = Number((sqlite.prepare("SELECT owner_user_id FROM labs WHERE id = ?").get(labId) as any)?.owner_user_id ?? userId);
+    logAudit({
+      userId, ownerUserId: owner, module: "veritaqc", action: "update", entityType: "qc_api_results.dropped", entityId: labId,
+      entityLabel: `${list.length} QC result${list.length === 1 ? "" : "s"} waiting to be matched dropped: the key "${key.name}" was revoked`,
+      before: { status: "waiting" }, after: { lab_id: labId, status: "dropped", why: "key_revoked", api_key_id: key.id, count: list.length, results: list.slice(0, 500).map((r) => ({ id: r.id, result_id: r.sender_id, submission_id: r.submission_id })) },
+    });
+  }
+  return rows.length;
+}
+
 export function revokeApiKey(sqlite: Sqlite, req: any, plan: ReturnType<typeof planRevoke>, verdict: Extract<SignerVerdict, { ok: true }>, planOk: PlanOk) {
   const userId = Number(req.userId);
   const now = new Date().toISOString();
   sqlite.transaction(() => {
     sqlite.prepare("UPDATE api_keys SET revoked_at = ?, revoked_by_user_id = ?, revoked_signed_with = ? WHERE id = ? AND revoked_at IS NULL")
       .run(now, userId, signedWithValues(verdict.signedWith)[0], plan.row.id);
+    const dropped = dropWaitingOfRevokedKey(sqlite, plan.row, userId, now);
     logAudit({
       userId, ownerUserId: orgBillingOwner(sqlite, plan.org.id) ?? userId, module: "account", action: "update", entityType: "api_key", entityId: plan.row.id, entityLabel: plan.row.name,
-      before: { status: apiKeyStatus(plan.row), revoked_at: null }, after: { status: "revoked", revoked_at: now, signed_with: verdict.signedWith.method },
+      before: { status: apiKeyStatus(plan.row), revoked_at: null }, after: { status: "revoked", revoked_at: now, signed_with: verdict.signedWith.method, waiting_results_dropped: dropped },
       ipAddress: clientIp(req) ?? undefined,
     });
   })();
@@ -270,7 +305,7 @@ export function revokeApiKey(sqlite: Sqlite, req: any, plan: ReturnType<typeof p
 // ── Routes ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * GET /api/api-keys (the API access page), POST /api/organizations/:orgId/api-keys (make one: name, labScope all or chosen,
+ * GET /api/api-keys (the API access page), POST /api/organizations/:orgId/api-keys (make one: name, kind read or qc_results, labScope all or chosen,
  * labIds, expiresInDays, typedName and password or ssoProof) and POST /api/organizations/:orgId/api-keys/:keyId/revoke
  * (typedName and password or ssoProof). Signed-in sessions only; an API key can't call these (authMiddleware takes sign-in
  * tokens only).

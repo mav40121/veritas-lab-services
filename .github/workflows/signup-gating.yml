@@ -181,6 +181,11 @@ jobs:
         # only the organization's labs under /api/v1, never writes (405), is refused everywhere else, and is limited, revoked,
         # expired and logged; a sign-in session never works there.
         run: npm run test:readonly-api
+      - name: Run QC results API integration test
+        # 2026-12-04 (B27): a QC results key (owner-made, password again) sends control results to VeritaQC; each is stored and judged
+        # as a typed run, a duplicate, waiting to be matched (then matched in the app), or refused; unknown fields 400, 501 results 413;
+        # a Read key can't send and a QC key can't read; take back, 30-day drop, audit and use log.
+        run: npm run test:qc-results-api
       - name: Readiness command center arrangement (not set up, items with no date, findings filters)
         run: npx tsx scripts/verify-readiness-rollup.mts
       - name: Excel header and footer stay within 255 characters

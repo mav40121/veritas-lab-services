@@ -18,7 +18,11 @@ const CONTEXT_WORDS: Record<string, string> = { analyte: "analyzer", level: "tes
 export interface ChosenName { kind: UnplacedName["kind"]; text: string; context_key: string; target: string; map_instrument_id?: number }
 const idOf = (n: UnplacedName) => `${n.kind}|${n.file_key}|${n.group}`;
 
-function NameChooser({ names, onSave, saving }: { names: UnplacedName[]; onSave: (choices: ChosenName[]) => void; saving: boolean }) {
+/** The names to choose. Also the API's "Waiting to be matched" list (B27, pages/VeritaQCApiPage.tsx), with its own words. */
+export function NameChooser({ names, onSave, saving, words }: {
+  names: UnplacedName[]; onSave: (choices: ChosenName[]) => void; saving: boolean;
+  words?: { intro: string; where: string; rows: (n: number) => string; save: (n: number) => string };
+}) {
   // Keyed by the name, or by the name and one place it appears when the person chooses separately.
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [keepAs, setKeepAs] = useState<Record<string, string>>({});
@@ -46,7 +50,7 @@ function NameChooser({ names, onSave, saving }: { names: UnplacedName[]; onSave:
   return (
     <div className="space-y-2 rounded-md border border-amber-600/30 bg-amber-500/5 p-3" data-testid="qcimport-names">
       <div className="text-sm font-semibold">Names to choose ({num(names.length)})</div>
-      <p className="text-xs text-muted-foreground">These names in the file aren't ones this lab has. Choose what each means; the choice is remembered for this lab. Nothing is matched for you.</p>
+      <p className="text-xs text-muted-foreground">{words?.intro ?? "These names in the file aren't ones this lab has. Choose what each means; the choice is remembered for this lab. Nothing is matched for you."}</p>
       <ul className="space-y-2">
         {names.map((n) => {
           const id = idOf(n);
@@ -56,9 +60,9 @@ function NameChooser({ names, onSave, saving }: { names: UnplacedName[]; onSave:
             <li key={id} className="rounded-md border bg-background p-2" data-testid={`qcimport-name-${n.kind}-${n.file_key}`}>
               <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                 <div className="min-w-0 text-sm">
-                  <span className="text-xs text-muted-foreground">{NAME_KIND_LABEL[n.kind]} in the file: </span><span className="break-words font-medium">{n.text}</span>
+                  <span className="text-xs text-muted-foreground">{NAME_KIND_LABEL[n.kind]} {words?.where ?? "in the file"}: </span><span className="break-words font-medium">{n.text}</span>
                   {n.group && <span className="text-xs text-muted-foreground"> at level {n.group}</span>}
-                  <div className="text-xs text-muted-foreground">{plural(n.rows, "row")}{n.contexts.length === 1 && n.contexts[0].label ? `, for ${n.contexts[0].label}` : n.contexts.length > 1 ? `, for ${num(n.contexts.length)} ${CONTEXT_WORDS[n.kind]}s` : ""}
+                  <div className="text-xs text-muted-foreground">{words ? words.rows(n.rows) : plural(n.rows, "row")}{n.contexts.length === 1 && n.contexts[0].label ? `, for ${n.contexts[0].label}` : n.contexts.length > 1 ? `, for ${num(n.contexts.length)} ${CONTEXT_WORDS[n.kind]}s` : ""}
                     {n.contexts.length > 1 && <button type="button" className="ml-2 text-primary underline" onClick={() => setApart((a) => ({ ...a, [id]: !a[id] }))} data-testid={`qcimport-apart-${n.kind}-${n.file_key}`}>{apart[id] ? "Choose once" : "Choose separately"}</button>}
                   </div>
                 </div>
@@ -83,7 +87,7 @@ function NameChooser({ names, onSave, saving }: { names: UnplacedName[]; onSave:
           );
         })}
       </ul>
-      <Button size="sm" onClick={() => onSave(choices)} disabled={saving || !choices.length} data-testid="qcimport-names-save" data-fn="import">{saving ? "Saving..." : `Remember ${choices.length ? plural(choices.length, "choice") : "choices"} and preview again`}</Button>
+      <Button size="sm" onClick={() => onSave(choices)} disabled={saving || !choices.length} data-testid="qcimport-names-save" data-fn="import">{saving ? "Saving..." : words ? words.save(choices.length) : `Remember ${choices.length ? plural(choices.length, "choice") : "choices"} and preview again`}</Button>
     </div>
   );
 }

@@ -3,6 +3,10 @@
 // Inspection Readiness. The server refuses everyone but an organization's owner, and asks the owner's name and password again
 // (components/SignaturePrompt.tsx) to make or revoke a key. A new key is shown here once, then never again: only its first
 // characters are kept for the list.
+//
+// B27 (2026-12-04): a key is Read (B19's) or QC results (sends control results to VeritaQC through the API and reads what became of
+// them; server/apiQcResults.ts). The make dialog asks which; the list shows each key's kind, and a QC results key's laboratories
+// with their ids, which the sending system puts in the path.
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { AlertTriangle, ArrowLeft, BookOpen, Check, Copy, KeyRound, Loader2, Lock, Plus } from "lucide-react";
@@ -20,7 +24,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import {
-  API_KEY_EXPIRY_CHOICES, API_KEY_EXPIRY_DAYS_DEFAULT, API_KEY_NAME_MAX, API_ORG_RATE_LIMIT_PER_MINUTE, API_RATE_LIMIT_PER_MINUTE, type ApiKeyView,
+  API_KEY_EXPIRY_CHOICES, API_KEY_EXPIRY_DAYS_DEFAULT, API_KEY_KINDS, API_KEY_NAME_MAX, API_KEYS_PER_ORGANIZATION_MAX, API_ORG_RATE_LIMIT_PER_MINUTE, API_RATE_LIMIT_PER_MINUTE,
+  apiKeyKindLabel, type ApiKeyKind, type ApiKeyView,
 } from "@shared/apiAccess";
 
 interface OrgKeys { id: number; name: string; labs: { id: number; name: string; clia_number: string | null }[]; keys: ApiKeyView[] }
@@ -32,6 +37,19 @@ const STATUS_STYLE: Record<ApiKeyView["status"], string> = {
   revoked: "bg-muted text-muted-foreground",
 };
 const STATUS_LABEL: Record<ApiKeyView["status"], string> = { active: "Active", expired: "Expired", revoked: "Revoked" };
+const KIND_STYLE: Record<ApiKeyKind, string> = {
+  read: "border-border text-muted-foreground",
+  qc_results: "bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/30",
+};
+/** What a key reaches, in the list: a Read key reads; a QC results key sends to each laboratory by its id. */
+function reachText(k: ApiKeyView, org: OrgKeys): string {
+  const labs = k.lab_scope === "all" ? org.labs : k.labs;
+  if (k.kind === "qc_results") {
+    if (!labs.length) return "Sends QC results to no laboratory now (its laboratories left the organization)";
+    return `Sends QC results to ${k.lab_scope === "all" ? `every laboratory of ${org.name}: ` : ""}${labs.map((l) => `${l.name} (laboratory id ${l.id})`).join(", ")}`;
+  }
+  return `Reads ${k.lab_scope === "all" ? `every laboratory of ${org.name} (${org.labs.length})` : k.labs.length ? k.labs.map((l) => l.name).join(", ") : "no laboratory now (its laboratories left the organization)"}`;
+}
 
 export default function ApiAccessPage() {
   const { isLoggedIn, user } = useAuth();
@@ -79,8 +97,10 @@ export default function ApiAccessPage() {
         </div>
         <p className="text-sm text-muted-foreground mt-1">
           Your organization's own systems, such as a data warehouse or an HR and learning system, can read your laboratories'
-          readiness, competency, verification coverage, QC, findings and documents through a read-only API. Give each system its
-          own key. A key reads; it never changes a record. It does not connect to Epic, Data Innovations or any instrument.
+          readiness, competency, verification coverage, QC, findings and documents with a Read key. An analyzer's middleware or your
+          QC program can send control results to VeritaQC&trade; as they are run with a QC results key, which does nothing else. Give
+          each system its own key. A Read key never changes a record. Nothing here connects to Epic, an LIS or an instrument by itself:
+          your own system sends or reads.
         </p>
       </div>
 
@@ -110,10 +130,11 @@ export default function ApiAccessPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-medium [overflow-wrap:anywhere]">{k.name}</span>
                             <Badge variant="outline" className={STATUS_STYLE[k.status]} data-testid={`api-key-status-${k.id}`}>{STATUS_LABEL[k.status]}</Badge>
+                            <Badge variant="outline" className={KIND_STYLE[k.kind ?? "read"]} data-testid={`api-key-kind-${k.id}`}>{apiKeyKindLabel(k.kind)}</Badge>
                           </div>
                           <div className="font-mono text-xs text-muted-foreground">{k.shown}...</div>
                           <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid={`api-key-reach-${k.id}`}>
-                            Reads {k.lab_scope === "all" ? `every laboratory of ${org.name} (${org.labs.length})` : k.labs.length ? k.labs.map((l) => l.name).join(", ") : "no laboratory now (its laboratories left the organization)"}
+                            {reachText(k, org)}
                           </div>
                           <div className="text-xs text-muted-foreground">
                             Made by {k.created_by} on {labDayOf(k.created_at)}.{" "}
@@ -133,6 +154,7 @@ export default function ApiAccessPage() {
           ))}
           <p className="text-xs text-muted-foreground">
             A key lasts up to two years and stops at once when revoked. Each key may make {API_RATE_LIMIT_PER_MINUTE} requests a minute, and the organization's keys {API_ORG_RATE_LIMIT_PER_MINUTE} between them.
+            Read keys and QC results keys count together toward the organization's {API_KEYS_PER_ORGANIZATION_MAX} active keys.
             Every use is recorded with the key, the endpoint and the time. A key keeps working if the person who made it stops being an
             owner; any owner of the organization can revoke it.
           </p>
@@ -147,6 +169,7 @@ export default function ApiAccessPage() {
 
 function MakeKeyDialog({ org, signerName, onClose, onMade }: { org: OrgKeys; signerName: string; onClose: () => void; onMade: () => void }) {
   const [name, setName] = useState("");
+  const [kind, setKind] = useState<ApiKeyKind>("read");
   const [scope, setScope] = useState<"all" | "chosen">("all");
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [days, setDays] = useState(API_KEY_EXPIRY_DAYS_DEFAULT);
@@ -163,7 +186,7 @@ function MakeKeyDialog({ org, signerName, onClose, onMade }: { org: OrgKeys; sig
     setProblem(null);
     try {
       const res = await apiRequest("POST", `/api/organizations/${org.id}/api-keys`, {
-        name: name.trim(), labScope: scope, labIds: scope === "chosen" ? [...picked] : undefined, expiresInDays: days, typedName: typedName.trim(), ...cred.body(),
+        name: name.trim(), kind, labScope: scope, labIds: scope === "chosen" ? [...picked] : undefined, expiresInDays: days, typedName: typedName.trim(), ...cred.body(),
       });
       const body = await res.json();
       cred.reset();
@@ -194,8 +217,14 @@ function MakeKeyDialog({ org, signerName, onClose, onMade }: { org: OrgKeys; sig
             <div className="rounded-md border bg-muted/40 p-3 font-mono text-sm break-all select-all" data-testid="api-key-once">{made.key}</div>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" onClick={copy} data-testid="api-key-copy">{copied ? <Check className="h-4 w-4 mr-1.5" /> : <Copy className="h-4 w-4 mr-1.5" />}{copied ? "Copied" : "Copy key"}</Button>
-              <span className="text-xs text-muted-foreground">{made.view.name}, expires {labDayOf(made.view.expires_at)}</span>
+              <span className="text-xs text-muted-foreground">{made.view.name}, {apiKeyKindLabel(made.view.kind)}, expires {labDayOf(made.view.expires_at)}</span>
             </div>
+            {made.view.kind === "qc_results" && (
+              <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="api-key-once-labs">
+                It sends to {(made.view.lab_scope === "all" ? org.labs : made.view.labs).map((l) => `${l.name} (laboratory id ${l.id})`).join(", ")}:
+                POST /api/v1/labs/&#123;laboratory id&#125;/qc-results. How to use the API has the fields and an example.
+              </p>
+            )}
             <DialogFooter><Button onClick={close} data-testid="api-key-done">I've stored it</Button></DialogFooter>
           </div>
         ) : (
@@ -204,8 +233,17 @@ function MakeKeyDialog({ org, signerName, onClose, onMade }: { org: OrgKeys; sig
               <Label htmlFor="api-key-name" className="text-xs">Name (the system that will use it)</Label>
               <Input id="api-key-name" value={name} maxLength={API_KEY_NAME_MAX} onChange={(e) => setName(e.target.value)} placeholder="Data warehouse" data-testid="api-key-name" />
             </div>
+            <fieldset className="space-y-2" data-testid="api-key-kind">
+              <legend className="text-xs font-medium mb-1">What the key does</legend>
+              {API_KEY_KINDS.map((k) => (
+                <label key={k.kind} className="flex items-start gap-2 text-sm">
+                  <input type="radio" name="api-kind" className="mt-1" checked={kind === k.kind} onChange={() => setKind(k.kind)} data-testid={`api-key-kind-${k.kind}`} />
+                  <span className="min-w-0"><span className="font-medium">{k.label}.</span> <span className="text-muted-foreground">{k.what}</span></span>
+                </label>
+              ))}
+            </fieldset>
             <fieldset className="space-y-2">
-              <legend className="text-xs font-medium mb-1">Laboratories it reads</legend>
+              <legend className="text-xs font-medium mb-1">{kind === "qc_results" ? "Laboratories it sends results to" : "Laboratories it reads"}</legend>
               <label className="flex items-center gap-2 text-sm"><input type="radio" name="api-scope" checked={scope === "all"} onChange={() => setScope("all")} data-testid="api-key-scope-all" />Every laboratory of {org.name} ({org.labs.length}), including ones added later</label>
               <label className="flex items-center gap-2 text-sm"><input type="radio" name="api-scope" checked={scope === "chosen"} onChange={() => setScope("chosen")} data-testid="api-key-scope-chosen" />Only the laboratories I choose</label>
               {scope === "chosen" && (

@@ -121,6 +121,11 @@ export const FUNCTION_ROUTES_NAMED: ReadonlyArray<{ route: string; fn: FunctionK
   { route: "POST /api/labs/:labId/competency/method-history/preview", fn: "import", why: "reads a method history workbook" },
   { route: "POST /api/labs/:labId/competency/method-history/commit", fn: "import", why: "saves a method history workbook" },
   { route: "POST /api/labs/:labId/veritaqa/stewardship/antibiograms/:id/upload", fn: "import", why: "reads an antibiogram CSV from the LIS into the antibiogram" },
+  // B27: QC results received through the API are an import from outside, as a file's are: storing the waiting ones by matching
+  // their names, and taking a submission back (the file import's names and undo are the import function too). The sending itself
+  // is under /api/v1/ (FUNCTION_PREFIX_EXCEPTIONS): a key is made by an organization's owner, who keeps every function.
+  { route: "POST /api/labs/:labId/qc/api-results/match", fn: "import", why: "stores QC results received through the API by matching their names" },
+  { route: "POST /api/labs/:labId/qc/api-submissions/:id/take-back", fn: "import", why: "takes back QC results received through the API, as an import's undo" },
 ];
 
 const RETIRES = (v: unknown) => v === true || v === 1 || v === "1" || v === "yes" || v === "true";
@@ -156,7 +161,7 @@ export const FUNCTION_PREFIX_EXCEPTIONS: ReadonlyArray<{ prefix: string; why: st
   { prefix: "/api/me/", why: "a person's own notices and invitations" },
   // B19 (server/apiV1.ts): read only, and an organization's API key is no seat. Only an organization's owner makes a key, and owners
   // keep every function, so the switches have nobody to limit there; no sign-in session reaches these paths.
-  { prefix: "/api/v1/", why: "the read-only API: an organization's API key only, made by an organization's owner, who keeps every function" },
+  { prefix: "/api/v1/", why: "the API: an organization's API key only (a Read key, or a QC results key that sends control results), made by an organization's owner, who keeps every function" },
 ];
 
 /** Routes whose path words say export, import or delete but that are none of them, each with its reason. */

@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
-import { RunOrigin } from "@/components/qcimport/importShared";
+import { RunOrigin, type ApiOrigin } from "@/components/qcimport/importShared";
 import {
   AlertTriangle, CheckCircle2, Lock, ClipboardList, ChevronRight, FileDown, RefreshCw,
 } from "lucide-react";
@@ -59,6 +59,8 @@ interface RecentResult {
   import_row?: number | null;
   import_column?: string | null;
   import_operator?: string | null;
+  // B27: a run received through the API (server/apiQcResults.ts), with the key's name; RunOrigin shows it.
+  api?: ApiOrigin | null;
   added_after_review?: string | null;
   // A voided run is listed, marked, and counted nowhere (BUG-198).
   voided_at?: string | null;
