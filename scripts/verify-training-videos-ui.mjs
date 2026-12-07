@@ -3,14 +3,19 @@
 // Browser receipt for the narrated training videos, for paying customers only (TV1, 2026-12-06; server/trainingVideos.ts,
 // client/src/pages/TrainingVideosPage.tsx). On a local server with a scratch DB and a scratch video folder, two tiny test MP4s
 // made for the run (never the real clips) are uploaded through the admin route, then:
-//   T1. the Training videos page as a paying owner: both videos listed with length and description; the first plays (its
-//       currentTime advances), its address answers 206; light, dark and phone width (no sideways scroll)
+//   T1. the Training videos page as a paying owner: both videos listed with length and description; a mouse click in the
+//       middle of the first video's picture starts it (currentTime advances; a large play mark shows until then), a click
+//       elsewhere on the picture pauses it and another starts it again, the control bar's own button still works, and its
+//       address answers 206; on a phone a tap on the picture starts it; light, dark and phone width (no sideways scroll)
 //   T2. the same page as a free user: the lock and "Available on a VeritaAssure(R) subscription", a link to pricing, no video
 //       element and no address in the page; light, dark and phone width
 //   T3. a stream address copied into a signed-out browser opens nothing (404)
 //   T4. the public /learn page lists the titles with the lock and "Subscribers watch these in the app", no video, no address
 //   T5. the VeritaMap(R) module card's "Watch the full walkthrough" for the paying owner, which opens that module's video only;
 //       none for the free user
+//   T6. /learn signed in: a paying owner sees each title as a link to the Training videos page with a play mark and no lock
+//       (still no video, address or cookie there), and selecting one opens the page; a free user still sees the locks; light,
+//       dark and phone width
 // Screenshots tv1-*.png, light and dark.
 // Run: PW_BASE=http://127.0.0.1:5291 SCRATCH_DB=<db> VIDEO_A=<mp4> VIDEO_B=<mp4> POSTER_A=<jpg> OUT=<dir> [PW_CHANNEL=msedge] node scripts/verify-training-videos-ui.mjs
 // Make the clips with ffmpeg, e.g. -f lavfi -i testsrc=size=320x180:rate=15:duration=6 -c:v libvpx-vp9 -movflags +faststart a.mp4
@@ -93,16 +98,36 @@ try {
   check("T1. the players load nothing until play is pressed (preload none), so the page holds no stream open", await p1.evaluate(() => Array.from(document.querySelectorAll("video")).every((v) => v.preload === "none")));
   const streamStatuses = [];
   p1.on("response", (r) => { if (r.url().includes("/stream?")) streamStatuses.push(r.status()); });
-  const played = await p1.evaluate(async () => {
-    const v = document.querySelector("video");
-    v.muted = true;
-    await v.play();
-    const t0 = v.currentTime;
-    await new Promise((r) => setTimeout(r, 2500));
-    return { t0, t1: v.currentTime, err: v.error ? v.error.code : null, ready: v.readyState };
-  });
-  check("T1. the first video plays: its currentTime advances", played.t1 > played.t0 + 1 && played.err === null, JSON.stringify(played));
-  check("T1. ... and its stream address answered 206 (Range)", streamStatuses.length === 0 || streamStatuses.includes(206), streamStatuses.join(","));
+  // Real mouse clicks on the picture, the way a person starts a video (Michael 2026-12-06: "you have to click exactly on the
+  // play button. With most videos on the internet you can click anywhere on them and they will start"). The receipt used to
+  // call video.play() from script, which is why it never saw that.
+  const state = () => p1.evaluate(() => { const v = document.querySelector("video"); return { paused: v.paused, t: Math.round(v.currentTime * 100) / 100, err: v.error ? v.error.code : null }; });
+  await p1.evaluate(() => { document.querySelector("video").muted = true; });
+  const box = await p1.getByTestId("training-video-player").first().boundingBox();
+  const firstCard = p1.getByTestId("training-video-card").first();
+  check("T1. before play, the first video shows a large play mark on its picture, with the browser's own controls off", (await firstCard.getByTestId("training-video-play-mark").isVisible().catch(() => false)) && (await p1.evaluate(() => document.querySelector("video").controls)) === false);
+  await p1.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await p1.waitForTimeout(2500);
+  const s1 = await state();
+  check("T1. a click in the middle of the picture starts the first video, and its currentTime advances", !s1.paused && s1.t > 1 && s1.err === null, JSON.stringify(s1));
+  check("T1. ... the large play mark is gone once it plays, and the browser's control bar is on", (await firstCard.getByTestId("training-video-play-mark").count()) === 0 && (await p1.evaluate(() => document.querySelector("video").controls)) === true);
+  check("T1. ... and its stream address answered 206 (Range)", streamStatuses.includes(206), streamStatuses.join(","));
+  await p1.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await p1.waitForTimeout(500);
+  const s2 = await state();
+  check("T1. a click elsewhere on the playing picture pauses it", !s1.paused && s2.paused, `${JSON.stringify(s1)} -> ${JSON.stringify(s2)}`);
+  await p1.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.4);
+  await p1.waitForTimeout(1200);
+  const s3 = await state();
+  check("T1. another click on the picture starts it again from where it stopped", !s3.paused && s3.t > s2.t, `${JSON.stringify(s2)} -> ${JSON.stringify(s3)}`);
+  // The browser's own control bar along the bottom still works under the picture's click area: its play/pause button, bottom
+  // left, about 43 px above the bottom edge in Chrome and Edge (the seek bar runs below it).
+  await p1.mouse.move(box.x + box.width / 2, box.y + box.height - 30);
+  await p1.waitForTimeout(400);
+  await p1.mouse.click(box.x + 24, box.y + box.height - 43);
+  await p1.waitForTimeout(500);
+  const s4 = await state();
+  check("T1. the control bar's own play/pause button still pauses it", !s3.paused && s4.paused, `${JSON.stringify(s3)} -> ${JSON.stringify(s4)}`);
   await p1.evaluate(() => { const v = document.querySelector("video"); v.pause(); });
   await shot(p1, "tv1-paid-light.png");
   const streamUrl = await p1.evaluate(() => document.querySelector("video").getAttribute("src"));
@@ -113,6 +138,13 @@ try {
   await p1m.getByTestId("training-video-card").first().waitFor({ timeout: 15000 });
   check("T1. at phone width the page has no sideways scroll", await noSideways(p1m));
   await shot(p1m, "tv1-paid-phone.png");
+  await p1m.evaluate(() => { document.querySelector("video").muted = true; });
+  const mbox = await p1m.getByTestId("training-video-player").first().boundingBox();
+  await p1m.touchscreen.tap(mbox.x + mbox.width / 2, mbox.y + mbox.height / 2);
+  await p1m.waitForTimeout(2500);
+  const m1 = await p1m.evaluate(() => { const v = document.querySelector("video"); return { paused: v.paused, t: v.currentTime }; });
+  check("T1. on a phone, a tap in the middle of the picture starts the video", !m1.paused && m1.t > 1, JSON.stringify(m1));
+  await p1m.evaluate(() => document.querySelector("video").pause());
   const { page: p1md, ctx: c1md } = await openAs(paid.token, paid.labId, "/training-videos", { viewport: PHONE, mobile: true, dark: true });
   await p1md.getByTestId("training-video-card").first().waitFor({ timeout: 15000 });
   await shot(p1md, "tv1-paid-phone-dark.png");
@@ -187,8 +219,38 @@ try {
   const { page: p5f, ctx: c5f } = await openAs(free.token, free.labId, `/labs/${free.labId}/veritamap-app`);
   await p5f.waitForTimeout(1500);
   check("T5. the free user gets no walkthrough link on the module card", (await p5f.getByTestId("module-howto-walkthrough").count()) === 0);
+
+  // ── T6: /learn signed in (Michael 2026-12-06, option 1: a subscriber read the locks as "not included") ──
+  const { page: p6, ctx: c6 } = await openAs(paid.token, paid.labId, "/learn");
+  const watchShown = await p6.getByTestId("learn-training-video-watch").first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+  const sec6 = p6.getByTestId("learn-training-videos");
+  const watchHrefs = await p6.getByTestId("learn-training-video-watch").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  const sec6Html = await sec6.innerHTML();
+  check("T6. a signed-in subscriber on /learn sees every title as a link to the Training videos page with a play mark, and no lock", watchShown && watchHrefs.length === 2 && watchHrefs.every((h) => h === "/training-videos") && !sec6Html.includes("lucide-lock") && /lucide-(circle-play|play-circle)/.test(sec6Html), `${watchHrefs.join(",")}`);
+  check("T6. ... and the note says the subscription includes them", (await sec6.innerText()).includes("Your subscription includes these: select a title to watch it"));
+  check("T6. ... with still no video and no address in that section, and no video cookie set by /learn", !sec6Html.includes("<video") && !sec6Html.includes("/stream") && !(await c6.cookies()).some((c) => c.name === "vls_tv"));
+  await sec6.scrollIntoViewIfNeeded();
+  await shot(p6, "tv1-learn-subscriber-light.png");
+  await p6.getByTestId("learn-training-video-watch").first().click();
+  const landed = await p6.getByTestId("training-video-card").first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+  check("T6. ... and selecting a title opens the Training videos page with the videos", landed && new URL(p6.url()).pathname === "/training-videos", p6.url());
+  const { page: p6d, ctx: c6d } = await openAs(paid.token, paid.labId, "/learn", { dark: true });
+  await p6d.getByTestId("learn-training-video-watch").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await p6d.getByTestId("learn-training-videos").scrollIntoViewIfNeeded();
+  await shot(p6d, "tv1-learn-subscriber-dark.png");
+  const { page: p6m, ctx: c6m } = await openAs(paid.token, paid.labId, "/learn", { viewport: PHONE, mobile: true });
+  await p6m.getByTestId("learn-training-video-watch").first().waitFor({ timeout: 15000 }).catch(() => {});
+  check("T6. at phone width the subscriber's /learn has no sideways scroll", await noSideways(p6m));
+  await p6m.getByTestId("learn-training-videos").scrollIntoViewIfNeeded();
+  await shot(p6m, "tv1-learn-subscriber-phone.png");
+  const { page: p6f, ctx: c6f } = await openAs(free.token, free.labId, "/learn");
+  await p6f.getByTestId("learn-training-videos").waitFor({ timeout: 15000 });
+  await p6f.waitForTimeout(1500);
+  const sec6f = p6f.getByTestId("learn-training-videos");
+  check("T6. a signed-in free user on /learn still sees the locks and 'Subscribers watch these in the app', no watch links", (await p6f.getByTestId("learn-training-video-watch").count()) === 0 && (await sec6f.innerHTML()).includes("lucide-lock") && (await sec6f.innerText()).includes("Subscribers watch these in the app"));
+
   check("no Content Security Policy refusals in any page", cspErrors.length === 0, cspErrors.join(" | ").slice(0, 300));
-  for (const c of [c1, c1d, c1m, c1md, c2, c2d, c2m, c4, c4d, c4m, cso, c5, c5d, c5f]) await c.close();
+  for (const c of [c1, c1d, c1m, c1md, c2, c2d, c2m, c4, c4d, c4m, cso, c5, c5d, c5f, c6, c6d, c6m, c6f]) await c.close();
 } finally {
   await browser.close();
 }

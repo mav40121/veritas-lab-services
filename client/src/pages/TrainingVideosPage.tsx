@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { Lock, PlayCircle, Clock } from "lucide-react";
+import { Lock, PlayCircle, Clock, Play } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { useSEO } from "@/hooks/useSEO";
 import { Badge } from "@/components/ui/badge";
@@ -32,21 +32,58 @@ function LengthTag({ seconds }: { seconds: number | null }) {
 // src on the element itself (not a <source> child), so a failed load fires the element's own error event. preload="none":
 // nothing streams until the reader presses play, so a page of sixteen videos holds no streams open (the server caps them
 // at four per person); the length shown comes from the list.
+// A click anywhere on the picture plays or pauses it, as on most video sites (Michael 2026-12-06: Chrome's own controls started
+// it only from the small play button). Until the video first plays it shows only its picture and a large play mark, with the
+// browser's own controls off (Chrome's phone-width center button otherwise draws a second play button beside ours, and its
+// pseudo-element can't be hidden from the page); from then on the controls are on and the click layer stops above the
+// control bar, so the bar's buttons, the seek bar and full screen work.
+const CONTROL_BAR_CLEARANCE = "bottom-14";
 function VideoPlayer({ video, onFail }: { video: TrainingVideoItem; onFail: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const toggle = () => {
+    const v = ref.current;
+    if (!v) return;
+    if (v.paused || v.ended) void v.play().catch(() => {});
+    else v.pause();
+  };
   return (
-    <video
-      key={video.streamUrl}
-      src={video.streamUrl}
-      controls
-      playsInline
-      preload="none"
-      controlsList="nodownload"
-      poster={video.posterUrl || undefined}
-      className="w-full aspect-video bg-black"
-      data-testid="training-video-player"
-      onError={onFail}
-      onContextMenu={(e) => e.preventDefault()}
-    />
+    <div className="relative">
+      <video
+        ref={ref}
+        key={video.streamUrl}
+        src={video.streamUrl}
+        controls={started}
+        playsInline
+        preload="none"
+        controlsList="nodownload"
+        poster={video.posterUrl || undefined}
+        className="block w-full aspect-video bg-black"
+        data-testid="training-video-player"
+        onError={onFail}
+        onPlay={() => { setStarted(true); setPlaying(true); }}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        onContextMenu={(e) => e.preventDefault()}
+        aria-label={`${playing ? "Pause" : "Play"} ${video.title}`}
+        className={`absolute inset-x-0 top-0 ${started ? CONTROL_BAR_CLEARANCE : "bottom-0"} cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
+        data-testid="training-video-click"
+      />
+      {!started && (
+        // Centered on the whole picture, as a video site's play button is; clicks pass through it to the layer above.
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/60 text-white shadow-lg" data-testid="training-video-play-mark">
+            <Play size={30} className="ml-1" fill="currentColor" />
+          </span>
+        </span>
+      )}
+    </div>
   );
 }
 
