@@ -326,6 +326,18 @@ app.use((req, res, next) => {
     console.error("[policy-reminders] Scheduler setup error:", err.message);
   }
 
+  // VeritaDC version text (B30; server/policyVersionText.ts): the text of versions no upload read (stored before, or by a system
+  // document's copy, the bulk load or an IQCP), read in the background, 200 at a time, 2 minutes after boot and every 30 minutes.
+  // Counts only in the log; a run with nothing to read says nothing.
+  try {
+    const { runVersionTextBackfill } = await import("./policyVersionText");
+    const { db: textDb } = await import("./db");
+    const runText = () => { void runVersionTextBackfill((textDb as any).$client); };
+    setTimeout(() => { runText(); setInterval(runText, 30 * 60 * 1000); }, 2 * 60 * 1000);
+  } catch (err: any) {
+    console.error("[dc-version-text] Scheduler setup error:", err.message);
+  }
+
   // VeritaDC overdue read-and-sign email (B13; server/policyNotices.ts): off for a lab until its owner or an admin turns it on, and
   // never more than one per person in 7 days. Daily at 12:00 UTC, a US lab's morning, when every US lab is on the same calendar day.
   try {

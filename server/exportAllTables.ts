@@ -403,6 +403,8 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   ecfr_clia_checks: exclude("Veritas system monitoring (the weekly check of the built-in CLIA limits against the public eCFR)."),
   ecfr_clia_alerts: exclude("Veritas system monitoring (which eCFR changes were emailed to Veritas)."),
   nightly_snapshots: exclude("Daily counts Veritas derives from the records; the records themselves are exported."),
+  // B30 (server/policyVersionText.ts): read again from the files, which the export carries (Files/), so it isn't written twice.
+  policy_version_texts: exclude("The plain text VeritaDC reads from each Word or text version, for comparing versions and matching findings; every version's file is exported."),
   pt_vendor_programs: exclude(REFERENCE),
   // TV1 (server/trainingVideos.ts): Veritas's narrated training videos, one row per video; no lab, no person.
   training_videos: exclude("Veritas Lab Services training content (the narrated videos), the same for every lab; not the lab's records."),

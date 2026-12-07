@@ -29,6 +29,7 @@ import { staffOwnScope } from "./competencySelfEntry";
 import { mayReadArchived } from "./policyDocumentControl";
 import { veritaPolicyTracker } from "./veritapolicyTracker";
 import { suggestDocuments, type SuggestRequirement } from "@shared/sopSuggest";
+import { approvedVersionTexts } from "./policyVersionText";
 
 export type LinkedDocState = "current" | "past_review" | "not_approved" | "archived";
 
@@ -191,11 +192,13 @@ export function registerInspectionLinkRoutes(app: Express, deps: Deps) {
     const requirements: SuggestRequirement[] = veritaPolicyTracker(db, lab, lab?.owner_user_id).rows.filter((r) => !r.is_na)
       .map((r) => ({ policy_name: r.policy_name, our_policy_name: r.our_policy_name, citations: [r.cfr_citations, ...r.ao_citations.map((a) => a.value)].filter(Boolean).join("; ") }));
     const byId = new Map(docs.map((d) => [Number(d.document_id), d]));
+    // B30: and the text of each document's current approved version, never a draft's (server/policyVersionText.ts).
+    const texts = approvedVersionTexts(db, labId, docs);
     const suggested = suggestDocuments(
       { standard_ref: f.standard_ref, description: f.description, pt_analyte: f.pt_analyte, study: findingStudy(db, f)?.name ?? null },
-      docs.map((d) => ({ id: Number(d.document_id), title: d.title, doc_number: d.doc_number, description: d.description })),
+      docs.map((d) => ({ id: Number(d.document_id), title: d.title, doc_number: d.doc_number, description: d.description, text: texts.get(Number(d.document_id)) ?? null })),
       requirements,
-    ).map((s) => ({ ...docView(byId.get(s.id), day), reasons: s.reasons }));
+    ).map((s) => ({ ...docView(byId.get(s.id), day), reasons: s.reasons, ...(s.snippet ? { snippet: s.snippet } : {}) }));
     res.json({
       suggested,
       documents: search(labId, req.query.q, false).filter((d) => !linked.has(Number(d.document_id))).map((d) => docView(d, day)),

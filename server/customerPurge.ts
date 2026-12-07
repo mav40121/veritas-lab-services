@@ -166,6 +166,8 @@ export const PURGE_EXCLUDED: Record<string, PurgeRule> = {
   ecfr_clia_checks: retain(MONITORING),
   ecfr_clia_alerts: retain(MONITORING),
   nightly_snapshots: del(`user_id ${IN("accounts")}`),
+  // B30: the text read from the customer's VeritaDC versions goes with the versions.
+  policy_version_texts: del(`lab_id ${IN("labs")} OR document_id IN (SELECT id FROM policy_documents WHERE lab_id ${IN("labs")})`),
   pt_vendor_programs: retain(REFERENCE),
   training_videos: retain("Veritas Lab Services training content (the narrated videos); no lab, no person. Kept."),
   state_lab_licensure_registry: retain(REFERENCE),

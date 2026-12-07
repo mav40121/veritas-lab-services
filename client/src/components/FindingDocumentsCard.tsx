@@ -31,7 +31,8 @@ export function FindingDocumentsCard({ labId, findingId, savedAt, readOnly, onCh
   };
   const linked = useQuery<{ documents: Array<LinkedDoc & { link_id: number }> }>({ queryKey: [`${base}/documents`], refetchOnMount: "always", queryFn: () => getJson(`${base}/documents`) });
   // Suggestions come from the finding as saved, so a save reads them again.
-  const options = useQuery<{ suggested: Array<LinkedDoc & { reasons: string[] }>; documents: LinkedDoc[] }>({
+  // B30: a suggestion found in a document's text carries about 20 words around what was found.
+  const options = useQuery<{ suggested: Array<LinkedDoc & { reasons: string[]; snippet?: string }>; documents: LinkedDoc[] }>({
     queryKey: [`${base}/document-options`, savedAt ?? "", search.trim()],
     enabled: !readOnly,
     placeholderData: (prev) => prev,
@@ -63,7 +64,7 @@ export function FindingDocumentsCard({ labId, findingId, savedAt, readOnly, onCh
   });
   const docs = linked.data?.documents ?? [];
   const suggested = options.data?.suggested ?? [];
-  const row = (d: LinkedDoc, right: React.ReactNode, reasons?: string[]) => (
+  const row = (d: LinkedDoc, right: React.ReactNode, reasons?: string[], snippet?: string) => (
     <div key={d.document_id} className="rounded-md border border-border p-2.5 text-sm flex items-start gap-2">
       <FileText size={14} className="mt-0.5 shrink-0 text-muted-foreground" />
       <div className="flex-1 min-w-0">
@@ -73,6 +74,7 @@ export function FindingDocumentsCard({ labId, findingId, savedAt, readOnly, onCh
           {d.revision_in_progress && <span className="text-[11px] text-muted-foreground">A revision is in progress</span>}
           {reasons && <span className="text-[11px] text-muted-foreground">{reasons.join(". ")}.</span>}
         </div>
+        {snippet && <p className="mt-1 text-[11px] italic text-muted-foreground break-words border-l-2 border-teal-600/40 pl-2" data-testid={`finding-doc-snippet-${d.document_id}`}>"{snippet}"</p>}
       </div>
       {right}
     </div>
@@ -94,7 +96,7 @@ export function FindingDocumentsCard({ labId, findingId, savedAt, readOnly, onCh
             <div className="text-xs font-medium text-muted-foreground">Suggested SOPs. Nothing is linked until you link it.</div>
             {suggested.map((d) => row(d, (
               <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => link.mutate(d.document_id)} disabled={link.isPending} data-testid={`finding-doc-link-${d.document_id}`}>Link</Button>
-            ), d.reasons))}
+            ), d.reasons, d.snippet))}
           </div>
         )}
         {!readOnly && (adding ? (

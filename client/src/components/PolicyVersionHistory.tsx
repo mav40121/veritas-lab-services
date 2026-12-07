@@ -7,6 +7,7 @@
 
 import { ArrowLeft, Eye, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CompareVersionsButton } from "@/components/PolicyVersionCompare";
 import {
   ARCHIVED_WATERMARK, NOT_APPROVED_WATERMARK, STANDING_LABEL, SUPERSEDED_WATERMARK, standingNote, type VersionStanding,
 } from "@shared/policyVersionStanding";
@@ -48,19 +49,22 @@ export function watermarkFor(version: PolicyVersionRow | null, archived: boolean
   return null;
 }
 
-export function PolicyVersionHistory({ versions, canOpen, viewingId, fmtDate, onOpen }: {
+export function PolicyVersionHistory({ versions, canOpen, viewingId, fmtDate, onOpen, compare }: {
   versions: PolicyVersionRow[];
   canOpen: boolean;
   // The version on screen when it isn't the document's own.
   viewingId: number | null;
   fmtDate: (s: string | null) => string;
   onOpen: (v: PolicyVersionRow) => void;
+  // B30: the document, so the people who may open its earlier versions can compare two of them (components/PolicyVersionCompare.tsx).
+  compare?: { labId: number; documentId: number } | null;
 }) {
   if (versions.length < 2) return null;
   return (
     <div className="rounded border bg-muted/30 p-2 text-xs space-y-1" data-testid="version-history">
-      <div className="font-medium flex items-center gap-1">
-        <FileText size={14} /> Version history ({versions.length})
+      <div className="font-medium flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1"><FileText size={14} /> Version history ({versions.length})</span>
+        {canOpen && compare && <CompareVersionsButton labId={compare.labId} documentId={compare.documentId} />}
       </div>
       <ul className="space-y-1">
         {versions.map((v) => {
