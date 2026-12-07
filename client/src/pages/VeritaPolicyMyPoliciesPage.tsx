@@ -41,6 +41,7 @@ import { DcEmailNotices } from "@/components/DcEmailNotices";
 import { DocumentAddenda, SystemDocumentChip, SystemDocumentPanel, SystemDocumentsNotice, type SharedDetail, type SystemDocumentMark } from "@/components/SystemDocumentPanel";
 import { SendSystemDocumentDialog } from "@/components/SendSystemDocumentDialog";
 import { MarkedDocument, PolicyVersionHistory, VersionBanner, watermarkFor, type PolicyVersionRow } from "@/components/PolicyVersionHistory";
+import { WhatChangedLink } from "@/components/PolicyVersionCompare";
 import { useStaffDocScope } from "@/hooks/useStaffLogin";
 import { AnswersRequestsPicker, DocumentChangeRequests, refreshChangeRequests } from "@/components/DocumentChangeRequests";
 import {
@@ -2748,7 +2749,7 @@ export default function VeritaPolicyMyPoliciesPage() {
               onChanged={() => openView(viewDoc)}
             />
           )}
-          <PolicyVersionHistory versions={viewVersions} canOpen={viewCanOpenVersions} viewingId={viewVersion?.id ?? null} fmtDate={fmtDate} onOpen={openVersion} />
+          <PolicyVersionHistory versions={viewVersions} canOpen={viewCanOpenVersions} viewingId={viewVersion?.id ?? null} fmtDate={fmtDate} onOpen={openVersion} compare={viewDoc && activeLabId ? { labId: activeLabId, documentId: viewDoc.id } : null} />
           {/* A link to this document's current approved version, for people outside the lab. VeritaDC editors only. */}
           {viewDoc && activeLabId && !isReadOnly && !outsideManuals(viewDoc.manual_id) && !staffOwnDocs && !viewArchived && !viewVersion && (
             <PolicyShareLinks labId={activeLabId} documentId={viewDoc.id} />
@@ -3218,6 +3219,8 @@ export default function VeritaPolicyMyPoliciesPage() {
           </DialogHeader>
           <div className="space-y-3">
             <ClericalSignNote labId={activeLabId} documentId={signDoc?.id ?? null} />
+            {/* B30: what changed since the approved version, for an approver who may compare (components/PolicyVersionCompare.tsx). */}
+            <WhatChangedLink labId={activeLabId} documentId={signDoc?.id ?? null} />
             <SignaturePrompt
               cred={signCred}
               typedName={signTypedName}

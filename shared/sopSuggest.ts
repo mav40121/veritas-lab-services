@@ -6,6 +6,11 @@
 //   1. The finding's standard reference is written in the document's title, number or description.
 //   2. One of the lab's policy requirements cites that reference, and names this document (or has its title).
 //   3. The document's title, or its number and description, shares topic words with the finding.
+// B30 (2026-12-07): and the text inside the document. Each document's current approved version, read when it was stored
+// (server/policyVersionText.ts), is searched for the finding's standard and topic words; a hit adds "Found in the text: ..." and about
+// 20 words around it. It never changes the order above: a document found only in its text comes after every other suggestion (at most
+// TEXT_LIMIT of them), and among equals the one with more found in its text comes first. A word more than half the lab's documents
+// contain (with 4 or more read) tells nothing apart, so it isn't counted. A draft's text is never searched.
 
 export interface SuggestFinding {
   standard_ref?: string | null;
@@ -14,9 +19,20 @@ export interface SuggestFinding {
   /** The name of the VeritaCheck study the finding was opened from, if any. */
   study?: string | null;
 }
-export interface SuggestDoc { id: number; title: string; doc_number?: string | null; description?: string | null }
+export interface SuggestDoc {
+  id: number; title: string; doc_number?: string | null; description?: string | null;
+  /** The text of its current approved version, when it has one that was read (B30). */
+  text?: string | null;
+}
 export interface SuggestRequirement { policy_name: string; citations: string; our_policy_name?: string | null }
-export interface Suggestion { id: number; score: number; reasons: string[] }
+export interface Suggestion {
+  id: number; score: number; reasons: string[];
+  /** About 20 words of the document's text around what was found in it (B30). */
+  snippet?: string;
+}
+
+/** How many documents found only in their text follow the other suggestions (B30). */
+export const TEXT_LIMIT = 4;
 
 const NOT_COLA = new Set(["CFR", "EP", "SEC", "PART", "PAGE", "ITEM", "PHASE", "RFI", "NCE", "NO"]);
 
@@ -65,6 +81,61 @@ export function topicWords(text: string | null | undefined): Set<string> {
 const norm = (s: string | null | undefined) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const list = (xs: string[]) => xs.slice(0, 4).join(", ");
 
+// ── B30: inside the text ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A topic word as written in a text: the word, its plural, and "ies" for one ending in y. */
+const wordPattern = (w: string) => new RegExp(`\\b(?:${[w, `${w}s`, `${w}es`, ...(w.endsWith("y") ? [`${w.slice(0, -1)}ies`] : [])].join("|")})\\b`, "i");
+/** A standard as written in a text: its own characters, any spacing, not inside a longer number. */
+const citationPattern = (c: string) => new RegExp(`(?<![A-Za-z0-9])${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")}(?![A-Za-z0-9])`, "i");
+const firstAt = (text: string, re: RegExp): { index: number; length: number } | null => {
+  const m = re.exec(text);
+  return m ? { index: m.index, length: m[0].length } : null;
+};
+
+/** About 20 whole words of a text around one place in it, with "..." where the text goes on. */
+export function snippetAround(text: string, index: number, length: number, around = 10): string {
+  const from = Math.max(0, index - 300), to = Math.min(text.length, index + length + 300);
+  let words = [...text.slice(from, to).matchAll(/\S+/g)].map((m) => ({ at: from + (m.index ?? 0), word: m[0] }));
+  // A word cut at the window's edge isn't shown.
+  if (from > 0 && words.length && words[0].at === from && /\S/.test(text[from - 1] ?? "")) words = words.slice(1);
+  if (to < text.length && words.length && /\S/.test(text[to] ?? "")) words = words.slice(0, -1);
+  if (!words.length) return "";
+  const i = Math.max(0, words.findIndex((w) => w.at + w.word.length > index));
+  const shown = words.slice(Math.max(0, i - around), Math.min(words.length, i + around));
+  const first = shown[0], last = shown[shown.length - 1];
+  const before = text.slice(0, first.at).trim() ? "... " : "";
+  const after = text.slice(last.at + last.word.length).trim() ? " ..." : "";
+  return `${before}${shown.map((w) => w.word).join(" ")}${after}`;
+}
+
+interface TextFound { score: number; found: string[]; snippet: string }
+
+/** What of the finding's standard and topic words a document's text holds, leaving out the ones too common to tell documents apart. */
+function foundInTexts(docs: SuggestDoc[], refs: string[], topics: Set<string>): Map<number, TextFound> {
+  const withText = docs.filter((d) => typeof d.text === "string" && d.text.length > 0);
+  const out = new Map<number, TextFound>();
+  if (!withText.length || (!refs.length && !topics.size)) return out;
+  const citeRe = refs.map((c) => [c, citationPattern(c)] as const);
+  const wordRe = [...topics].map((w) => [w, wordPattern(w)] as const);
+  const hits = new Map<number, { cites: Array<[string, { index: number; length: number }]>; words: Array<[string, { index: number; length: number }]> }>();
+  const docsWith = new Map<string, number>();
+  for (const d of withText) {
+    const cites = citeRe.map(([c, re]) => [c, firstAt(d.text!, re)] as const).filter((x): x is [string, { index: number; length: number }] => !!x[1]);
+    const words = wordRe.map(([w, re]) => [w, firstAt(d.text!, re)] as const).filter((x): x is [string, { index: number; length: number }] => !!x[1]);
+    for (const [w] of words) docsWith.set(w, (docsWith.get(w) ?? 0) + 1);
+    hits.set(d.id, { cites, words });
+  }
+  const common = (w: string) => withText.length >= 4 && (docsWith.get(w) ?? 0) * 2 > withText.length;
+  for (const d of withText) {
+    const h = hits.get(d.id)!;
+    const words = h.words.filter(([w]) => !common(w)).sort((a, b) => a[1].index - b[1].index);
+    if (!h.cites.length && !words.length) continue;
+    const at = h.cites[0]?.[1] ?? words[0][1];
+    out.set(d.id, { score: 2 * h.cites.length + words.length, found: [...h.cites.map(([c]) => c), ...words.map(([w]) => w)], snippet: snippetAround(d.text!, at.index, at.length) });
+  }
+  return out;
+}
+
 /** The best few documents for a finding, highest first. An empty list when nothing matches. */
 export function suggestDocuments(finding: SuggestFinding, docs: SuggestDoc[], requirements: SuggestRequirement[], limit = 8): Suggestion[] {
   const refs = citationTokens(finding.standard_ref);
@@ -101,5 +172,17 @@ export function suggestDocuments(finding: SuggestFinding, docs: SuggestDoc[], re
     }
     if (score >= 2) out.push({ id: d.id, score, reasons });
   }
-  return out.sort((a, b) => b.score - a.score || a.id - b.id).slice(0, limit);
+  // B30: the text inside each document. It adds a reason and a snippet, and orders only among equals; a document found only in its
+  // text follows every other suggestion.
+  const inText = foundInTexts(docs, refs, topics);
+  const withFound = (s: Suggestion): Suggestion => {
+    const t = inText.get(s.id);
+    return t ? { ...s, reasons: [...s.reasons, `Found in the text: ${list(t.found)}`], snippet: t.snippet } : s;
+  };
+  const textScore = (id: number) => inText.get(id)?.score ?? 0;
+  const listed = new Set(out.map((s) => s.id));
+  const textOnly = [...inText.keys()].filter((id) => !listed.has(id))
+    .sort((a, b) => textScore(b) - textScore(a) || a - b).slice(0, TEXT_LIMIT)
+    .map((id) => withFound({ id, score: 0, reasons: [] }));
+  return [...out.sort((a, b) => b.score - a.score || textScore(b.id) - textScore(a.id) || a.id - b.id).slice(0, limit).map(withFound), ...textOnly];
 }

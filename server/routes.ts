@@ -1000,6 +1000,7 @@ import { exportAllPlanBypass, exportAllMiddleware } from "./exportAllContext";
 import { registerExportAllRoutes } from "./exportAll";
 import { findBackfillItems, clearBackfillItems, summarizeByLab } from "./competencyBackfillCleanup";
 import { checkUploadForPhi, checkUploadedFileForPhi } from "./phiUploadCheck";
+import { noteUploadedVersionText } from "./policyVersionText";
 const VERITASCAN_ITEM_BY_ID: Record<number, any> = Object.fromEntries(
   VERITASCAN_SCAN_ITEMS.map((it: any) => [it.id, it])
 );
@@ -37969,6 +37970,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM veritascan_custom_item_status WHERE custom_item_id IN (SELECT id FROM veritascan_custom_items WHERE lab_id = ?)").run(id);
       sqlite.prepare("DELETE FROM veritascan_custom_items WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM veritaceu_requirement_profiles WHERE lab_id = ?").run(id);
+      // B30: the text read from each VeritaDC version (no foreign key to labs; server/policyVersionText.ts).
+      sqlite.prepare("DELETE FROM policy_version_texts WHERE lab_id = ?").run(id);
       // B16b: outside training certificate files, file imports and the remembered column mapping (server/outsideTraining.ts).
       sqlite.prepare("DELETE FROM outside_training_files WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM outside_training_imports WHERE lab_id = ?").run(id);
@@ -42371,6 +42374,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] as string | undefined,
       });
+      // B30: the version's plain text, for comparing versions and matching findings (server/policyVersionText.ts). Never fails the upload.
+      await noteUploadedVersionText(sqlite, { labId, documentId, versionId, format, buffer: req.file.buffer });
       res.status(201).json({ id: documentId, version_id: versionId, title, phiWarning: phiCheck?.message ?? null });
     }
   );
@@ -43274,6 +43279,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         "policy_change_requests", // B31: change requests on it
         "policy_approval_notices",
         "policy_signoffs",
+        "policy_version_texts", // B30: the text read from each version (server/policyVersionText.ts)
         "policy_versions",
         "policy_shared_versions",
         "veritascan_item_policy_links",
@@ -44330,6 +44336,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerPolicyShareLinkRoutes(app, {
     sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, frontendUrl: FRONTEND_URL,
   });
+  // B30: compare two versions of a document, on screen and as a PDF, for editors and the approvers on its route (server/policyVersionText.ts).
+  const { registerPolicyCompareRoutes } = await import("./policyVersionText");
+  registerPolicyCompareRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, hasModuleEditAccess, licenseCtxFromReq });
   // The narrated training videos, for paying customers only: admin upload, the list with signed addresses, the stream (server/trainingVideos.ts).
   const { registerTrainingVideoRoutes } = await import("./trainingVideos");
   registerTrainingVideoRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, adminSecret: ADMIN_SECRET });
@@ -44441,6 +44450,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         userAgent: req.headers["user-agent"] as string | undefined,
       });
       answerChangeRequests(sqlite, { labId: req.scope.labId, documentId: id, versionId, versionLabel: label, userId: req.userId, ids: answers.ids, ip: req.ip, userAgent: req.headers["user-agent"] as string | undefined });
+      // B30: the version's plain text (server/policyVersionText.ts). Never fails the upload.
+      await noteUploadedVersionText(sqlite, { labId: req.scope.labId, documentId: id, versionId, format, buffer: req.file.buffer });
       res.status(201).json({ version_id: versionId, version_number: nextVer, version_label: label, phiWarning: phiCheck?.message ?? null });
     }
   );
@@ -44544,6 +44555,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         return vId;
       })();
       tellStepSigners(req.scope.labId, [id], req.userId);
+      // B30: the corrected version's plain text, so the signer can see what changed (server/policyVersionText.ts).
+      await noteUploadedVersionText(sqlite, { labId: req.scope.labId, documentId: id, versionId, format, buffer: req.file.buffer });
       res.status(201).json({
         version_id: versionId, version_number: nextVer, version_label: label, corrects_version_label: ofLabel,
         status: "in_review", step_name: step.step_name, phiWarning: phiCheck?.message ?? null,

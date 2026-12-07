@@ -617,6 +617,11 @@ jobs:
         # B8: VeritaDC documents as evidence on a VeritaScan item and linked to a finding, opening the current approved version, flagged
         # when past review or not approved; suggested SOPs with reasons, never linked by themselves; export-all and customer-purge.
         run: npm run test:inspection-links
+      - name: Run VeritaDC version comparison and document text integration test
+        # B30: each Word or text version's text, read on upload and in the background (capped, counts only); a redline of any two
+        # versions for editors and the document's approvers (not Staff, a reviewer off the route, another lab or support), with its PDF;
+        # a finding's suggested SOPs found inside the approved version's text with a snippet, never a draft's.
+        run: npm run test:veritadc-redline
       - name: Run VeritaScan item files integration test
         # B21: files attached directly to a VeritaScan item, stored as VeritaMaintain keeps a service report; the no-PHI confirmation;
         # remove with a reason; Inspection Proof counts them; view-only, Staff, support and another lab refused; export-all and purge.

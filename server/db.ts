@@ -10150,6 +10150,38 @@ try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_shared_versions_doc ON 
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_addenda_doc ON policy_addenda(lab_id, document_id)`); } catch {}
 try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_policy_addenda_addendum ON policy_addenda(addendum_document_id) WHERE removed_at IS NULL`); } catch {}
 
+// The plain text of each VeritaDC version (B30, 2026-12-07; server/policyVersionText.ts): read from a Word or text file when the
+// version is stored, or once in the background for versions stored before. One row per version, in the document's lab, with the day
+// it was read and the fingerprint of the file it was read from. status: ok (text holds it), no_text (a PDF, picture or spreadsheet),
+// too_large, too_long, unreadable, file_missing, file_mismatch. Used for comparing two versions and for matching a finding to the
+// words inside a document. lab_id and document_id carry no declared reference, as policy_share_links don't: deleting a document
+// clears its rows in the route, and the lab purge clears them by lab_id.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS policy_version_texts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    document_id INTEGER NOT NULL,
+    version_id INTEGER NOT NULL UNIQUE,
+    status TEXT NOT NULL,
+    text TEXT,
+    char_count INTEGER,
+    file_hash_sha256 TEXT,
+    read_by TEXT,
+    extracted_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+{
+  const cols = (sqlite.prepare("PRAGMA table_info(policy_version_texts)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [
+    ["lab_id", "INTEGER"], ["document_id", "INTEGER"], ["version_id", "INTEGER"], ["status", "TEXT"], ["text", "TEXT"], ["char_count", "INTEGER"],
+    ["file_hash_sha256", "TEXT"], ["read_by", "TEXT"], ["extracted_at", "TEXT"],
+  ] as const) {
+    if (!cols.includes(col)) sqlite.exec(`ALTER TABLE policy_version_texts ADD COLUMN ${col} ${ddl}`);
+  }
+}
+try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_policy_version_texts_version ON policy_version_texts(version_id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_version_texts_doc ON policy_version_texts(lab_id, document_id)`); } catch {}
+
 // Migration sentinel block. Pure read of PRAGMA table_info so the next
 // ALTER TABLE for these tables lands without re-checking column presence.
 // Per CLAUDE.md feedback: NO writes, NO derived-state cascades.
