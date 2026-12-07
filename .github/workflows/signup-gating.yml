@@ -559,6 +559,11 @@ jobs:
       - name: Run VeritaCheck draft save integration test
         # BUG-092: a draft that omits or sends arrays for the data saves as JSON text (was a 500).
         run: npm run test:study-draft-save
+      - name: Run VeritaCheck edit history and semi-quantitative limit integration test
+        # B33: each save of a study before signing lists every field and data point it changed, before and after, who and when (an import is one
+        # change), on the study page, PDF, Word and Excel; semi-quantitative limits are preloaded at 80% and held by the lab's lock. Runs the edit-list
+        # receipt (scripts/verify-study-edit-changes.mts) first.
+        run: npm run test:study-edit-history
       - name: Lab-local dates and zone rules
         run: npx tsx scripts/verify-lab-local-date.ts
       - name: No UTC today in client code
