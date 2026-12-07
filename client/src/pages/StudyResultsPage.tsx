@@ -7,6 +7,7 @@ import { StudyFinalizeDialog, useStudySignAs } from "@/components/StudyFinalizeD
 import { StudyCensoringPolicyDialog } from "@/components/StudyCensoringPolicyDialog";
 import { StudyArchiveDialog } from "@/components/StudyArchiveDialog";
 import { StudyNotes } from "@/components/StudyNotes";
+import { StudyHistoryPanel } from "@/components/StudyHistoryPanel";
 import { StudyFindingPanel } from "@/components/StudyFindingPanel";
 import { StudyDeviationsPanel } from "@/components/StudyDeviationsPanel";
 import { hasRunDetails, runDetailRows } from "@shared/studyRunDetails";
@@ -2437,7 +2438,8 @@ function StudyResultsPage() {
     ? <StudyFindingPanel labId={labId} studyId={study.id} studyStatus={String(study.status ?? "")} archived={!!(study as any).archived_at} />
     : null;
   // B14a part 3: the study's protocol deviations, on every study type's page.
-  const deviationPanel = labId && isLoggedIn ? <StudyDeviationsPanel labId={labId} studyId={study.id} readOnly={isReadOnly} /> : null;
+  // B33: and its change history, every save before signing with what it changed (components/StudyHistoryPanel.tsx).
+  const deviationPanel = labId && isLoggedIn ? <><StudyDeviationsPanel labId={labId} studyId={study.id} readOnly={isReadOnly} /><StudyHistoryPanel labId={labId} studyId={study.id} /></> : null;
 
   // PT/Coag is now unlocked — Coming Soon gate removed (was previously behind
   // `if (false && ...)` after launch and has been verified live).

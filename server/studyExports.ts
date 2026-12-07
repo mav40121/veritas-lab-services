@@ -45,6 +45,7 @@ export function registerStudyExportRoutes(app: Express, deps: { authMiddleware: 
   app.get("/api/labs/:labId/studies/:id/export.xlsx", authMiddleware, labScopeMiddleware, async (req: any, res: any) => {
     const got = loadStudyForExport(req);
     if (!got.ok) return res.status(got.status).json(got.body);
+    attachChangeHistoryForPdf(sqliteOf(), got.study, got.row?.lab_id ?? null); // B33: the PDF's change history, on its own sheet
     try {
       const { buffer } = await buildStudyWorkbook(got.study, got.results, got.meta, licenseCtxFromReq(req, "VeritaCheck®"));
       const filename = studyExportFilename(got.study, got.meta, "xlsx");

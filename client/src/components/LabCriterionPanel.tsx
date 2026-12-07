@@ -41,9 +41,12 @@ interface Props {
   criterion: { cliaValue: number; teaIsPercentage: boolean; teaUnit: string; cliaAbsoluteFloor: number | null; cliaAbsoluteUnit: string | null };
   loqCvPct: number;
   agreement: number;
+  /** B33: a semi-quantitative comparison's pass threshold (fraction within ±1 grade). */
+  semiQuant: number;
   onApplyCriterion: (a: LabCriterionApply) => void;
   onApplyLoq: (pct: number) => void;
   onApplyAgreement: (fraction: number) => void;
+  onApplySemiQuant: (fraction: number) => void;
   /** What the save sends with the study: the reason, when the owner or an admin sets the lock aside. */
   onBodyChange: (extra: Record<string, unknown>) => void;
 }
@@ -61,6 +64,7 @@ export function LabCriterionPanel(p: Props) {
 
   const current: SubmittedValue | null = limit === "loq" ? { kind: "threshold", fraction: p.loqCvPct / 100 }
     : limit === "agreement" ? { kind: "threshold", fraction: p.agreement }
+    : limit === "semiquant" ? { kind: "threshold", fraction: p.semiQuant }
     : limit ? { kind: "criterion", criterion: { value: p.criterion.cliaValue, isPercentage: p.criterion.teaIsPercentage, unit: p.criterion.teaUnit, absoluteFloor: p.criterion.cliaAbsoluteFloor, absoluteUnit: p.criterion.cliaAbsoluteUnit } }
     : null;
   const problem = data?.problem ?? null;
@@ -72,6 +76,7 @@ export function LabCriterionPanel(p: Props) {
     if (!value) return;
     if (value.kind === "threshold") {
       if (value.limit === "loq") p.onApplyLoq(Number(num(value.fraction * 100)));
+      else if (value.limit === "semiquant") p.onApplySemiQuant(value.fraction);
       else p.onApplyAgreement(value.fraction);
       return;
     }
@@ -151,7 +156,7 @@ export function LabCriterionPanel(p: Props) {
         <div className="min-w-0">
           <div className="font-medium break-words" data-testid="lab-criterion-value">
             Laboratory {data.limit_name} for {data.analyte}: {value.text}
-            <span className="text-xs font-normal text-muted-foreground"> ({value.cliaDefault ? "CLIA default" : "laboratory value"})</span>
+            <span className="text-xs font-normal text-muted-foreground"> ({value.cliaDefault ? "CLIA default" : value.kind === "threshold" && value.studyDefault ? "VeritaCheck® default" : "laboratory value"})</span>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
             {locked ? "The laboratory's acceptance criteria are locked. " : ""}

@@ -12,6 +12,9 @@
 //   bias limit              percent or units, applied to an accuracy/bias study's criterion
 //   LoQ limit               the CV % at the limit of quantitation (the sensitivity form's LoQ CV threshold)
 //   agreement threshold     the % agreement a qualitative method comparison needs (its pass threshold)
+//   semi-quantitative limit the % of results within ±1 grade a semi-quantitative method comparison needs (its pass threshold;
+//                           B33, 2026-12-07). The one limit that study type judges; its exact agreement is printed, never judged.
+//                           Preloaded: an analyte with none stored takes the study's own default, 80%, as the form does today.
 //   source                  the CLSI document or other source the laboratory names (free text)
 // A precision or accuracy/bias study with no limit of its own on the row takes the row's allowable total error, which is
 // what the form's picker gives those studies today.
@@ -39,6 +42,8 @@ export interface LabCriterionFields {
   bias: BiasLimit | null;
   loqCvPct: number | null;
   agreementPct: number | null;
+  /** B33: % within ±1 grade for a semi-quantitative comparison; null is the study's own default (SEMIQUANT_DEFAULT_PCT). */
+  semiQuantWithinOnePct: number | null;
   source: string | null;
 }
 export interface CliaDefaultRow { analyte: string; presetLabel: string; tea: TeaCriterion | null; cfr: string }
@@ -119,21 +124,31 @@ export function biasAsCriterion(b: BiasLimit): TeaCriterion {
 
 // ── Which limit a study uses ────────────────────────────────────────────────────────────────────────────────────────
 
-export type LimitKind = "tea" | "precision" | "bias" | "loq" | "agreement";
+export type LimitKind = "tea" | "precision" | "bias" | "loq" | "agreement" | "semiquant";
 export const LIMIT_NAME: Record<LimitKind, string> = {
   tea: "allowable total error", precision: "precision limit", bias: "bias limit", loq: "LoQ limit", agreement: "agreement threshold",
+  semiquant: "semi-quantitative agreement limit",
 };
+/** The kinds whose value is a threshold the study keeps in its data points (no picker preset to compare). */
+export const isThresholdLimit = (k: LimitKind | null | undefined): boolean => k === "loq" || k === "agreement" || k === "semiquant";
+
+/** B33: the % within ±1 grade a semi-quantitative comparison takes when the laboratory stored none: the study's own default (the
+ * form's 80%, and computeStudyStatus's when a saved study carries no threshold). */
+export const SEMIQUANT_DEFAULT_PCT = 80;
 
 /** The laboratory limit a study of this type uses, or null for a type whose criterion is set another way (PT/INR modules, QC
- * ranges, reference intervals, carryover, manual differential, heparin range, a semi-quantitative comparison). */
+ * ranges, reference intervals, carryover, manual differential, heparin range). */
 export function limitKindFor(studyType: string, assayType?: string | null): LimitKind | null {
   if (studyType === "sensitivity") return "loq";
   if (FIXED_CRITERION_TYPES.has(studyType) || studyType === "manual_diff" || studyType === "heparin_range") return null;
   if (studyType === "precision") return "precision";
   if (studyType === "accuracy_bias") return "bias";
   if (studyType === "method_comparison" && assayType === "qualitative") return "agreement";
-  if (studyType === "method_comparison" && assayType === "semi_quantitative") return null;
+  if (studyType === "method_comparison" && assayType === "semi_quantitative") return "semiquant";
   return "tea";
+}
+export function semiQuantText(pct: number): string {
+  return `${num(pct)}% within ±1 grade`;
 }
 
 /** One analyte as the list shows it: its CLIA default (if any) and what the laboratory stored (if anything). */
@@ -157,7 +172,7 @@ export function teaIsCliaDefault(r: ListRow): boolean {
 // because the laboratory has no bias limit for Ammonia".
 export type LabValue =
   | { kind: "criterion"; limit: LimitKind; criterion: TeaCriterion; cliaDefault: boolean; text: string; used: string }
-  | { kind: "threshold"; limit: LimitKind; fraction: number; cliaDefault: false; text: string; used: string };
+  | { kind: "threshold"; limit: LimitKind; fraction: number; cliaDefault: false; text: string; used: string; studyDefault?: boolean };
 
 /** The laboratory's value for a study using this limit, or null when the row has none for it. */
 export function labValueFor(r: ListRow, limit: LimitKind): LabValue | null {
@@ -188,6 +203,15 @@ export function labValueFor(r: ListRow, limit: LimitKind): LabValue | null {
       const v = r.stored?.agreementPct;
       return v != null ? { kind: "threshold", limit, fraction: v / 100, cliaDefault: false, text: `${num(v)}% agreement`, used: `agreement threshold for ${r.analyte}: ${num(v)}%` } : null;
     }
+    case "semiquant": {
+      // Preloaded: every analyte has one, the laboratory's or the study's own default.
+      const v = r.stored?.semiQuantWithinOnePct ?? null;
+      const pct = v ?? SEMIQUANT_DEFAULT_PCT;
+      return {
+        kind: "threshold", limit, fraction: pct / 100, cliaDefault: false, studyDefault: v == null, text: semiQuantText(pct),
+        used: `semi-quantitative agreement limit for ${r.analyte}: ${semiQuantText(pct)}${v == null ? " (VeritaCheck® default)" : ""}`,
+      };
+    }
   }
 }
 
@@ -209,12 +233,18 @@ const toNum = (v: unknown): number | null => (isNum(v) ? v : typeof v === "strin
 /** The value a study carries for this limit, read from a save body (camelCase) or a studies row (snake_case). */
 export function studyValueFor(limit: LimitKind, s: any): SubmittedValue | null {
   if (!s) return null;
-  if (limit === "loq" || limit === "agreement") {
+  if (isThresholdLimit(limit)) {
     const dp = parseJson(s.dataPoints ?? s.data_points);
     if (!dp || typeof dp !== "object") return null;
     if (limit === "loq") {
       const v = toNum(dp?.input?.cvThreshold);
       return v == null ? null : { kind: "threshold", fraction: v };
+    }
+    if (limit === "semiquant") {
+      if (dp.assayType !== "semi_quantitative") return null;
+      // A saved study with no threshold is judged at the default (computeStudyStatus), so that is the value it carries.
+      const v = toNum(dp.passThreshold);
+      return { kind: "threshold", fraction: v ?? SEMIQUANT_DEFAULT_PCT / 100 };
     }
     if (dp.assayType !== "qualitative") return null;
     const v = toNum(dp.passThreshold);
@@ -239,6 +269,7 @@ export function studyAssayType(s: any): string | null {
 export function submittedText(v: SubmittedValue | null, limit: LimitKind): string {
   if (!v) return "none";
   if (v.kind === "criterion") return teaText(v.criterion);
+  if (limit === "semiquant") return semiQuantText(v.fraction * 100);
   return limit === "loq" ? `LoQ CV ${num(v.fraction * 100)}%` : `${num(v.fraction * 100)}% agreement`;
 }
 
@@ -249,7 +280,7 @@ export interface CriterionInput {
   teaPercent?: number | null; teaUnits?: number | null; teaUnit?: string | null;
   precisionKind?: "cv" | "sd" | null; precisionValue?: number | null; precisionUnit?: string | null;
   biasPercent?: number | null; biasUnits?: number | null; biasUnit?: string | null;
-  loqCvPct?: number | null; agreementPct?: number | null;
+  loqCvPct?: number | null; agreementPct?: number | null; semiQuantWithinOnePct?: number | null;
   source?: string | null;
 }
 
@@ -258,7 +289,7 @@ export function fieldsToInput(f: LabCriterionFields | null, cliaTea: TeaCriterio
   const out: CriterionInput = {
     teaPercent: null, teaUnits: null, teaUnit: null, precisionKind: f?.precision?.kind ?? null, precisionValue: f?.precision?.value ?? null,
     precisionUnit: f?.precision?.unit ?? null, biasPercent: null, biasUnits: null, biasUnit: null, loqCvPct: f?.loqCvPct ?? null,
-    agreementPct: f?.agreementPct ?? null, source: f?.source ?? null,
+    agreementPct: f?.agreementPct ?? null, semiQuantWithinOnePct: f?.semiQuantWithinOnePct ?? null, source: f?.source ?? null,
   };
   if (tea) {
     if (tea.isPercentage) {
@@ -326,14 +357,18 @@ export function normalizeCriterionInput(input: any, cliaTea: TeaCriterion | null
   const loq = n("loqCvPct"), agr = n("agreementPct");
   if (loq === "bad" || (typeof loq === "number" && loq > 100)) return bad("loqCvPct", "The LoQ limit is a CV percent above 0 and at most 100.");
   if (agr === "bad" || (typeof agr === "number" && agr > 100)) return bad("agreementPct", "The agreement threshold is a percent above 0 and at most 100.");
+  // B33: blank keeps the study's own default. A value is kept as typed, 80 included, so a laboratory that adds an analyte for its
+  // semi-quantitative studies can give it that limit and nothing else.
+  const semi = n("semiQuantWithinOnePct");
+  if (semi === "bad" || (typeof semi === "number" && semi > 100)) return bad("semiQuantWithinOnePct", "The semi-quantitative agreement limit is a percent above 0 and at most 100.");
   const source = t("source", SOURCE_MAX);
   if (source === "bad") return bad("source", `Keep the source to ${SOURCE_MAX} characters.`);
-  return { ok: true, fields: { tea, precision, bias, loqCvPct: loq, agreementPct: agr, source } };
+  return { ok: true, fields: { tea, precision, bias, loqCvPct: loq, agreementPct: agr, semiQuantWithinOnePct: semi, source } };
 }
 
 /** True when a stored row says nothing the CLIA default doesn't (it can go). */
 export function fieldsAreEmpty(f: LabCriterionFields): boolean {
-  return !f.tea && !f.precision && !f.bias && f.loqCvPct == null && f.agreementPct == null && !f.source;
+  return !f.tea && !f.precision && !f.bias && f.loqCvPct == null && f.agreementPct == null && f.semiQuantWithinOnePct == null && !f.source;
 }
 
 /** One line per limit, for the history list and the audit row. */
@@ -343,6 +378,7 @@ export function fieldsSummary(f: LabCriterionFields | null, cliaTea: TeaCriterio
     `Allowable total error ${f.tea ? teaText(f.tea) : cliaTea ? `${teaText(cliaTea)} (CLIA default)` : "not set"}`,
     `precision ${precisionText(f.precision)}`, `bias ${biasText(f.bias)}`, `LoQ ${f.loqCvPct == null ? "not set" : `CV ${num(f.loqCvPct)}%`}`,
     `agreement ${pctText(f.agreementPct)}`,
+    `semi-quantitative ${semiQuantText(f.semiQuantWithinOnePct ?? SEMIQUANT_DEFAULT_PCT)}${f.semiQuantWithinOnePct == null ? " (default)" : ""}`,
   ];
   if (f.source) parts.push(`source: ${f.source}`);
   return parts.join("; ");

@@ -2733,6 +2733,8 @@ return (
                               <SelectItem value="0.80">80%</SelectItem>
                               <SelectItem value="0.90">90%</SelectItem>
                               <SelectItem value="0.95">95%</SelectItem>
+                              {/* B33: a laboratory's own semi-quantitative limit (Acceptance criteria) that isn't one of the three. */}
+                              {!["0.80", "0.90", "0.95"].includes(semiQuantPassThreshold.toFixed(2)) && <SelectItem value={semiQuantPassThreshold.toFixed(2)}>{`${Math.round(semiQuantPassThreshold * 1000) / 10}% (laboratory)`}</SelectItem>}
                             </SelectContent>
                           </Select>
                         </div>
@@ -2796,8 +2798,8 @@ return (
               <LabCriterionPanel
                 labId={editingLabId} isEditing={isEditing} studyType={studyType} assayType={assayType} testName={testName}
                 presetLabel={cliaPresetLabel} savedAnalyte={editStudy?.lab_criterion_analyte ?? null}
-                criterion={activeCriterion} loqCvPct={sensCvThreshold} agreement={qualPassThreshold}
-                onApplyCriterion={applyLabCriterion} onApplyLoq={setSensCvThreshold} onApplyAgreement={setQualPassThreshold} onBodyChange={setLabCriterionBody}
+                criterion={activeCriterion} loqCvPct={sensCvThreshold} agreement={qualPassThreshold} semiQuant={semiQuantPassThreshold}
+                onApplyCriterion={applyLabCriterion} onApplyLoq={setSensCvThreshold} onApplyAgreement={setQualPassThreshold} onApplySemiQuant={setSemiQuantPassThreshold} onBodyChange={setLabCriterionBody}
               />
               {/* B26: the laboratory's acceptance rules in force for this study, and any set aside for it. */}
               <LabRulesPanel

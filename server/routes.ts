@@ -46,7 +46,8 @@ import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, ty
 import { PT_ROOT_CAUSE_CATEGORIES } from "@shared/ptFailure";
 import { studyRowToClient, resolveInstrumentDisplay, studyPdfFilename } from "./studyPdf";
 import { registerStudyExportRoutes } from "./studyExports";
-import { attachChangeHistoryForPdf } from "./studyChangeHistory";
+import { attachChangeHistoryForPdf, studyChangeHistory, studyEditsNotListed } from "./studyChangeHistory";
+import { recordStudyEdit } from "./studyEditHistory";
 import { foreignSlotCounts, ownMapInstrument, sameLabOrOwnerSql } from "./verificationLinks";
 import { lodFactorChangeList } from "./lodFactorChangeList";
 import { registerEcfrCliaRoutes } from "./ecfrCliaCheck";
@@ -13658,6 +13659,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     autoAttributeCoverageAnalyte(studyId, payload.cliaPresetLabel);
     afterStudySave(critGate, studyId, { userId: req.userId, ownerUserId: dataUserId, ip: req.ip });
     applyLabRulesOnSave((db as any).$client, studyId, rulesGate, { userId: req.userId, ownerUserId: dataUserId, ip: req.ip }); // B26
+    recordStudyEdit((db as any).$client, req, existing, studyId); // B33: what this save changed, one by one (server/studyEditHistory.ts)
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyId) as any;
     markScanItemsOnFirstPass(existing, updated);
     // Stamp the VeritaMap grid's date column from this study (advance-only); see
@@ -13749,6 +13751,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   const studyInLab = (studyId: number, labId: number) => (db as any).$client.prepare(
     "SELECT id, test_name, study_type, date FROM studies WHERE id = ? AND lab_id = ?"
   ).get(studyId, labId) as { id: number; test_name: string; study_type: string; date: string } | undefined;
+
+  // B33: the study's change history on its page, the list the PDF, Word and Excel reports print (server/studyChangeHistory.ts):
+  // each save before signing with every field and data point it changed. Read as the study and its PDF are: any member of the
+  // study's own lab; another lab's study is not found.
+  app.get("/api/labs/:labId/studies/:id/history", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    const studyId = parseInt(req.params.id);
+    const sqlite = (db as any).$client;
+    const row = sqlite.prepare("SELECT id, lifecycle_state FROM studies WHERE id = ? AND lab_id = ?").get(studyId, req.scope.labId) as any;
+    if (!row) return res.status(404).json({ error: "Study not found" });
+    res.json({
+      entries: studyChangeHistory(sqlite, studyId, req.scope.labId) ?? [],
+      signed: row.lifecycle_state === "finalized",
+      not_listed_before: studyEditsNotListed(sqlite, studyId, req.scope.labId),
+    });
+  });
 
   app.get("/api/labs/:labId/studies/:id/notes", authMiddleware, labScopeMiddleware, (req: any, res) => {
     const studyId = parseInt(req.params.id);
@@ -14027,6 +14044,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     autoAttributeCoverageAnalyte(studyId, payload.cliaPresetLabel);
     afterStudySave(critGate, studyId, { userId: req.userId, ownerUserId: req.ownerUserId ?? req.userId, ip: req.ip });
     applyLabRulesOnSave((db as any).$client, studyId, rulesGate, { userId: req.userId, ownerUserId: req.ownerUserId ?? req.userId, ip: req.ip }); // B26
+    // B33: what this save changed, one by one; a file import in it is one change (server/studyEditHistory.ts).
+    recordStudyEdit((db as any).$client, req, existing, studyId, { fileImports: fileImports.claims });
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyId) as any;
     markScanItemsOnFirstPass(existing, updated);
     // Stamp the VeritaMap grid's date column from this study (advance-only); see
@@ -14145,6 +14164,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       ).run(newDpJson, newStatus, newStatus, studyRow.id);
     }
 
+    // B33: a point put back is an edit before signing (its exclusion's own record is cleared with it). An exclusion is listed from
+    // the point itself, with its reason, so it is not recorded twice.
+    if (mode === "include") recordStudyEdit((db as any).$client, req, studyRow, studyRow.id);
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyRow.id);
     restampMapForStudy(updated, "point exclusion");
     res.json(updated);
@@ -14211,6 +14233,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     (db as any).$client.prepare(
       "UPDATE studies SET amr_low = ?, amr_high = ?, amr_units = ? WHERE id = ?"
     ).run(amrLow, amrHigh, amrUnits, studyRow.id);
+    recordStudyEdit((db as any).$client, req, studyRow, studyRow.id); // B33
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyRow.id);
     res.json(updated);
   }
@@ -14239,6 +14262,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       return res.status(400).json({ error: "policy must be one of: exclude, substitute_lld, substitute_lld_half" });
     }
     (db as any).$client.prepare("UPDATE studies SET censoring_policy = ? WHERE id = ?").run(policy, studyRow.id);
+    recordStudyEdit((db as any).$client, req, studyRow, studyRow.id); // B33
     const updated = (db as any).$client.prepare("SELECT * FROM studies WHERE id = ?").get(studyRow.id);
     res.json(updated);
   }
