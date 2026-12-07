@@ -104,8 +104,8 @@ function EquipmentRemindersPanel({ apiBase }: { apiBase: string }) {
 
 interface MaintainSettings { require_vendor_report: boolean; review_due_email: boolean; require_vendor_signature?: boolean; review_due_recipients?: number }
 
-// The lab's VeritaMaintain settings: whether a vendor PM needs its report attached before it counts as complete (B9), the email on the 5th
-// with last month's review summary (B10; the summary itself since B29), and whether a vendor PM needs the vendor's signature through a one-time link (B28).
+// The lab's VeritaMaintain settings: whether a vendor PM needs its report attached before it counts as complete (B9), the email when last
+// month's record review isn't signed by the 5th (B10; it carries the summary since B29), and whether a vendor PM needs the vendor's signature through a one-time link (B28).
 // All off until turned on.
 function MaintainSettingsPanel({ labId, settings, readOnly, onChanged }: { labId: number; settings: MaintainSettings; readOnly: boolean; onChanged: () => void }) {
   const { toast } = useToast();
@@ -133,8 +133,8 @@ function MaintainSettingsPanel({ labId, settings, readOnly, onChanged }: { labId
       <label className="flex items-start gap-2 text-sm mt-3">
         <input type="checkbox" className="mt-1" checked={settings.review_due_email} disabled={saving || readOnly} onChange={(e) => set({ review_due_email: e.target.checked }, e.target.checked ? "Review emails are on" : "Review emails are off")} data-testid="review-due-email" />
         <span>
-          <span className="font-semibold">Email the monthly review summary</span>
-          <span className="block text-xs text-muted-foreground">Sent on the 5th, once a month, to the medical director and to each designee named in a signed Letter of Delegation for this review: last month&apos;s totals, the full summary as a PDF, and a button to open the review and sign. When every record is signed and nothing needs attention, it says so in one line. <span data-testid="review-due-recipients">{people === 0 ? "Nobody on file can be emailed yet." : people === 1 ? "1 person would be emailed." : `${people} people would be emailed.`}</span></span>
+          <span className="font-semibold">Email when the monthly review is due</span>
+          <span className="block text-xs text-muted-foreground">Sent on the 5th, once, when last month still has a record nobody signed, to the medical director and to each designee named in a signed Letter of Delegation for this review: last month&apos;s totals, the full summary as a PDF, and a button to open the review and sign. <span data-testid="review-due-recipients">{people === 0 ? "Nobody on file can be emailed yet." : people === 1 ? "1 person would be emailed." : `${people} people would be emailed.`}</span></span>
         </span>
       </label>
     </div>

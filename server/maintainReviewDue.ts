@@ -1,17 +1,18 @@
 // server/maintainReviewDue.ts
 //
-// The email when a VeritaMaintain monthly review is due (B10, 2026-11-24): on the 5th of the lab's own month, one email to each person who
-// can sign it (the designated medical director, and whoever an active Letter of Delegation names for this review). Off for every lab until
-// someone who can edit VeritaMaintain turns it on (maintain_settings.review_due_email).
+// The email when a VeritaMaintain monthly review is due (B10, 2026-11-24): on the 5th of the lab's own month, when last month still has a
+// record nobody signed, one email to each person who can sign it (the designated medical director, and whoever an active Letter of
+// Delegation names for this review). Off for every lab until someone who can edit VeritaMaintain turns it on (maintain_settings.review_due_email).
 // Once per month per lab: the period is claimed before anything is sent, and given back only when not one email went out, so the next
 // night can try again. Only a person with an active login in the lab is ever emailed, never a Veritas support account (policyNotices.ts
 // activeLogin).
 //
 // B29 (2026-12-07): the email is the month's summary (server/maintainReviewSummary.ts): the totals in the body, the full summary as an
-// attached PDF (server/maintainReviewSummaryPdf.ts) and a button to open the review and sign. It goes every month while the lab has it on;
-// a month where every record is signed and nothing needs attention says so in one line, with nothing attached. Someone with VeritaMaintain
-// edit can also send it for sign-off at any time from the review page (server/maintainRecordReview.ts, POST .../maintain-reviews/send), to
-// people they pick from the same list. Each send is a maintain_review_sends row; a lab's month goes out at most once an hour.
+// attached PDF (server/maintainReviewSummaryPdf.ts) and a button to open the review and sign. When it goes is unchanged (coordinator
+// 2026-12-07: only while last month's review is open; a month all signed sends nothing). Someone with VeritaMaintain edit can also send it
+// for sign-off at any time from the review page (server/maintainRecordReview.ts, POST .../maintain-reviews/send), to people they pick from
+// the same list; a month there where every record is signed and nothing needs attention says so in one line, with nothing attached. Each
+// send is a maintain_review_sends row; a lab's month goes out at most once an hour.
 // Signing stays in the application. The email names no person and no record's free text: instrument and unit names, counts, dates and step
 // text, and the typed name of whoever signed, are in the PDF only.
 import { labLocalDate, labTimeZoneById, withLabClock } from "./dateLocal";
@@ -19,6 +20,7 @@ import { logAudit } from "./audit";
 import { activeLogin } from "./policyNotices";
 import { readSignMailer } from "./policyReadSign";
 import { reviewSummary, type ReviewSummary } from "./maintainReviewSummary";
+import { monthReviewItems } from "./maintainRecordReview";
 
 type Sqlite = any;
 const GATE = "equipment_record_review";
@@ -64,7 +66,8 @@ const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g,
 export const reviewLink = (labId: number, period: string) => `${process.env.FRONTEND_URL || "https://www.veritaslabservices.com"}/labs/${labId}/equipment-app?review=${period}`;
 
 /**
- * The email for one month. A quiet month (every record signed, nothing that needs attention) is one line. Otherwise the totals, a note
+ * The email for one month. A quiet month (every record signed, nothing that needs attention) is one line; only a send from the review page
+ * meets one, since the monthly email goes only while the review is open. Otherwise the totals, a note
  * that the full summary is attached, and the button. `source` says why it came: the lab's monthly email, or someone sending it now.
  */
 export function reviewSummaryEmail(s: ReviewSummary, o: { link: string; source: "monthly" | "manual" }): { subject: string; html: string } {
@@ -76,7 +79,7 @@ export function reviewSummaryEmail(s: ReviewSummary, o: { link: string; source: 
   const rows = s.total_lines.map((t) =>
     `<tr><td style="padding:4px 12px 4px 0;border-bottom:1px solid #e5e7eb">${esc(t.label)}</td><td style="padding:4px 0;border-bottom:1px solid #e5e7eb;${t.open ? "font-weight:700;color:#A12C7B" : ""}">${esc(t.value)}</td></tr>`).join("");
   const why = o.source === "monthly"
-    ? `Your lab turned this email on in VeritaMaintain&trade;. It is sent once a month, on the ${REVIEW_DUE_DAY}th, to the people who can sign the review.`
+    ? `Your lab turned this email on in VeritaMaintain&trade;. It is sent once a month, on the ${REVIEW_DUE_DAY}th, only while last month's review is open.`
     : `Someone in your lab sent this summary from VeritaMaintain&trade; for sign-off. It goes only to people who can sign the review.`;
   return {
     subject: `${lab}: the ${s.month_label} equipment and temperature review ${due ? "is due" : "summary"}`,
@@ -91,10 +94,10 @@ export function reviewSummaryEmail(s: ReviewSummary, o: { link: string; source: 
 
 export interface ReviewMail { summary: ReviewSummary; subject: string; html: string; attachments: { filename: string; content: Buffer }[] }
 
-/** The summary, the email and its PDF for one lab's month. Builds the PDF only when the email carries one. */
-export async function buildReviewMail(sqlite: Sqlite, labId: number, period: string, source: "monthly" | "manual"): Promise<ReviewMail> {
+/** The summary, the email and its PDF for one lab's month. Builds the PDF only when the email carries one. `items`: the month's review, when already read. */
+export async function buildReviewMail(sqlite: Sqlite, labId: number, period: string, source: "monthly" | "manual", items?: any[]): Promise<ReviewMail> {
   const tz = labTimeZoneById(sqlite, labId);
-  const summary = withLabClock(tz, () => reviewSummary(sqlite, labId, period));
+  const summary = withLabClock(tz, () => reviewSummary(sqlite, labId, period, items ?? monthReviewItems(sqlite, labId, period)));
   const { subject, html } = reviewSummaryEmail(summary, { link: reviewLink(labId, period), source });
   if (summary.quiet) return { summary, subject, html, attachments: [] };
   const { generateReviewSummaryPDF, reviewSummaryFilename } = await import("./maintainReviewSummaryPdf");
@@ -159,6 +162,9 @@ export async function runMaintainReviewDueEmails(sqlite: Sqlite, now: Date = new
     const [y, m] = today.split("-").map(Number);
     const period = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
     if (lab.review_due_last_period === period) continue;
+    // Only while last month still has a record nobody signed, as before B29: a month all signed sends nothing.
+    const items = withLabClock(tz, () => monthReviewItems(sqlite, lab.lab_id, period));
+    if (!items.some((i: any) => !i.review)) continue;
     out.due += 1;
     const people = reviewDueRecipients(sqlite, lab.lab_id);
     if (!people.length) { out.skipped += 1; continue; }
@@ -169,7 +175,7 @@ export async function runMaintainReviewDueEmails(sqlite: Sqlite, now: Date = new
     const sendId = startReviewSend(sqlite, { labId: lab.lab_id, period, source: "monthly", userId: null, recipients: people.length });
     let mail: ReviewMail;
     try {
-      mail = await buildReviewMail(sqlite, lab.lab_id, period, "monthly");
+      mail = await buildReviewMail(sqlite, lab.lab_id, period, "monthly", items);
     } catch (err: any) {
       // The summary or its PDF couldn't be built: nothing went out, so the next night tries again.
       console.error("[maintain-review-due] summary failed:", err?.message || err);

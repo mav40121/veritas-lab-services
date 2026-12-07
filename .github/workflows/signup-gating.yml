@@ -430,6 +430,11 @@ jobs:
         # Michael 2026-11-04 (Q161 = 1): the medical director or a named designee signs each record for a month; a problem needs a
         # corrective action; what was signed is kept, and a later entry shows as added after the review.
         run: npm run test:maintain-monthly-review
+      - name: Run VeritaMaintain monthly review summary integration test
+        # B29: the month's summary (done by type, missed or past due, failed steps and readings out of range with or without their action,
+        # vendor PMs waiting, signed or not) in the review page, the email on the 5th (only while the review is open) and its PDF; sending it
+        # for sign-off needs VeritaMaintain edit, goes only to people who can sign, once per lab per month per hour, audited.
+        run: npm run test:maintain-review-summary
       - name: Run VeritaMaintain equipment record integration test
         # Only an entry that completes PM moves the PM due date, never earlier unless the person says so; corrections keep the original row;
         # files, out of service time, retire and restore, a move between labs of one organization; export and purge of every new table.

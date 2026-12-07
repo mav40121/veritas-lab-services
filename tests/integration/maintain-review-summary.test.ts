@@ -5,9 +5,10 @@
 //   1. The summary's numbers match the made-up month: a daily schedule with days missed, a schedule past due, a failed step with its
 //      corrective action and one without, readings out of range with and without, a unit short of readings, a vendor PM waiting for its
 //      report, one item signed and two not. Instrument names, counts, dates and step text only: no staff name, no typed action.
-//   2. The 5th of the month: only when the lab has it on, only to the people who can sign, the totals in the body, the summary as an
-//      attached PDF and a button to the review. A month all signed with nothing to look at is one line with nothing attached.
-//      Before B29 the email said only how many records were open (the gap): now it carries the summary itself.
+//   2. The 5th of the month: only when the lab has it on, only while last month's review is open (a month all signed sends nothing, as
+//      before), only to the people who can sign, the totals in the body, the summary as an attached PDF and a button to the review.
+//      Before B29 the email said only how many records were open (the gap): now it carries the summary itself. Sent from the page, a
+//      month all signed with nothing to look at is one line with nothing attached.
 //   3. Send for sign-off now: needs VeritaMaintain edit (a view-only seat, a Staff login, another lab and Veritas support are refused);
 //      only people on the signer list (an address or a member who can't sign is refused); once per lab per month per hour, the monthly
 //      email included; an audit row with who, when, the month and how many; nothing kept when nothing went out.
@@ -173,8 +174,11 @@ async function main() {
     const qSigned = await call("POST", `${QL}/maintain-reviews`, { month, items: [{ type: "equipment", id: scope }], typed_signature: "Owner q", password: PW }, Q.token);
     await call("PUT", `${QL}/equipment-settings`, { review_due_email: true }, Q.token);
     const run = await at("2026-10-06T18:00:00Z");
-    const toA = mail.filter((m) => m.to !== Q.email), toQ = mail.filter((m) => m.to === Q.email);
-    check("2. on: once to each person who can sign, nobody else", run.emailed === 3 && JSON.stringify(toA.map((m) => m.to).sort()) === JSON.stringify([md.email, gs.email].sort()), `${JSON.stringify(run)} ${JSON.stringify(mail.map((m) => m.to))}`);
+    const toA = mail.filter((m) => m.to !== Q.email);
+    check("2. on: once to each person who can sign, nobody else", run.emailed === 2 && run.due === 1 && JSON.stringify(toA.map((m) => m.to).sort()) === JSON.stringify([md.email, gs.email].sort()), `${JSON.stringify(run)} ${JSON.stringify(mail.map((m) => m.to))}`);
+    check("2. a month all signed sends nothing, as before: no email, no claim, no send row", qSigned.status === 201 && !mail.some((m) => m.to === Q.email)
+      && (sqlite.prepare("SELECT review_due_last_period AS p FROM maintain_settings WHERE lab_id = ?").get(Q.labId) as any).p === null
+      && (sqlite.prepare("SELECT COUNT(*) AS n FROM maintain_review_sends WHERE lab_id = ?").get(Q.labId) as any).n === 0, `${qSigned.status} ${JSON.stringify(mail.map((m) => m.to))}`);
     const m0 = toA[0];
     const pdf: Buffer | undefined = m0?.attachments?.[0]?.content;
     check("2. the summary goes as an attached PDF", m0?.attachments?.length === 1 && m0.attachments[0].filename === "VeritaMaintain_Review_Summary_2026-09.pdf" && !!pdf && pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 5000, `${m0?.attachments?.[0]?.filename} ${pdf?.length}`);
@@ -182,13 +186,17 @@ async function main() {
     const doc = pdf ? await PDFDocument.load(pdf) : null;
     check("2. ... a real PDF with the author stamp", !!doc && doc.getPageCount() >= 1 && /Perplexity Computer/.test(doc.getAuthor() || ""), `${doc?.getPageCount()} ${doc?.getAuthor()}`);
     check("2. the body carries the totals and the button to the month's review", /September 2026/.test(m0.subject) && /is due/.test(m0.subject) && /2 of 3 records are not signed/.test(m0.html) && /Records signed/.test(m0.html) && /1 of 3/.test(m0.html)
-      && /Failed checklist steps/.test(m0.html) && /2, 1 without a corrective action/.test(m0.html) && m0.html.includes(`/labs/${A.labId}/equipment-app?review=2026-09`) && /Open the review and sign/.test(m0.html), m0?.html);
+      && /Failed checklist steps/.test(m0.html) && /2, 1 without a corrective action/.test(m0.html) && m0.html.includes(`/labs/${A.labId}/equipment-app?review=2026-09`) && /Open the review and sign/.test(m0.html)
+      && /only while last month's review is open/.test(m0.html), m0?.html);
     check("2. the body names no record or person, and signing stays in the application", !/Made-up|Stan|Edie|Gale|Morgan/.test(m0.html) && /not by replying/.test(m0.html) && !DASH.test(m0.html + m0.subject));
-    check("2. a month all signed with nothing to look at is one line, nothing attached", qSigned.status === 201 && toQ.length === 1 && !toQ[0].attachments && /is signed, and nothing in it needs attention/.test(toQ[0].html) && (toQ[0].html.match(/<div>/g) || []).length === 1, toQ[0]?.html);
     const sends = sqlite.prepare("SELECT * FROM maintain_review_sends WHERE lab_id = ? AND period = ?").all(A.labId, month) as any[];
     check("2. the send is written down, as the monthly email, with no sender", sends.length === 1 && sends[0].source === "monthly" && sends[0].sent_by_user_id === null && sends[0].sent === 2 && sends[0].recipients === 2, JSON.stringify(sends));
     const due = sqlite.prepare("SELECT after_json FROM audit_log WHERE module = 'veritamaintain' AND entity_type = 'monthly_review_due_email' AND entity_id = ?").all(month).map((r: any) => JSON.parse(r.after_json)).find((a: any) => a.lab_id === A.labId);
     check("2. and audited: the month, how many open and that the PDF went", due?.pdf === true && due?.open === 2 && due?.sent === 2 && due?.open_items === 6, JSON.stringify(due));
+    // The one-line body is for a send from the page: that lab's medical director sends its all-signed month to themself.
+    const qSend = await call("POST", `${QL}/maintain-reviews/send`, { month, recipient_user_ids: [Q.userId] }, Q.token);
+    const toQ = mail.filter((m) => m.to === Q.email);
+    check("2. sent from the page, a month all signed with nothing to look at is one line, nothing attached", qSend.status === 201 && toQ.length === 1 && !toQ[0].attachments && /is signed, and nothing in it needs attention/.test(toQ[0].html) && (toQ[0].html.match(/<div>/g) || []).length === 1, `${qSend.status} ${toQ[0]?.html}`);
     if (samples) {
       fs.mkdirSync(samples, { recursive: true });
       fs.writeFileSync(path.join(samples, "VeritaMaintain_Review_Summary_2026-09.pdf"), pdf!);
