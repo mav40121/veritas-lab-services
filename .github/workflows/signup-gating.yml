@@ -494,6 +494,11 @@ jobs:
         # approves it; no signature is carried, an open draft is never overwritten, nothing crosses to a lab outside the organization, and
         # the organization's view is counts only. A lab that receives nothing answers exactly as before.
         run: npm run test:veritadc-shared-sop
+      - name: Run VeritaDC change requests integration test
+        # B31: anyone who reads an approved document asks for a change (a Staff login and a view-only seat too); its owner and editors are
+        # emailed; editors accept or decline with a reason; a new version records the requests it answers and approving it makes them done;
+        # a Staff login lists only its own; support, another lab and a limited editor outside its manuals are refused.
+        run: npm run test:veritadc-change-requests
       - name: Run structure-only database copy integration test
         # GET /api/admin/schema-db (Lifepoint questionnaire: customer data is not used for testing): secret-gated, every
         # table, index, view and trigger rebuilt with the same columns, no rows, nothing from the source in the file, audited.

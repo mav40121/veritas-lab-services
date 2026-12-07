@@ -708,6 +708,11 @@ async function main() {
     const ntSet = await call("PUT", `${L}/competency/nontechnical-frequency`, { months: 24 }, OWNER.token);
     const ntOwner = await call("GET", `${L}/competency/nontechnical-due`, undefined, OWNER.token);
     check("35i. the coworker has a non-technical due date the owner can read", ntSet.s === 200 && /Quillfeather/.test(JSON.stringify(ntOwner.j)), `${ntSet.s} ${JSON.stringify(ntOwner.j).slice(0, 160)}`);
+    // B31: a coworker's change request on an approved VeritaDC document (server/policyChangeRequests.ts), so the sweep has one to leak.
+    const crDoc = Number(sqlite.prepare("INSERT INTO policy_documents (lab_id, title, status, owner_user_id) VALUES (?, 'Made-up procedure', 'approved', ?)").run(labId, OWNER.id).lastInsertRowid);
+    sqlite.prepare("INSERT INTO policy_change_requests (lab_id, document_id, number, what, why, requested_by, requester_name, status) VALUES (?, ?, 1, 'ZQ-CHANGE made-up wording', 'Made-up reason', ?, 'Zork Quillfeather', 'open')").run(labId, crDoc, BEN.id);
+    const crOwner = await call("GET", `${L}/veritapolicy/change-requests`, undefined, OWNER.token);
+    check("35j. the coworker has a change request the owner can read", crOwner.s === 200 && /ZQ-CHANGE/.test(JSON.stringify(crOwner.j)) && /Quillfeather/.test(JSON.stringify(crOwner.j)), `${crOwner.s}`);
 
     // ── A sweep of every read, so a door nobody thought of still fails ────────
     const fillPath = (path: string): string | null => {
