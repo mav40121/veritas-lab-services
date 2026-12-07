@@ -177,6 +177,8 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/inventory/:id/gtin": "attach a GTIN to an item",
   // VeritaMaintain, VeritaResponse
   "POST /api/labs/:labId/maintain-reviews": "sign the monthly maintenance review",
+  // B29: the review summary goes out in the lab's name to its own medical director or designee.
+  "POST /api/labs/:labId/maintain-reviews/send": "send the monthly maintenance review for sign-off",
   "POST /api/labs/:labId/equipment/:id/events": "log maintenance as performed",
   "POST /api/labs/:labId/equipment/:id/schedules/:scheduleId/complete": "complete a maintenance schedule",
   "POST /api/labs/:labId/equipment/:id/events/:eventId/correct": "correct a maintenance entry",

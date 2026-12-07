@@ -37922,6 +37922,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM veritascan_item_change_reviews WHERE lab_id = ?").run(id);
       // B31: VeritaDC change requests on the lab's documents (no foreign key to labs; server/policyChangeRequests.ts).
       sqlite.prepare("DELETE FROM policy_change_requests WHERE lab_id = ?").run(id);
+      // B29: when the lab's monthly maintenance review summaries went out (no foreign key to labs either).
+      sqlite.prepare("DELETE FROM maintain_review_sends WHERE lab_id = ?").run(id);
       // Defensive: clear every lab-scoped child of labs before deleting the lab.
       // These are all no-ops here (the 409 guard above rejects any non-empty lab),
       // but they make this DELETE FROM labs safe by construction and keep the
@@ -46300,7 +46302,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   const { registerTemperatureLogRoutes } = await import('./temperatureLogs');
   registerTemperatureLogRoutes(app, authMiddleware, requireWriteAccess, requireModuleEdit);
   const { registerMaintainRecordReviewRoutes } = await import('./maintainRecordReview');
-  registerMaintainRecordReviewRoutes(app, authMiddleware, requireWriteAccess, (labId: number, userId: number) => hasModuleEditAccess(labId, userId, "veritamaintain"));
+  registerMaintainRecordReviewRoutes(app, authMiddleware, requireWriteAccess, (labId: number, userId: number) => hasModuleEditAccess(labId, userId, "veritamaintain"), requireModuleEdit);
   // VeritaQC rule settings (/api/labs/:labId/qc/rule-settings; B12 part 2, server/qcRuleSets.ts)
   const { registerQcRuleSettingsRoutes } = await import('./qcRuleSets');
   registerQcRuleSettingsRoutes(app, authMiddleware, requireWriteAccess);

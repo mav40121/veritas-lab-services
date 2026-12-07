@@ -32,6 +32,10 @@ export function scheduleMonth(sqlite: Sqlite, labId: number, eq: any, o: { first
     const done = completionsBetween(sqlite, labId, s.id, o.first, o.last).filter((c) => !c.carried_from_lab_id || spans.length > 0);
     const done_days = [...new Set(done.map((c) => c.done_day as string))];
     const failed = done.reduce((n, c) => n + Number(c.failed_steps || 0), 0);
+    // A failed step always needs its action now; an older or moved record may not have one, and the note says so (B29).
+    const failedNoAction = failed ? done.filter((c) => Number(c.failed_steps) > 0).reduce((n, c) => n + Number((sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM equipment_checklist_results WHERE lab_id = ? AND completion_id = ? AND result = 'fail' AND TRIM(COALESCE(corrective_action, '')) = ''"
+    ).get(labId, c.id) as any).n), 0) : 0;
     let expected: number | null = null, missed: string[] = [];
     for (const span of spans) {
       const from = span.from > o.first ? span.from : o.first;
@@ -48,7 +52,7 @@ export function scheduleMonth(sqlite: Sqlite, labId: number, eq: any, o: { first
     if (overdue) out.problems.push(`${s.name} was due ${overdue} and is not recorded as done`);
     if (expected) out.notes.push(`${s.name}: ${expected - missed.length} of ${plural(expected, "day")} done`);
     else if (s.frequency !== "daily" && done_days.length) out.notes.push(`${s.name}: done ${dayList(done_days)}`);
-    if (failed) out.notes.push(`${s.name}: ${plural(failed, "failed step")}, each with its corrective action`);
+    if (failed) out.notes.push(`${s.name}: ${plural(failed, "failed step")}, ${failedNoAction ? `${failedNoAction} without a corrective action` : "each with its corrective action"}`);
     out.lines.push({ schedule: s, frequency: frequencyLabel(s.frequency, s.interval_days, s.days_of_week), done, done_days, expected, missed, failed_steps: failed, overdue });
     if (!s.is_primary || done.length || missed.length) {
       out.summary.push({ name: s.name, frequency: s.frequency, done: done.length, ...(expected !== null ? { expected_days: expected, missed_days: missed.length } : {}), ...(failed ? { failed_steps: failed } : {}), ...(overdue ? { overdue } : {}) });

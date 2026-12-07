@@ -21,6 +21,8 @@
 // stands, and a correction or void made after signing shows as added after the review), the files on them, and time out of service. A
 // moved instrument's history stays with the lab that made it, so those months are reviewed there and not again in the new lab.
 // Its schedules (B10; server/equipmentScheduleReview.ts): a day a daily schedule has no record, and any other schedule past due, are problems.
+// The month's summary (B29; server/maintainReviewSummary.ts) is built from these items: the page shows it, and someone with VeritaMaintain
+// edit sends it for sign-off to people who can sign (POST .../maintain-reviews/send; the email and PDF are server/maintainReviewDue.ts).
 import type { Express } from "express";
 import { db } from "./db";
 import { signerInputRefusal, signedWithValues, verifySigner } from "./eSignature";
@@ -34,6 +36,7 @@ import { MANUAL_ITEM_TYPE, instrumentStainMonth, manualStainMonth } from "./stai
 import { durationLabel, minutesInMonth } from "../shared/equipmentPm";
 import { scheduleMonth, scheduleReportRows } from "./equipmentScheduleReview";
 import { SAME_PERSON_COPIED_AND_ACCEPTED } from "../shared/vendorPmSign";
+import { reviewSummary } from "./maintainReviewSummary";
 
 const GATE = "equipment_record_review" as const;
 const isMonth = (v: any): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
@@ -45,6 +48,21 @@ const lastOfMonth = (month: string) => {
 };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const shortDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
+
+/** One item's month for the summary (B29): what was done by type, what was missed, and each failure and whether it has its action. */
+export interface ItemFacts {
+  done: { type: string; count: number }[];
+  missed: { schedule: string; days: string[] }[];
+  overdue: { schedule: string; due: string }[];
+  short_days: string[];
+  failed_steps: { day: string; schedule: string; step: string; has_action: boolean }[];
+  out_of_range: { day: string; time: string | null; value: number; has_action: boolean }[];
+  range: { min: number | null; max: number | null; scale: string | null } | null;
+  vendor_waiting: { day: string; report: boolean; signature: boolean }[];
+  stain_problems: string[];
+}
+const emptyFacts = (): ItemFacts => ({ done: [], missed: [], overdue: [], short_days: [], failed_steps: [], out_of_range: [], range: null, vendor_waiting: [], stain_problems: [] });
+const hasText = (v: unknown) => String(v ?? "").trim().length > 0;
 
 // Same explicit plan allowlist as VeritaMaintain equipment and temperature logs.
 function hasReviewAccess(user: any, lab?: any): boolean {
@@ -92,7 +110,9 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
   const reviewOf = (type: string, id: number) => reviews.find((r) => r.item_type === type && r.item_id === id) ?? null;
   const items: any[] = [];
 
-  const finish = (type: string, id: number, name: string, detail: string | null, retired: boolean, summary: any, problems: string[], notes: string[], entryTimes: string[]) => {
+  // `facts` is what the month's summary lists by item (B29, server/maintainReviewSummary.ts): dates, counts and step text, never a
+  // person's name or what anyone typed. It isn't kept with a signature; the signed row keeps `summary` and `notes` as before.
+  const finish = (type: string, id: number, name: string, detail: string | null, retired: boolean, summary: any, problems: string[], notes: string[], entryTimes: string[], facts: ItemFacts = emptyFacts()) => {
     const r = reviewOf(type, id);
     const after = r ? entryTimes.filter((t) => ms(t) > ms(r.signed_at)).length : 0;
     items.push({
@@ -102,8 +122,10 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
         problems: JSON.parse(r.problems_json || "[]"), summary: JSON.parse(r.summary_json || "{}"),
       } : null,
       entries_after_review: after,
+      facts,
     });
   };
+  const failedResults = sqlite.prepare("SELECT step_text, corrective_action FROM equipment_checklist_results WHERE lab_id = ? AND completion_id = ? AND result = 'fail' ORDER BY position, id");
 
   // Instruments
   const equipment = sqlite.prepare("SELECT * FROM lab_equipment WHERE lab_id = ? ORDER BY instrument_name").all(labId) as any[];
@@ -172,15 +194,28 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
       ...(vendorSigned ? { vendor_signed: vendorSigned, vendor_signed_not_reviewed: vendorUnreviewed } : {}), ...(selfAccepted ? { vendor_signed_accepted_by_link_maker: selfAccepted } : {}), ...(downMinutes ? { out_of_service_minutes: downMinutes } : {}),
       ...(scheduled.summary.length ? { schedules: scheduled.summary } : {}), ...(stain.has_log ? stain.findings.summary : {}),
     };
+    const byType = new Map<string, number>();
+    for (const v of events) byType.set(v.event_type, (byType.get(v.event_type) || 0) + 1);
+    const primaryName = scheduled.lines.find((l) => l.schedule.is_primary)?.schedule.name || "Preventive maintenance";
+    const facts: ItemFacts = {
+      ...emptyFacts(),
+      done: [...[...byType.entries()].map(([type, count]) => ({ type, count })), ...(stain.entries.length ? [{ type: "stain_log_entry", count: stain.entries.length }] : [])],
+      missed: scheduled.lines.filter((l) => l.missed.length).map((l) => ({ schedule: l.schedule.name, days: l.missed })),
+      overdue: [...(overdue ? [{ schedule: primaryName, due: overdue }] : []), ...scheduled.lines.filter((l) => l.overdue).map((l) => ({ schedule: l.schedule.name, due: l.overdue as string }))],
+      failed_steps: scheduled.lines.flatMap((l) => l.done.filter((c) => Number(c.failed_steps) > 0).flatMap((c) =>
+        (failedResults.all(labId, c.id) as any[]).map((r) => ({ day: c.done_day as string, schedule: l.schedule.name, step: r.step_text as string, has_action: hasText(r.corrective_action) })))),
+      vendor_waiting: waitingEvents.map((v) => ({ day: v.event_date, report: lacksReport(v) || !lacksSignature(v), signature: !!lacksSignature(v) })),
+      stain_problems: stain.findings.problems,
+    };
     finish("equipment", e.id, e.instrument_name, e.location || null, !!retired, summary, problems, notes,
       [...events.map((v) => v.created_at), ...monthEvents.filter((v) => v.voided_at).map((v) => v.voided_at), ...files.map((f) => f.uploaded_at), ...files.filter((f) => f.removed_at).map((f) => f.removed_at), ...stain.entry_times,
-        ...signatures.map((s) => s.signed_at), ...signatures.filter((s) => s.accepted_at).map((s) => s.accepted_at)]);
+        ...signatures.map((s) => s.signed_at), ...signatures.filter((s) => s.accepted_at).map((s) => s.accepted_at)], facts);
   }
 
   // Temperature and humidity units
   const units = sqlite.prepare("SELECT * FROM temp_log_units WHERE lab_id = ? ORDER BY name").all(labId) as any[];
   for (const u of units) {
-    const readings = sqlite.prepare("SELECT reading_date, in_range, created_at FROM temp_log_readings WHERE lab_id = ? AND unit_id = ? AND substr(reading_date, 1, 7) = ?").all(labId, u.id, month) as any[];
+    const readings = sqlite.prepare("SELECT reading_date, reading_time, value, in_range, corrective_action, created_at FROM temp_log_readings WHERE lab_id = ? AND unit_id = ? AND substr(reading_date, 1, 7) = ? ORDER BY reading_date, reading_time, id").all(labId, u.id, month) as any[];
     const createdDay = String(u.created_at || "").slice(0, 10);
     if (!reviewOf("temp_unit", u.id) && !readings.length && (!u.active || createdDay > last)) continue;
     const perDay = Number(u.readings_per_day || 1);
@@ -198,22 +233,32 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
     const shortDays: string[] = [];
     for (let d = start; d <= end; d = addDays(d, 1)) if ((counts.get(d) || 0) < perDay) shortDays.push(d);
     const outOfRange = readings.filter((r) => !r.in_range).length;
+    const noAction = readings.filter((r) => !r.in_range && !hasText(r.corrective_action)).length;
     const late = readings.filter((r) => String(r.created_at || "").slice(0, 10) > addDays(r.reading_date, 2)).length;
     const problems = shortDays.length
       ? [`${plural(shortDays.length, "day")} short of ${perDay === 1 ? "a reading" : `${perDay} readings`}: ${shortDays.slice(0, 8).map(shortDay).join(", ")}${shortDays.length > 8 ? " and more" : ""}`]
       : [];
     const notes = [
       plural(readings.length, "reading"),
-      outOfRange ? `${outOfRange} out of range, each with its corrective action` : "",
+      // An older or imported reading may have no action; the note says so (B29).
+      outOfRange ? `${outOfRange} out of range, ${noAction ? `${noAction} without a corrective action` : "each with its corrective action"}` : "",
       late ? `${plural(late, "reading")} added more than 2 days after the date` : "",
     ].filter(Boolean);
-    finish("temp_unit", u.id, u.name, u.location || null, !u.active, { readings: readings.length, out_of_range: outOfRange, short_days: shortDays.length, entered_late: late, unit_type: u.unit_type }, problems, notes, readings.map((r) => r.created_at));
+    const facts: ItemFacts = {
+      ...emptyFacts(),
+      done: readings.length ? [{ type: "reading", count: readings.length }] : [],
+      short_days: shortDays,
+      out_of_range: readings.filter((r) => !r.in_range).map((r) => ({ day: r.reading_date, time: r.reading_time || null, value: Number(r.value), has_action: hasText(r.corrective_action) })),
+      range: { min: u.min_value ?? null, max: u.max_value ?? null, scale: u.scale ?? null },
+    };
+    finish("temp_unit", u.id, u.name, u.location || null, !u.active, { readings: readings.length, out_of_range: outOfRange, short_days: shortDays.length, entered_late: late, unit_type: u.unit_type }, problems, notes, readings.map((r) => r.created_at), facts);
   }
 
   // The manual stain log: one record for the lab, in a month it has entries. Its id is the lab's, since there's one per lab.
   const manual = manualStainMonth(sqlite, labId, month);
   if (manual.has_entries || reviewOf(MANUAL_ITEM_TYPE, labId)) {
-    finish(MANUAL_ITEM_TYPE, labId, "Manual stain log", null, false, manual.summary, [], manual.notes, manual.entry_times);
+    finish(MANUAL_ITEM_TYPE, labId, "Manual stain log", null, false, manual.summary, [], manual.notes, manual.entry_times,
+      { ...emptyFacts(), done: manual.entries.length ? [{ type: "manual_stain", count: manual.entries.length }] : [] });
   }
 
   // Signed for something since removed: the signed record still shows.
@@ -224,9 +269,10 @@ export function monthReviewItems(sqlite: any, labId: number, month: string) {
   return items;
 }
 
-export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware: any, requireWriteAccess: any, canEditMaintain: (labId: number, userId: number) => boolean = () => false) {
+export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware: any, requireWriteAccess: any, canEditMaintain: (labId: number, userId: number) => boolean = () => false, requireModuleEdit?: (module: string) => any) {
   const labScopeMiddleware = (app as any).locals?.labScopeMiddleware;
   if (!labScopeMiddleware) throw new Error("registerMaintainRecordReviewRoutes: labScopeMiddleware not registered");
+  if (!requireModuleEdit) throw new Error("registerMaintainRecordReviewRoutes: requireModuleEdit not given");
   const sqlite = () => (db as any).$client;
   const gate = (req: any, res: any): boolean => {
     if (hasReviewAccess(req.user, req.scope?.lab)) return true;
@@ -234,17 +280,84 @@ export function registerMaintainRecordReviewRoutes(app: Express, authMiddleware:
     return false;
   };
 
-  app.get("/api/labs/:labId/maintain-reviews", authMiddleware, labScopeMiddleware, (req: any, res: any) => {
+  app.get("/api/labs/:labId/maintain-reviews", authMiddleware, labScopeMiddleware, async (req: any, res: any) => {
     if (!gate(req, res)) return;
     const today = labLocalDate(new Date().toISOString());
     const month = isMonth(req.query.month) ? req.query.month : today.slice(0, 7);
     if (month > today.slice(0, 7)) return res.status(400).json({ error: "That month hasn't started" });
     const capacity = recordReviewCapacity(sqlite(), req.scope.labId, req.userId);
     const items = monthReviewItems(sqlite(), req.scope.labId, month);
+    const { lastReviewSend } = await import("./maintainReviewDue");
     res.json({
       month, can_review: !!capacity, capacity_label: capacity?.label ?? null, items,
       counts: { total: items.length, reviewed: items.filter((i) => i.review).length, open: items.filter((i) => !i.review).length },
+      // B29: the month's summary, the one the email carries, and when it last went out for sign-off (no names).
+      summary: reviewSummary(sqlite(), req.scope.labId, month, items),
+      last_sent: lastReviewSend(sqlite(), req.scope.labId, month),
     });
+  });
+
+  // B29: who the summary can be sent to for sign-off, the people who can sign it. For someone with VeritaMaintain edit, who picks from it.
+  app.get("/api/labs/:labId/maintain-reviews/signers", authMiddleware, labScopeMiddleware, requireModuleEdit("veritamaintain"), async (req: any, res: any) => {
+    if (!gate(req, res)) return;
+    const { reviewDueRecipients, REVIEW_SEND_WINDOW_MINUTES } = await import("./maintainReviewDue");
+    res.json({
+      signers: reviewDueRecipients(sqlite(), req.scope.labId).map((p) => ({ user_id: p.userId, name: p.name, email: p.email })),
+      window_minutes: REVIEW_SEND_WINDOW_MINUTES,
+    });
+  });
+
+  // B29: send the month's summary for sign-off now, to people picked from that list (no typed addresses). Signing stays in the
+  // application. A lab's month goes out at most once an hour, the monthly email included. Veritas support can't send it (vlsSupport.ts).
+  app.post("/api/labs/:labId/maintain-reviews/send", authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit("veritamaintain"), async (req: any, res: any) => {
+    if (!gate(req, res)) return;
+    const db0 = sqlite();
+    const labId = req.scope.labId;
+    const { month, recipient_user_ids: picked } = req.body || {};
+    const today = labLocalDate(new Date().toISOString());
+    if (!isMonth(month)) return res.status(400).json({ error: "month must be YYYY-MM", code: "BAD_MONTH" });
+    if (month > today.slice(0, 7)) return res.status(400).json({ error: "That month hasn't started", code: "BAD_MONTH" });
+    if (!Array.isArray(picked) || picked.length === 0) {
+      return res.status(400).json({ error: "Pick at least one person who can sign this review.", code: "PICK_RECIPIENTS" });
+    }
+    const due = await import("./maintainReviewDue");
+    const signers = due.reviewDueRecipients(db0, labId);
+    const ids = [...new Set(picked.map((v: any) => Number(v)))];
+    const people = ids.map((id) => signers.find((p) => p.userId === id));
+    if (ids.length > 50 || people.some((p) => !p)) {
+      return res.status(400).json({ error: "The summary goes only to people who can sign this review. Pick from the list.", code: "NOT_A_SIGNER" });
+    }
+    // Checked and written down with nothing in between, so two clicks can't both send.
+    const recent = due.recentReviewSend(db0, labId, month);
+    if (recent) {
+      return res.status(429).json({ error: `The ${month} summary went out less than an hour ago. Try again later.`, code: "SENT_RECENTLY", sent_at: `${String(recent).replace(" ", "T")}Z` });
+    }
+    const chosen = people as NonNullable<(typeof people)[number]>[];
+    const sendId = due.startReviewSend(db0, { labId, period: month, source: "manual", userId: req.userId, recipients: chosen.length });
+    let mail: Awaited<ReturnType<typeof due.buildReviewMail>>;
+    try {
+      mail = await due.buildReviewMail(db0, labId, month, "manual");
+    } catch (err: any) {
+      due.finishReviewSend(db0, sendId, { sent: 0, failed: chosen.length });
+      console.error("[maintain-review-send] summary failed:", err?.message || err);
+      return res.status(500).json({ error: "The summary could not be built. Nothing was sent.", code: "SUMMARY_FAILED" });
+    }
+    const r = await due.deliverReviewMail(chosen, mail);
+    due.finishReviewSend(db0, sendId, r);
+    if (!r.sent) return res.status(502).json({ error: "The email could not be sent. Nothing went out; try again.", code: "SEND_FAILED" });
+    const ip = (req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "").toString().split(",")[0].trim() || undefined;
+    logAudit({
+      userId: req.userId,
+      ownerUserId: req.scope?.lab?.owner_user_id,
+      module: "veritamaintain",
+      action: "create",
+      entityType: "monthly_review_sent",
+      entityId: month,
+      entityLabel: `${month}: review summary sent for sign-off to ${plural(r.sent, "person", "people")}`,
+      after: { lab_id: labId, period: month, recipients: chosen.length, sent: r.sent, failed: r.failed, quiet: mail.summary.quiet, pdf: mail.attachments.length > 0 },
+      ipAddress: ip,
+    });
+    res.status(201).json({ ok: true, month, recipients: chosen.length, sent: r.sent, failed: r.failed, last_sent: due.lastReviewSend(db0, labId, month) });
   });
 
   app.post("/api/labs/:labId/maintain-reviews", authMiddleware, labScopeMiddleware, requireWriteAccess, async (req: any, res: any) => {

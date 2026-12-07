@@ -290,6 +290,7 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   temp_log_units: lab("VeritaMaintain"),
   temp_log_readings: lab("VeritaMaintain"),
   maintain_record_reviews: lab("VeritaMaintain"),
+  maintain_review_sends: lab("VeritaMaintain"), // B29: each time a month's review summary went out for sign-off (counts, no addresses)
   stain_log_rows: lab("VeritaMaintain"),
   stain_log_entries: lab("VeritaMaintain"),
   stain_manual_entries: lab("VeritaMaintain"),

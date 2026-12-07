@@ -5379,6 +5379,23 @@ sqlite.exec(`
     UNIQUE(lab_id, period, item_type, item_id)
   );
   CREATE INDEX IF NOT EXISTS idx_maintain_reviews_lab ON maintain_record_reviews(lab_id, period);
+
+  -- B29 (2026-12-07; server/maintainReviewDue.ts): each time a month's review summary went out by email, the lab's monthly email on the
+  -- 5th (source 'monthly', no sender) or someone with VeritaMaintain edit sending it for sign-off (source 'manual'). Written before
+  -- anything is sent, so a lab's month goes out at most once an hour; removed again when not one email went. Counts only, no addresses.
+  CREATE TABLE IF NOT EXISTS maintain_review_sends (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    period TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual',
+    sent_by_user_id INTEGER,
+    recipients INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_maintain_review_sends_lab ON maintain_review_sends(lab_id, period, created_at);
 `);
 {
   // NEW DB TABLE RULE: an older live copy gets any missing columns.
@@ -5388,6 +5405,11 @@ sqlite.exec(`
       ["problems_json", "TEXT"], ["corrective_action", "TEXT"], ["reviewed_by_user_id", "INTEGER"], ["typed_signature", "TEXT"], ["capacity", "TEXT"], ["capacity_label", "TEXT"],
       ["delegation_id", "INTEGER"], ["ip_address", "TEXT"], ["user_agent", "TEXT"], ["signed_at", "TEXT"]] as const) {
       if (!cols.includes(c)) { try { sqlite.exec(`ALTER TABLE maintain_record_reviews ADD COLUMN ${c} ${t}`); } catch {} }
+    }
+    const sendCols = (sqlite.prepare("PRAGMA table_info(maintain_review_sends)").all() as { name: string }[]).map((c) => c.name);
+    for (const [c, t] of [["lab_id", "INTEGER"], ["period", "TEXT"], ["source", "TEXT NOT NULL DEFAULT 'manual'"], ["sent_by_user_id", "INTEGER"], ["recipients", "INTEGER NOT NULL DEFAULT 0"],
+      ["sent", "INTEGER NOT NULL DEFAULT 0"], ["failed", "INTEGER NOT NULL DEFAULT 0"], ["created_at", "TEXT"], ["finished_at", "TEXT"]] as const) {
+      if (!sendCols.includes(c)) { try { sqlite.exec(`ALTER TABLE maintain_review_sends ADD COLUMN ${c} ${t}`); } catch {} }
     }
   } catch {}
 }
