@@ -2153,6 +2153,9 @@ const compQuizNewCols: [string, string][] = [
   // 2026-11-18 (Redington, Michael Q3 = 1; shared/quizAutoRetake.ts): a failed attempt on a staff login opens the next attempt
   // at once, and that attempt's review leaves out the correct answers. Off by default.
   ["auto_retake", "INTEGER DEFAULT 0"],
+  // 2026-12-07 (B34; shared/quizQuestionTypes.ts): "Shuffle answer choices". Each take shows the choices of multiple choice and
+  // select-all questions in a new order, sent as option_order so every choice keeps its letter. Off by default.
+  ["randomize_options", "INTEGER DEFAULT 0"],
   // 2026-06-09: signal that the `questions[].question` field may contain
   // HTML (sanitized client-side via DOMPurify). Lets the player render
   // inline tables (e.g., ABO/Rh forward/reverse reaction grids) instead of
