@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScanCarryPicker } from "@/components/ScanCarryPicker";
+import { ScanItemChangesBanner } from "@/components/ScanItemChanges";
 import { labDayOf } from "@/lib/labDate";
 import {
   Dialog,
@@ -296,7 +297,7 @@ export default function VeritaScanAppPage() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
       {/* Page header */}
-      <div className="flex items-start justify-between gap-4 mb-8">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-8">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight">VeritaScan®</h1>
@@ -404,6 +405,9 @@ export default function VeritaScanAppPage() {
         </Dialog>
         </div>
       </div>
+
+      {/* Our changes to checklist items since this lab began, until marked reviewed (B32) */}
+      <ScanItemChangesBanner labId={activeLabId} />
 
       {/* Assigned to me */}
       {myItems.length > 0 && (

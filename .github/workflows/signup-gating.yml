@@ -782,6 +782,12 @@ jobs:
       - name: Run VeritaScan checked COLA and AABB references integration test
         # 2026-12-03: VeritaScan items show their checked COLA criteria and AABB standards; the crosswalk and VeritaDC stay hidden.
         run: npm run test:veritascan-cola-refs
+      - name: Verify every VeritaScan item change is in the change log
+        # B32: an item's text or references can't change without an entry in shared/veritaScanItemChanges.ts (fingerprints in scripts/veritascan-item-fingerprints.json).
+        run: npx tsx scripts/verify-veritascan-item-changes.mts
+      - name: Run VeritaScan item change notices integration test
+        # B32: a lab created before a change sees it, one created after doesn't; marking reviewed needs VeritaScan edit, is audited, and leaves answers as they were.
+        run: npm run test:veritascan-item-changes
       - name: Run detection-limit factor integration test
         # BUG-190: new LoD studies use the CLSI EP17-A2 formula with their own L and K; saved studies keep their result.
         run: npm run test:lod-cbeta-formula

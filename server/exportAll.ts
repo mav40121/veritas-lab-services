@@ -233,7 +233,7 @@ const MODULE_ABOUT: Record<string, string> = {
   "Audit trail": "The change history: the lab's own audit log, the account audit log for the lab owner's account, and any Veritas support access to this lab.",
   "VeritaCheck": "Every study (data points, settings, verdicts, sign-offs, amendments), instrument verifications and their analytes, sign-off groups, and CUMSUM trackers.",
   "VeritaMap": "Every map: instruments, the test menu with complexity, reference ranges and critical values by age and sex band, reportable ranges, correlations, and instrument requests.",
-  "VeritaScan": "Every readiness scan and its answers, custom questions, the document library, and the links between documents and checklist items.",
+  "VeritaScan": "Every readiness scan and its answers, custom questions, the document library, the links between documents and checklist items, and which of our checklist item updates the lab marked reviewed, by whom and when.",
   "VeritaComp": "Competency programs, assessments and every element entry, checklists, method groups, method sign-offs, quizzes and results, reminders, and letters of delegation.",
   "VeritaStaff": "The testing personnel roster, roles and specialties, assigned test systems, documents, competency schedules, duty changes, position descriptions, staff signatures, and continuing-education profiles.",
   "VeritaDC": "Manuals, documents and every version, approval workflows and steps, sign-offs, read attestations, quizzes, notes, links, surveyor links, document share links, review reminders, and the policy master list status.",
