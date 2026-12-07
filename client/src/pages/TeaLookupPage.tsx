@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Search, FlaskConical, ExternalLink, Info, ChevronRight, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { teaData, specialties, searchTea, type TeaSpecialty } from "@/lib/cliaTeaData";
 import { NewsletterSignup } from "@/components/NewsletterSignup";
-import { ContentUpgrade } from "@/components/ContentUpgrade";
+import { ContentUpgrade, TEA_DOWNLOAD_NEXT_STEP } from "@/components/ContentUpgrade";
 import { TEA_LOOKUP_FAQ } from "@/lib/faqContent";
 
 const specialtyColors: Record<string, string> = {
@@ -73,6 +73,7 @@ export default function TeaLookupPage() {
           assetName="2026-CLIA-TEa-Reference-Table.pdf"
           title="Prefer the whole table as a PDF?"
           description="Download the CLIA proficiency testing acceptance limits in one printable reference, grouped by specialty with the CFR section. Free."
+          nextStep={TEA_DOWNLOAD_NEXT_STEP}
         />
 
         {/* Important notice */}

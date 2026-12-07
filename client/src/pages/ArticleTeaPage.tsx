@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CheckCircle2, ChevronRight, Clock, FlaskConical, User, AlertTriangle, ExternalLink, Search } from "lucide-react";
 import { NewsletterSignup } from "@/components/NewsletterSignup";
-import { ContentUpgrade } from "@/components/ContentUpgrade";
+import { ContentUpgrade, TEA_DOWNLOAD_NEXT_STEP } from "@/components/ContentUpgrade";
 import { teaData } from "@/lib/cliaTeaData";
 
 function Callout({ children, type = "info" }: { children: React.ReactNode; type?: "info" | "warning" | "tip" }) {
@@ -82,6 +82,7 @@ return (
           assetName="2026-CLIA-TEa-Reference-Table.pdf"
           title="Download the 2026 CLIA TEa reference table (PDF)"
           description="The CLIA proficiency testing acceptance limits in one printable table, grouped by specialty with the CFR section. Free."
+          nextStep={TEA_DOWNLOAD_NEXT_STEP}
         />
 
         {/* Key Takeaways */}

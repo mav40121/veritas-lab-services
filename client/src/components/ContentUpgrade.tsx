@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CheckCircle2, Download, FileText } from "lucide-react";
+import { Link } from "wouter";
+import { ArrowRight, CheckCircle2, Download, FileText } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
 import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneypot";
 import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
@@ -22,10 +23,29 @@ interface ContentUpgradeProps {
   // (the EP26 page offers an Excel log, 2026-11-09).
   assetLabel?: string;
   buttonLabel?: string;
+  // A line under the download confirmation pointing to the product, with a GA4 `next_step_click` event (SEO handoff
+  // 2026-12-07, Michael's option 1). Only the TEa pages pass one; the other downloads end at the confirmation.
+  nextStep?: ContentUpgradeNextStep;
 }
 
+export interface ContentUpgradeNextStep {
+  lead: string;
+  text: string;
+  href: string;       // internal route, same tab
+  linkLabel: string;
+}
+
+// The TEa article and the TEa lookup page share this line. "When your lab uses one, or a criterion your director adopts"
+// matches the article's own VeritaCheck block: using the PT limit is the laboratory's choice.
+export const TEA_DOWNLOAD_NEXT_STEP: ContentUpgradeNextStep = {
+  lead: "Using these limits in a verification study?",
+  text: "VeritaCheck® applies the CLIA PT limit when your lab uses one, or a criterion your director adopts, and writes the CFR-cited report ready for signature.",
+  href: "/veritacheck",
+  linkLabel: "See how VeritaCheck® works",
+};
+
 export function ContentUpgrade({
-  source, assetUrl, assetName, title, description, assetLabel = "PDF", buttonLabel = `Get the free ${assetLabel}`,
+  source, assetUrl, assetName, title, description, assetLabel = "PDF", buttonLabel = `Get the free ${assetLabel}`, nextStep,
 }: ContentUpgradeProps) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
@@ -74,6 +94,20 @@ export function ContentUpgrade({
           If it did not begin,{" "}
           <a href={assetUrl} download={assetName} className="text-primary underline">click here to download the {assetLabel}</a>.
         </p>
+        {nextStep && (
+          <p className="text-sm text-foreground mt-3 pt-3 border-t border-primary/20" data-testid="content-upgrade-next-step">
+            <span className="font-semibold">{nextStep.lead}</span>{" "}
+            {nextStep.text}{" "}
+            <Link
+              href={nextStep.href}
+              className="inline-flex items-center gap-1 font-semibold text-primary underline"
+              onClick={() => trackEvent("next_step_click", { source })}
+              data-testid="content-upgrade-next-step-link"
+            >
+              {nextStep.linkLabel} <ArrowRight size={14} />
+            </Link>
+          </p>
+        )}
       </div>
     );
   }
