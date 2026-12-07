@@ -23,9 +23,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ChevronLeft, Lock, Unlock, Pencil, Plus, Search } from "lucide-react";
 import { LabAcceptanceRulesSection } from "@/components/LabAcceptanceRulesSection";
 import {
-  biasText, fieldsToInput, pctText, precisionText, teaText, num,
+  biasText, fieldsToInput, pctText, precisionText, teaText, num, semiQuantText, SEMIQUANT_DEFAULT_PCT,
   type CriterionInput, type LabCriterionFields, type TeaCriterion,
 } from "@shared/labAcceptanceCriteria";
+
+// B33: every analyte has a semi-quantitative limit: the laboratory's, or the study's own default (preloaded).
+function SemiQuantCell({ r }: { r: { stored: LabCriterionFields | null } }) {
+  const v = r.stored?.semiQuantWithinOnePct ?? null;
+  return (
+    <span data-testid="criteria-semiquant">
+      {semiQuantText(v ?? SEMIQUANT_DEFAULT_PCT)}
+      {v == null && <span className="block text-[11px] text-muted-foreground">VeritaCheck{"®"} default</span>}
+    </span>
+  );
+}
 
 interface RowView {
   analyte: string; preset_label: string | null; cfr: string; clia_tea: TeaCriterion | null; stored: LabCriterionFields | null;
@@ -101,7 +112,7 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
       teaPercent: txt(input.teaPercent), teaUnits: txt(input.teaUnits), teaUnit: input.teaUnit ?? "",
       precisionKind: input.precisionKind ?? "cv", precisionValue: txt(input.precisionValue), precisionUnit: input.precisionUnit ?? "",
       biasKind: input.biasUnits != null ? "units" : "percent", biasValue: txt(input.biasUnits ?? input.biasPercent), biasUnit: input.biasUnit ?? "",
-      loqCvPct: txt(input.loqCvPct), agreementPct: txt(input.agreementPct), source: input.source ?? "",
+      loqCvPct: txt(input.loqCvPct), agreementPct: txt(input.agreementPct), semiQuantWithinOnePct: txt(input.semiQuantWithinOnePct), source: input.source ?? "",
     });
     setFormError(null);
     setEditing(r);
@@ -114,7 +125,7 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
       teaPercent: numOrNull(form.teaPercent), teaUnits: numOrNull(form.teaUnits), teaUnit: form.teaUnit,
       precisionKind: form.precisionKind, precisionValue: numOrNull(form.precisionValue), precisionUnit: form.precisionUnit,
       biasPercent: form.biasKind === "percent" ? numOrNull(form.biasValue) : null, biasUnits: form.biasKind === "units" ? numOrNull(form.biasValue) : null, biasUnit: form.biasUnit,
-      loqCvPct: numOrNull(form.loqCvPct), agreementPct: numOrNull(form.agreementPct), source: form.source,
+      loqCvPct: numOrNull(form.loqCvPct), agreementPct: numOrNull(form.agreementPct), semiQuantWithinOnePct: numOrNull(form.semiQuantWithinOnePct ?? ""), source: form.source,
     };
     if (!(await send("PUT", "", body))) { setEditing(null); toast({ title: isNew ? "Analyte added" : "Acceptance criteria saved" }); }
   };
@@ -141,7 +152,8 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
       <h1 className="font-serif text-2xl font-bold mb-1">Acceptance criteria</h1>
       <p className="text-sm text-muted-foreground mb-5 max-w-3xl leading-relaxed">
         Your laboratory's acceptance criteria for VeritaCheck{"®"} studies, by analyte. Each starts as the CLIA limit already in
-        VeritaCheck{"®"}, marked CLIA default, until your laboratory changes it. A new study starts from your laboratory's value.
+        VeritaCheck{"®"}, marked CLIA default, until your laboratory changes it; a semi-quantitative comparison starts at the
+        VeritaCheck{"®"} default of {SEMIQUANT_DEFAULT_PCT}% within ±1 grade. A new study starts from your laboratory's value.
         Studies already saved keep the criteria they were saved with. Only the lab's owner or an admin changes this list.
       </p>
 
@@ -204,6 +216,7 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
                   <dt className="text-muted-foreground">Bias</dt><dd>{biasText(r.stored?.bias ?? null)}</dd>
                   <dt className="text-muted-foreground">LoQ</dt><dd>{r.stored?.loqCvPct == null ? "Not set" : `CV ${num(r.stored.loqCvPct)}%`}</dd>
                   <dt className="text-muted-foreground">Agreement</dt><dd>{pctText(r.stored?.agreementPct ?? null)}</dd>
+                  <dt className="text-muted-foreground">Semi-quantitative</dt><dd><SemiQuantCell r={r} /></dd>
                   {r.stored?.source && (<><dt className="text-muted-foreground">Source</dt><dd className="break-words">{r.stored.source}</dd></>)}
                 </dl>
               </div>
@@ -220,6 +233,7 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
                   <th className="py-2 px-3 font-medium">Bias</th>
                   <th className="py-2 px-3 font-medium">LoQ</th>
                   <th className="py-2 px-3 font-medium">Agreement</th>
+                  <th className="py-2 px-3 font-medium">Semi-quantitative</th>
                   <th className="py-2 px-3 font-medium">Source</th>
                   {canEdit && <th className="py-2 px-3" />}
                 </tr>
@@ -233,6 +247,7 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
                     <td className="py-2 px-3 whitespace-nowrap">{biasText(r.stored?.bias ?? null)}</td>
                     <td className="py-2 px-3 whitespace-nowrap">{r.stored?.loqCvPct == null ? "Not set" : `CV ${num(r.stored.loqCvPct)}%`}</td>
                     <td className="py-2 px-3 whitespace-nowrap">{pctText(r.stored?.agreementPct ?? null)}</td>
+                    <td className="py-2 px-3 whitespace-nowrap"><SemiQuantCell r={r} /></td>
                     <td className="py-2 px-3 max-w-[220px] break-words text-muted-foreground">{r.stored?.source || ""}</td>
                     {canEdit && <td className="py-2 px-3 text-right"><Button size="sm" variant="outline" className="h-7" onClick={() => open(r)} data-testid={`criteria-edit-${r.analyte}`}><Pencil size={13} className="mr-1" />Edit</Button></td>}
                   </tr>
@@ -339,6 +354,11 @@ export default function VeritaCheckAcceptanceCriteriaPage() {
               </div>
             </div>
             <p className="text-xs text-muted-foreground -mt-2">The LoQ limit is the CV a sensitivity study's LoQ must meet; the agreement threshold is what a qualitative method comparison needs.</p>
+            <div className="space-y-1.5">
+              <Label htmlFor="crit-semiquant">Semi-quantitative agreement (% within ±1 grade)</Label>
+              <Input id="crit-semiquant" inputMode="decimal" value={form.semiQuantWithinOnePct ?? ""} onChange={set("semiQuantWithinOnePct")} className="h-8 w-28" placeholder={String(SEMIQUANT_DEFAULT_PCT)} data-testid="crit-semiquant" />
+              <p className="text-xs text-muted-foreground">What a semi-quantitative method comparison needs: the share of results within one grade of the comparison method. Blank keeps the VeritaCheck{"®"} default of {SEMIQUANT_DEFAULT_PCT}%.</p>
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="crit-source">Source</Label>
               <Input id="crit-source" value={form.source ?? ""} onChange={set("source")} maxLength={300} placeholder="The CLSI document or other source the laboratory names" data-testid="crit-source" />

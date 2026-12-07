@@ -14,10 +14,16 @@
 // Notes are left out: they are the lab's working notes, never part of the record and never printed.
 // A signed study's history runs to the signature and includes any later amendment; nothing else after the signature is
 // printed. Read from the database for the study in its own laboratory, never from a request body.
+//
+// B33 (2026-12-07): each save before signing is one entry, "Edited before signing", with every field and data point it changed
+// listed under it one by one, before and after (server/studyEditHistory.ts), and a laboratory acceptance rule set aside for the
+// study is listed too. A study saved before that release says "Edits before <date> were not recorded one by one."
 
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { timeZoneLabel } from "@shared/labTimeZone";
 import { deviationKindText } from "@shared/labAcceptanceCriteria";
+import { editsNotListedSentence } from "./studyEditHistory";
+import type { EditChange } from "./studyEditChanges";
 
 type Sqlite = any;
 
@@ -29,9 +35,11 @@ export interface HistoryEntry {
   before: string;
   after: string;
   amendment?: boolean;
+  /** B33: one save before signing, its changes one by one. */
+  changes?: EditChange[];
 }
 
-const AUDIT_TYPES = ["study", "study_signature", "study_criterion_override", "study_file_import", "study_finding"];
+const AUDIT_TYPES = ["study", "study_signature", "study_criterion_override", "study_file_import", "study_finding", "study_edit", "study_rule_set_aside"];
 
 const KEY_WORDS: Record<string, string> = {
   lifecycle_state: "record", status: "result", decision: "decision", capacity: "signed as", capacity_label: "signed as", signed_with: "signed with",
@@ -78,6 +86,7 @@ function auditWhat(type: string, action: string): string {
     case "study_protocol_deviation": return action === "delete" ? "Protocol deviation taken back" : "Protocol deviation recorded";
     case "study_file_import": return "Data imported from a file";
     case "study_finding": return "VeritaResponse finding opened from this study";
+    case "study_rule_set_aside": return "Laboratory acceptance rule set aside for this study";
     case "study": return action === "update" ? "Record corrected" : "Study record changed";
     default: return type.replace(/_/g, " ");
   }
@@ -118,6 +127,17 @@ export function studyChangeHistory(sqlite: Sqlite, studyId: number, labId: numbe
     if (a.entity_type === "study" && a.action === "delete") continue;
     if (a.entity_type === "study_signature") auditSignature = true;
     const who = `${userName(a.user_id)}${a.acting_as === "vls_support" ? " (Veritas support)" : ""}`;
+    if (a.entity_type === "study_edit") {
+      let e: any = null;
+      try { e = JSON.parse(a.after_json || "null"); } catch { e = null; }
+      const changes: EditChange[] = Array.isArray(e?.changes)
+        ? e.changes.filter((c: any) => c && typeof c.what === "string").map((c: any) => ({ what: String(c.what), before: String(c.before ?? ""), after: String(c.after ?? "") }))
+        : [];
+      if (!changes.length) continue;
+      // The save's own moment (the audit row's time is to the second).
+      out.push({ at: toIso(typeof e?.at === "string" ? e.at : a.created_at), who, what: `Edited before signing: ${changes.length} change${changes.length === 1 ? "" : "s"}`, before: "", after: "", changes });
+      continue;
+    }
     out.push({ at: toIso(a.created_at), who, what: auditWhat(a.entity_type, a.action), before: describeValues(a.before_json), after: describeValues(a.after_json) });
   }
 
@@ -158,10 +178,18 @@ export function studyChangeHistory(sqlite: Sqlite, studyId: number, labId: numbe
   return kept.map((e) => ({ ...e, when: `${labLocalDate(e.at, true, tz)} ${timeZoneLabel(tz)}` }));
 }
 
+/** B33: "Edits before <date> were not recorded one by one." for a study saved before edits were listed, else null. */
+export function studyEditsNotListed(sqlite: Sqlite, studyId: number, labId: number | null): string | null {
+  if (!Number.isInteger(studyId) || studyId <= 0 || !labId) return null;
+  const row = sqlite.prepare("SELECT edits_listed_from FROM studies WHERE id = ? AND lab_id = ?").get(studyId, labId) as any;
+  return row ? editsNotListedSentence(sqlite, row, labId) : null;
+}
+
 /** What the study PDF prints, read for the study in this laboratory (never from the request body). */
 export function attachChangeHistoryForPdf(sqlite: Sqlite, study: any, labId: number | null) {
   if (!study || typeof study !== "object") return;
   const id = Number(study.id);
   study._changeHistory = (Number.isInteger(id) && id > 0 && labId ? studyChangeHistory(sqlite, id, labId) : null) ?? undefined;
   study._changeHistorySigned = String(study.lifecycle_state || "") === "finalized";
+  study._changeHistoryNote = study._changeHistory ? studyEditsNotListed(sqlite, id, labId) : null;
 }

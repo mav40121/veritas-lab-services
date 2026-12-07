@@ -16,6 +16,9 @@
 //
 // A study saved before the list, or before the lock, keeps exactly the criterion and verdict it has: the guard below only looks
 // at a save, and a save that leaves the stored criterion as it is always passes. Nothing here recomputes a verdict.
+//
+// B33 (2026-12-07): a semi-quantitative method comparison is held the same way, by its % within ±1 grade
+// (lab_acceptance_criteria.semiquant_within_one_pct; blank is the study's own default of 80%, so every analyte has one).
 
 import type { Express } from "express";
 import { db } from "./db";
@@ -24,7 +27,7 @@ import { analyteMatch } from "./veritacheckCoverage";
 import { staffOwnScope } from "./competencySelfEntry";
 import { detectPhi } from "@shared/phiPatterns";
 import {
-  CLIA_DEFAULT_ROWS, LIMIT_NAME, REASON_MAX, ANALYTE_MAX, analyteKey, fieldsAreEmpty, fieldsSummary, labValueFor, limitKindFor,
+  CLIA_DEFAULT_ROWS, LIMIT_NAME, REASON_MAX, ANALYTE_MAX, analyteKey, fieldsAreEmpty, fieldsSummary, isThresholdLimit, labValueFor, limitKindFor,
   normalizeCriterionInput, sameAsLabValue, studyAssayType, studyValueFor, submittedText, teaIsCliaDefault, effectiveTea, teaText, sameCriterion,
   type LabCriterionFields, type LabValue, type LimitKind, type ListRow,
 } from "@shared/labAcceptanceCriteria";
@@ -45,6 +48,7 @@ function rowToFields(r: any): LabCriterionFields {
     bias: r.bias_value == null ? null : { value: Number(r.bias_value), isPercentage: Number(r.bias_is_percentage) !== 0, unit: r.bias_unit ?? null },
     loqCvPct: n(r.loq_cv_pct),
     agreementPct: n(r.agreement_pct),
+    semiQuantWithinOnePct: n(r.semiquant_within_one_pct),
     source: r.source ?? null,
   };
 }
@@ -99,8 +103,8 @@ export interface StudyCriterionCheck {
 export function checkStudyCriterion(rows: ListRow[], o: { studyType: string; assayType: string | null; testName: string | null; presetLabel: string | null; analyte: string | null }): StudyCriterionCheck {
   const limit = limitKindFor(o.studyType, o.assayType);
   if (!limit) return { limit, row: null, otherPreset: null, lab: null, problem: null };
-  // A threshold study (LoQ, agreement) has no picker preset to compare.
-  const { row, otherPreset } = resolveListRow(rows, { testName: o.testName, presetLabel: limit === "loq" || limit === "agreement" ? null : o.presetLabel, analyte: o.analyte });
+  // A threshold study (LoQ, agreement, semi-quantitative agreement) has no picker preset to compare.
+  const { row, otherPreset } = resolveListRow(rows, { testName: o.testName, presetLabel: isThresholdLimit(limit) ? null : o.presetLabel, analyte: o.analyte });
   const lab = row ? labValueFor(row, limit) : null;
   const problem: CriterionProblem = !row ? "not_on_list" : otherPreset ? "other_preset" : !lab ? "limit_not_set" : null;
   return { limit, row, otherPreset, lab, problem };
@@ -133,7 +137,7 @@ export function criterionGate(sqlite: Sqlite, o: { labId: number | null; canOver
   const c = checkStudyCriterion(labCriteriaRows(sqlite, o.labId), { studyType, assayType, testName, presetLabel, analyte: ex?.lab_criterion_analyte ?? null });
   if (!c.limit) return { ok: true, write: null };
   const limit = c.limit;
-  const merged = limit === "loq" || limit === "agreement" ? (body.dataPoints !== undefined ? body : ex) : (body.cliaAllowableError !== undefined ? body : ex);
+  const merged = isThresholdLimit(limit) ? (body.dataPoints !== undefined ? body : ex) : (body.cliaAllowableError !== undefined ? body : ex);
   const submitted = studyValueFor(limit, merged);
   if (ex) {
     const stored = studyValueFor(limit, ex);
@@ -349,20 +353,20 @@ export function registerLabAcceptanceCriteriaRoutes(app: Express, authMiddleware
       if (before && JSON.stringify(before) === JSON.stringify(f)) return res.status(400).json({ error: "Nothing changed.", code: "NO_CHANGE" });
       sqlite.prepare(`
         INSERT INTO lab_acceptance_criteria (lab_id, analyte, analyte_key, preset_label, tea_value, tea_is_percentage, tea_unit, tea_abs_floor, tea_abs_unit,
-          precision_kind, precision_value, precision_unit, bias_value, bias_is_percentage, bias_unit, loq_cv_pct, agreement_pct, source,
+          precision_kind, precision_value, precision_unit, bias_value, bias_is_percentage, bias_unit, loq_cv_pct, agreement_pct, semiquant_within_one_pct, source,
           updated_by_user_id, updated_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(lab_id, analyte_key) DO UPDATE SET tea_value = excluded.tea_value, tea_is_percentage = excluded.tea_is_percentage, tea_unit = excluded.tea_unit,
           tea_abs_floor = excluded.tea_abs_floor, tea_abs_unit = excluded.tea_abs_unit, precision_kind = excluded.precision_kind, precision_value = excluded.precision_value,
           precision_unit = excluded.precision_unit, bias_value = excluded.bias_value, bias_is_percentage = excluded.bias_is_percentage, bias_unit = excluded.bias_unit,
-          loq_cv_pct = excluded.loq_cv_pct, agreement_pct = excluded.agreement_pct, source = excluded.source, updated_by_user_id = excluded.updated_by_user_id,
-          updated_at = excluded.updated_at
+          loq_cv_pct = excluded.loq_cv_pct, agreement_pct = excluded.agreement_pct, semiquant_within_one_pct = excluded.semiquant_within_one_pct, source = excluded.source,
+          updated_by_user_id = excluded.updated_by_user_id, updated_at = excluded.updated_at
       `).run(
         labId, name, analyteKey(name), existing?.presetLabel ?? null,
         f.tea?.value ?? null, f.tea ? (f.tea.isPercentage ? 1 : 0) : null, f.tea?.unit ?? null, f.tea?.absoluteFloor ?? null, f.tea?.absoluteUnit ?? null,
         f.precision?.kind ?? null, f.precision?.value ?? null, f.precision?.unit ?? null,
         f.bias?.value ?? null, f.bias ? (f.bias.isPercentage ? 1 : 0) : null, f.bias?.unit ?? null,
-        f.loqCvPct, f.agreementPct, f.source, req.userId, now, now,
+        f.loqCvPct, f.agreementPct, f.semiQuantWithinOnePct, f.source, req.userId, now, now,
       );
     }
     const after = isClia && fieldsAreEmpty(f) ? null : f;

@@ -16,6 +16,7 @@ import { optionIndexFor, shownOptions } from "@shared/quizOptions";
 import { hasRunDetails, runDetailRows } from "@shared/studyRunDetails";
 import { studyLotRows } from "@shared/studyLotRows";
 import { fileImportLines } from "@shared/studyFileImport";
+import { changeHistoryIntro } from "@shared/studyChangeHistoryText";
 import { BEING_VERIFIED, displayRef, displayRefList, unverifiedRefNote, SCAN_ITEM_REFS } from "@shared/accreditorRefs";
 import { PT_CHECKLIST, parseTypeDetails, ptScorePercent, PATIENT_IMPACT, FDA_DISPOSITIONS, QC_CAUSES, saferPlacement, validateTjcEscFields } from "@shared/findingTypes";
 import { rootCauseLabel } from "@shared/ptFailure";
@@ -5049,20 +5050,28 @@ export function withFileImportRecord(html: string, study: any): string {
 // B14d part 3: the study's change history (server/studyChangeHistory.ts), an appendix on its own page after everything
 // else, so page 1 and its review block are unchanged. Only a study the route read from its own lab carries one
 // (study._changeHistory); a study with none (the public sample, a body with no stored study) prints exactly as before.
+// B33: a save before signing is one entry, its changes listed one by one in the rows under it; a study saved before edits were
+// listed says so under the intro (study._changeHistoryNote).
 export function withChangeHistory(html: string, study: any): string {
   const rows: any[] | undefined = study?._changeHistory;
   if (!Array.isArray(rows)) return html;
-  const td = (v: unknown) => `<td style="vertical-align:top;padding:3px 5px;border-bottom:1px solid #E1E1E1;">${escHtml(String(v ?? ""))}</td>`;
-  const intro = study._changeHistorySigned
-    ? "Every recorded change to this study, oldest first: who, when, what changed, and the value before and after where the record holds them. This study is signed: the history runs to the signature, and lists any later amendment."
-    : "Every recorded change to this study, oldest first: who, when, what changed, and the value before and after where the record holds them. This study is not signed: the history runs to the time this report was printed.";
+  const td = (v: unknown, extra = "") => `<td style="vertical-align:top;padding:3px 5px;border-bottom:1px solid #E1E1E1;${extra}">${escHtml(String(v ?? ""))}</td>`;
+  const sub = "border-bottom:1px solid #F0F0F0;padding-top:1px;padding-bottom:1px;";
+  const entry = (r: any) => {
+    const changes: any[] = Array.isArray(r.changes) ? r.changes : [];
+    const head = `<tr style="page-break-inside:avoid;">${td(r.when)}${td(r.who)}${td(r.what, changes.length ? "font-weight:700;" : "")}${td(r.before)}${td(r.after)}</tr>`;
+    return head + changes.map((c) => `<tr class="change-history-item" style="page-break-inside:avoid;">${td("", sub)}${td("", sub)}${td(c.what, `${sub}padding-left:12px;`)}${td(c.before, sub)}${td(c.after, sub)}</tr>`).join("");
+  };
+  const intro = changeHistoryIntro(!!study._changeHistorySigned, "report");
+  const note = typeof study._changeHistoryNote === "string" && study._changeHistoryNote ? `<p class="change-history-note" style="margin:0 0 6px 0;font-weight:700;">${escHtml(study._changeHistoryNote)}</p>` : "";
   const block = `<div class="change-history" style="page-break-before:always;break-before:page;font-size:8.5px;color:#28251D;">`
     + `<div class="section-label">Change History</div>`
     + `<p style="margin:2px 0 6px 0;">${escHtml(intro)}</p>`
+    + note
     + `<table style="width:100%;border-collapse:collapse;font-size:8.5px;"><thead><tr>`
     + ["When", "Who", "What changed", "Before", "After"].map((h) => `<th style="text-align:left;padding:3px 5px;">${h}</th>`).join("")
     + `</tr></thead><tbody>`
-    + (rows.length ? rows.map((r) => `<tr>${td(r.when)}${td(r.who)}${td(r.what)}${td(r.before)}${td(r.after)}</tr>`).join("") : `<tr><td colspan="5" style="padding:3px 5px;">No change is recorded for this study.</td></tr>`)
+    + (rows.length ? rows.map(entry).join("") : `<tr><td colspan="5" style="padding:3px 5px;">No change is recorded for this study.</td></tr>`)
     + `</tbody></table></div>`;
   const at = html.lastIndexOf("</body>");
   return at < 0 ? html + block : html.slice(0, at) + block + html.slice(at);

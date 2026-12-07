@@ -7,6 +7,7 @@
 //                 Calculations cell that works each one out.
 //   Data          the data as the study holds it, every point, including those the laboratory excluded and why.
 //   Calculations  server/studyWorkbookCalc.ts: the values used and a live Excel formula for each statistic.
+//   Change history  (B33) the PDF's change history appendix, each save before signing with its changes one by one.
 // Lab name and CLIA come from the live labs row, on About and in every sheet's header and footer; every sheet is
 // protected with the server-side export password; the file name and every footer carry the study id and export time.
 
@@ -20,6 +21,7 @@ import { overallWithRules, type RulesEvaluation } from "@shared/labAcceptanceRul
 import { labLocalDate } from "./dateLocal";
 import { timeZoneLabel } from "@shared/labTimeZone";
 import { aboutRowHeight } from "./excelAboutRow";
+import { changeHistoryIntro } from "@shared/studyChangeHistoryText";
 
 export const STUDY_TYPE_TITLE: Record<string, string> = {
   cal_ver: "Calibration Verification / Linearity (CLSI EP06)",
@@ -83,7 +85,8 @@ const KEY_LABEL: Record<string, string> = {
   cellsCounted: "Cells counted", referenceSource: "Reference source", manualCount: "Manual count", referencePct: "Reference %",
   claimed_range_low: "Claimed range low", claimed_range_high: "Claimed range high", dateRange: "Date range", start: "Start", end: "End",
 };
-const labelOf = (k: string) => KEY_LABEL[k] || k.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+// Also the column names the study's edit history gives a data point (server/studyEditHistory.ts, B33).
+export const labelOf = (k: string) => KEY_LABEL[k] || k.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 
 function shown(v: any): string | number | null {
   if (v === null || v === undefined) return null;
@@ -240,6 +243,37 @@ function summarySheet(study: any, results: any, meta: StudyExportMeta, keyStats:
   return g;
 }
 
+// ─── Change history sheet (B33) ──────────────────────────────────────────────
+
+/** The PDF's change history appendix (server/studyChangeHistory.ts, attached as study._changeHistory), one row per entry and,
+ * under a save before signing, one row per change. Only a study read from its own lab carries one. */
+function historySheet(study: any, meta: StudyExportMeta): SheetModel | null {
+  const rows: any[] | undefined = study?._changeHistory;
+  if (!Array.isArray(rows)) return null;
+  const g = new SheetModel("Change history", 5);
+  g.put(g.r++, 1, { kind: "section", v: `Change history: ${study.testName} (study ${meta.studyId})` });
+  g.merges.push("A1:E1");
+  g.note(changeHistoryIntro(study._changeHistorySigned === true, "report"));
+  if (typeof study._changeHistoryNote === "string" && study._changeHistoryNote) g.note(study._changeHistoryNote);
+  g.head(["When", "Who", "What changed", "Before", "After"]);
+  if (!rows.length) { g.note("No change is recorded for this study."); return g; }
+  for (const e of rows) {
+    g.put(g.r, 1, { kind: "text", v: String(e.when ?? "") });
+    g.put(g.r, 2, { kind: "text", v: String(e.who ?? "") });
+    g.put(g.r, 3, { kind: Array.isArray(e.changes) && e.changes.length ? "label" : "text", v: String(e.what ?? "") });
+    g.put(g.r, 4, { kind: "text", v: String(e.before ?? "") });
+    g.put(g.r, 5, { kind: "text", v: String(e.after ?? "") });
+    g.r++;
+    for (const c of Array.isArray(e.changes) ? e.changes : []) {
+      g.put(g.r, 3, { kind: "text", v: `    ${String(c.what ?? "")}` });
+      g.put(g.r, 4, { kind: "text", v: String(c.before ?? "") });
+      g.put(g.r, 5, { kind: "text", v: String(c.after ?? "") });
+      g.r++;
+    }
+  }
+  return g;
+}
+
 // ─── Writing ─────────────────────────────────────────────────────────────────
 
 const THIN: any = { top: { style: "thin", color: { argb: "FFD0D0D0" } }, bottom: { style: "thin", color: { argb: "FFD0D0D0" } }, left: { style: "thin", color: { argb: "FFD0D0D0" } }, right: { style: "thin", color: { argb: "FFD0D0D0" } } };
@@ -368,7 +402,7 @@ export async function buildStudyWorkbook(study: any, results: any, meta: StudyEx
   put("Disclaimer", "section");
   put("This workbook is a working copy for review. It is not the laboratory's signed record and it is not a regulatory submission. The study's PDF in VeritaCheck carries the director's review and signature. VeritaCheck® is a statistical tool for qualified laboratory professionals; results require interpretation by the laboratory director or designee and do not constitute medical advice.", "body");
   put("How to use it", "section");
-  put("Summary lists the study and its headline statistics: as the report prints them, beside the same statistic worked out by a formula in this workbook. Data shows every point the study holds as entered, including any the laboratory excluded and the reason. Calculations lists the values the report used (after exclusions and the censoring policy) and, under them, a live Excel formula for each statistic.", "body");
+  put(`Summary lists the study and its headline statistics: as the report prints them, beside the same statistic worked out by a formula in this workbook. Data shows every point the study holds as entered, including any the laboratory excluded and the reason. Calculations lists the values the report used (after exclusions and the censoring policy) and, under them, a live Excel formula for each statistic.${Array.isArray(study._changeHistory) ? " Change history is the PDF's change history: who changed what and when, each save before signing with every field and data point it changed, before and after." : ""}`, "body");
   put("Shaded cells hold live formulas: select one to see how the number is worked out. Each opens showing the value VeritaCheck reported, and Excel recalculates it on opening; the two agree to the precision the report prints. Cells in italics are values VeritaCheck worked out by a method with no single Excel formula (for example a weighted Deming or Passing-Bablok line, or the variance components of a nested ANOVA); the note beside or under each names the method. The sheets are protected so the record cannot be changed by accident; copy the cells you need into your own workbook to work with them.", "body");
   put("Source", "section");
   put(`VeritaCheck® study ${meta.studyId}, read from the laboratory's record at export time (${meta.exportedAtText}). The lab name and CLIA number come from the laboratory's account settings. The statistics are worked out by the same calculation the results page and the PDF use.`, "body");
@@ -381,6 +415,9 @@ export async function buildStudyWorkbook(study: any, results: any, meta: StudyEx
     [dataSheet(study, meta), { first: 30, rest: 16 }],
     [calc.sheet, { first: 34, rest: 15 }],
   ];
+  // B33: the PDF's change history, every save before signing with its changes one by one.
+  const history = historySheet(study, meta);
+  if (history) sheets.push([history, { first: 22, rest: 34 }]);
   let formulaCells = 0, valueCells = 0;
   for (const [g, widths] of sheets) {
     const ws = wb.addWorksheet(g.name);

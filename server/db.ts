@@ -9509,6 +9509,7 @@ sqlite.exec(`
     bias_unit TEXT,
     loq_cv_pct REAL,
     agreement_pct REAL,
+    semiquant_within_one_pct REAL,
     source TEXT,
     updated_by_user_id INTEGER,
     updated_at TEXT NOT NULL,
@@ -9558,7 +9559,7 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_lab_acceptance_criteria_
     add("lab_acceptance_criteria", sqlite.prepare("PRAGMA table_info(lab_acceptance_criteria)").all() as { name: string }[], [["lab_id", "INTEGER"], ["analyte", "TEXT"], ["analyte_key", "TEXT"], ["preset_label", "TEXT"], ["tea_value", "REAL"],
       ["tea_is_percentage", "INTEGER"], ["tea_unit", "TEXT"], ["tea_abs_floor", "REAL"], ["tea_abs_unit", "TEXT"], ["precision_kind", "TEXT"],
       ["precision_value", "REAL"], ["precision_unit", "TEXT"], ["bias_value", "REAL"], ["bias_is_percentage", "INTEGER"], ["bias_unit", "TEXT"],
-      ["loq_cv_pct", "REAL"], ["agreement_pct", "REAL"], ["source", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["created_at", "TEXT"]]);
+      ["loq_cv_pct", "REAL"], ["agreement_pct", "REAL"], ["semiquant_within_one_pct", "REAL"], ["source", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["created_at", "TEXT"]]);
     add("lab_acceptance_criteria_history", sqlite.prepare("PRAGMA table_info(lab_acceptance_criteria_history)").all() as { name: string }[], [["lab_id", "INTEGER"], ["analyte", "TEXT"], ["action", "TEXT"], ["before_json", "TEXT"], ["after_json", "TEXT"],
       ["changed_by_user_id", "INTEGER"], ["changed_by_name", "TEXT"], ["created_at", "TEXT"]]);
     add("labs", sqlite.prepare("PRAGMA table_info(labs)").all() as { name: string }[], [["acceptance_criteria_locked", "INTEGER NOT NULL DEFAULT 0"], ["acceptance_criteria_locked_at", "TEXT"], ["acceptance_criteria_locked_by_user_id", "INTEGER"]]);
@@ -9611,6 +9612,22 @@ sqlite.exec(`
     const got = have("lab_acceptance_rules");
     for (const [c, ddl] of cols) if (!got.includes(c)) { try { sqlite.exec(`ALTER TABLE lab_acceptance_rules ADD COLUMN ${c} ${ddl}`); } catch {} }
     if (!have("studies").includes("lab_rules_json")) { try { sqlite.exec("ALTER TABLE studies ADD COLUMN lab_rules_json TEXT"); } catch {} }
+  } catch {}
+}
+
+// ── VeritaCheck edit history (B33, 2026-12-07; server/studyEditHistory.ts) ──
+//   From this release on, each save of a study before signing writes one audit_log row (entity_type 'study_edit') listing every
+//   field and data point it changed, before and after. studies.edits_listed_from is the moment that began for a study saved
+//   before it: stamped once, on every row there is when the column is added (the release reaching this database), and never on a
+//   study made later (NULL: every edit since it was made is listed). The change history prints "Edits before <date> were not
+//   recorded one by one." for a stamped study.
+{
+  try {
+    const cols = (sqlite.prepare("PRAGMA table_info(studies)").all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("edits_listed_from")) {
+      sqlite.exec("ALTER TABLE studies ADD COLUMN edits_listed_from TEXT");
+      sqlite.prepare("UPDATE studies SET edits_listed_from = ?").run(new Date().toISOString());
+    }
   } catch {}
 }
 
