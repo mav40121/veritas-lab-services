@@ -310,6 +310,7 @@ import { archivedDocumentGuard, mayOpenEarlierVersions, registerPolicyDocumentCo
 import { addendaOf, approvedAddendumAt } from "./policyAddenda";
 import { afterDocumentApproved, followedUploadProblem, forgetDeletedDocument, masterDeleteProblem, noteMasterArchived, registerPolicySharedDocumentRoutes, sharedDetail, sharedMarks, type SharedDeps } from "./policySharedDocuments";
 import { notifyStepSigners } from "./policyNotices";
+import { answersFor as changeRequestAnswers, answerWithVersion as answerChangeRequests, closeRequestsAnsweredBy, registerChangeRequestRoutes } from "./policyChangeRequests";
 import { LIVE_EVENT } from "./equipment";
 import { approvedReadVersionId, approvedReadVersionSql, revisionInProgress, revisionInProgressSql, reviewOverdueSql, surveyorReadVersionId, surveyorReadVersionSql, surveyorReads, surveyorReadsSql } from "./policyApprovedVersion";
 import { assessmentTypeLabel, assessmentTypeProblem, isEvaluationProgram, normalizeRecordKind } from "@shared/competencyEvaluation";
@@ -1130,6 +1131,9 @@ export function staffPortalAuthMiddleware(req: any, res: any, next: any) {
 // The hospital sign-in asked for again at signing (S0, server/ssoRoutes.ts): start and the code-for-proof trade. A view-only seat
 // may make these two requests (BUG-205; authMiddleware's view_only gate).
 const SIGNATURE_SSO_PATHS = new Set(["/api/auth/signature/sso/start", "/api/auth/signature/sso/complete"]);
+// B31: anyone who reads an approved VeritaDC document may ask for a change to it, a reviewer on a view-only seat too. Asking changes
+// no record of the lab's; deciding stays with editors (server/policyChangeRequests.ts).
+const CHANGE_REQUEST_ASK_PATH = /^\/api\/labs\/\d+\/veritapolicy\/documents\/\d+\/change-requests$/;
 
 function authMiddleware(req: any, res: any, next: any) {
   const auth = req.headers.authorization;
@@ -1236,6 +1240,8 @@ function authMiddleware(req: any, res: any, next: any) {
       // nothing in a lab, and its proof signs only through a route the allow-list below already lets through. Without this a
       // director on a view-only seat whose hospital requires single sign-on could sign nothing.
       !(req.method === "POST" && SIGNATURE_SSO_PATHS.has(String(req.path || ""))) &&
+      // B31: asking for a change to a document they read (CHANGE_REQUEST_ASK_PATH above).
+      !(req.method === "POST" && CHANGE_REQUEST_ASK_PATH.test(String(req.path || ""))) &&
       // B4 review, BUG-204: a director or designee on a view-only seat signs. Only the signatures on the one allow-list
       // (server/qualifiedSigning.ts QUALIFIED_SIGNING_ROUTES) pass; each decides by the signer's qualification in the record's
       // own laboratory and refuses anyone else on a view-only seat itself. Every other write stays refused here.
@@ -37914,6 +37920,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM qc_api_submissions WHERE lab_id = ?").run(id);
       // B32: the lab's reviewed marks on our changes to VeritaScan items (no foreign key to labs; server/veritascanItemChanges.ts).
       sqlite.prepare("DELETE FROM veritascan_item_change_reviews WHERE lab_id = ?").run(id);
+      // B31: VeritaDC change requests on the lab's documents (no foreign key to labs; server/policyChangeRequests.ts).
+      sqlite.prepare("DELETE FROM policy_change_requests WHERE lab_id = ?").run(id);
       // Defensive: clear every lab-scoped child of labs before deleting the lab.
       // These are all no-ops here (the 409 guard above rejects any non-empty lab),
       // but they make this DELETE FROM labs safe by construction and keep the
@@ -43261,6 +43269,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         "policy_review_reminders",
         "policy_carried_records",
         "policy_share_links",
+        "policy_change_requests", // B31: change requests on it
         "policy_approval_notices",
         "policy_signoffs",
         "policy_versions",
@@ -43596,6 +43605,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         .run(labToday(), labToday(), id);
       // A system document's new version goes to the laboratories that follow it; a version waiting behind this one comes in (B1).
       afterDocumentApproved(sqlite, id, sharedDocDeps);
+      // B31: the change requests this version answers are done, and each asker is told (server/policyChangeRequests.ts).
+      closeRequestsAnsweredBy(sqlite, { labId, documentId: id, versionId: doc.current_version_id, userId, ip: o.ip, userAgent: o.userAgent });
       return { status: 200, body: { ok: true, status: "approved" } };
     }
     return { status: 200, body: { ok: true, status: "in_review", nextStep: after.step ? after.step.step_name : null } };
@@ -44353,6 +44364,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // A document that follows a system document takes its file from the system (B1; server/policySharedDocuments.ts).
       const followed = followedUploadProblem(sqlite, id);
       if (followed) return res.status(409).json(followed);
+      // B31: the change requests this version answers (server/policyChangeRequests.ts), checked before anything is written.
+      const answers = changeRequestAnswers(sqlite, req.scope.labId, id, req.body?.answers_requests);
+      if ("status" in answers) return res.status(answers.status).json(answers.body);
       const nextVer = (sqlite
         .prepare(
           "SELECT COALESCE(MAX(version_number), 0) + 1 AS n FROM policy_versions WHERE document_id = ?"
@@ -44424,6 +44438,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] as string | undefined,
       });
+      answerChangeRequests(sqlite, { labId: req.scope.labId, documentId: id, versionId, versionLabel: label, userId: req.userId, ids: answers.ids, ip: req.ip, userAgent: req.headers["user-agent"] as string | undefined });
       res.status(201).json({ version_id: versionId, version_number: nextVer, version_label: label, phiWarning: phiCheck?.message ?? null });
     }
   );
@@ -46224,6 +46239,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   });
   // VeritaDC read-and-sign by group (Step D; server/policyReadSign.ts).
   registerReadSignRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess });
+  // VeritaDC change requests: anyone who reads a document asks, editors accept or decline, a version closes them (B31; server/policyChangeRequests.ts).
+  registerChangeRequestRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit });
   // VeritaDC documents linked to VeritaScan items and findings, and suggested SOPs (B8, server/inspectionLinks.ts).
   // After veritaDcStaffGuard, so the document's own "linked from" read is closed to a limited Staff login.
   registerInspectionLinkRoutes(app, inspectionDeps);

@@ -42,6 +42,7 @@ import { DocumentAddenda, SystemDocumentChip, SystemDocumentPanel, SystemDocumen
 import { SendSystemDocumentDialog } from "@/components/SendSystemDocumentDialog";
 import { MarkedDocument, PolicyVersionHistory, VersionBanner, watermarkFor, type PolicyVersionRow } from "@/components/PolicyVersionHistory";
 import { useStaffDocScope } from "@/hooks/useStaffLogin";
+import { AnswersRequestsPicker, DocumentChangeRequests, refreshChangeRequests } from "@/components/DocumentChangeRequests";
 import {
   Dialog,
   DialogContent,
@@ -831,6 +832,8 @@ export default function VeritaPolicyMyPoliciesPage() {
   const [newVersionSummary, setNewVersionSummary] = useState("");
   const [newVersionIsMajor, setNewVersionIsMajor] = useState(false);
   const [newVersionUploading, setNewVersionUploading] = useState(false);
+  // B31: the change requests the new version answers (components/DocumentChangeRequests.tsx).
+  const [newVersionAnswers, setNewVersionAnswers] = useState<number[]>([]);
   // A clerical correction of the approved version (B13 part 2; components/ClericalCorrectionDialog.tsx).
   const [clericalDoc, setClericalDoc] = useState<PolicyDocument | null>(null);
 
@@ -839,6 +842,7 @@ export default function VeritaPolicyMyPoliciesPage() {
     setNewVersionFile(null);
     setNewVersionSummary("");
     setNewVersionIsMajor(false);
+    setNewVersionAnswers([]);
   };
 
   const uploadNewVersion = async () => {
@@ -852,6 +856,7 @@ export default function VeritaPolicyMyPoliciesPage() {
       fd.append("file", newVersionFile);
       if (newVersionSummary.trim()) fd.append("change_summary", newVersionSummary.trim());
       fd.append("is_major_revision", newVersionIsMajor ? "1" : "0");
+      if (newVersionAnswers.length) fd.append("answers_requests", newVersionAnswers.join(","));
       const token = localStorage.getItem("veritas_token") || "";
       const res = await fetch(
         `/api/labs/${activeLabId}/veritapolicy/documents/${newVersionDoc.id}/versions`,
@@ -872,6 +877,7 @@ export default function VeritaPolicyMyPoliciesPage() {
       setNewVersionFile(null);
       setNewVersionSummary("");
       invalidateAll();
+      if (newVersionAnswers.length && activeLabId) refreshChangeRequests(activeLabId);
     } catch (err: any) {
       toast({
         title: "Upload failed",
@@ -2800,6 +2806,8 @@ export default function VeritaPolicyMyPoliciesPage() {
               </div>
             </div>
           )}
+          {/* B31: ask for a change; editors work the requests on this document (components/DocumentChangeRequests.tsx). */}
+          {viewDoc && activeLabId && !viewVersion && <DocumentChangeRequests labId={activeLabId} documentId={viewDoc.id} />}
           <div className="flex flex-wrap justify-end gap-2">
             {viewDoc && !staffOwnDocs && (
               <Button
@@ -3328,6 +3336,9 @@ export default function VeritaPolicyMyPoliciesPage() {
                 placeholder="e.g., Updated critical value list per MEC review Q2 2026."
               />
             </div>
+            {newVersionDoc && activeLabId && (
+              <AnswersRequestsPicker labId={activeLabId} documentId={newVersionDoc.id} selected={newVersionAnswers} onSelected={setNewVersionAnswers} summary={newVersionSummary} onSummary={setNewVersionSummary} />
+            )}
             <div className="pt-1">
               <label className="flex items-start gap-2 text-sm cursor-pointer">
                 <input

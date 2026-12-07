@@ -44,6 +44,7 @@ import { authHeaders } from "@/lib/auth";
 import { setStaffPortalLab, staffPortalHeaders } from "@/lib/staffPortalHeaders";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import { BULK_APPROVE_MAX } from "@shared/policyNotices";
+import { DocumentChangeRequests } from "@/components/DocumentChangeRequests";
 
 // 2026-06-09 PR2: shared DOMPurify config (mirrors VeritaCompAppPage).
 // Lets quiz prompts marked question_format='html' render inline tables,
@@ -235,6 +236,7 @@ export default function StaffPortalPage() {
       <StaffPortalPoliciesView
         token={session.token}
         employee={activeEmployee}
+        labId={session.lab.id}
         labName={session.lab.name}
         onBack={() => setActiveModule(null)}
         onSignOut={signOut}
@@ -566,10 +568,11 @@ interface PortalPolicyRender {
 }
 
 function StaffPortalPoliciesView({
-  token, employee, labName, onBack, onSignOut,
+  token, employee, labId, labName, onBack, onSignOut,
 }: {
   token: string;
   employee: PortalEmployee;
+  labId: number;
   labName: string;
   onBack: () => void;
   onSignOut: () => void;
@@ -965,6 +968,10 @@ function StaffPortalPoliciesView({
               </p>
             </div>
           )}
+          {/* B31: ask for a change to this document; a Staff login sees only its own requests (components/DocumentChangeRequests.tsx). */}
+          <div className="mt-4" data-testid="sp-policies-change-requests">
+            <DocumentChangeRequests labId={labId} documentId={active.document_id} headers={() => staffPortalHeaders(token)} />
+          </div>
         </div>
       </div>
     );

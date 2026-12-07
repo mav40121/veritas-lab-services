@@ -16,13 +16,15 @@
 import { Link } from "wouter";
 import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { useStaffDocScope } from "@/hooks/useStaffLogin";
-import { ListChecks, FolderOpen, ShieldCheck, ClipboardCheck, BookOpen } from "lucide-react";
+import { ListChecks, FolderOpen, ShieldCheck, ClipboardCheck, BookOpen, MessageSquarePlus } from "lucide-react";
 
-type Tab = "master" | "my-policies" | "compliance" | "iqcp" | "cfr-reference";
+type Tab = "master" | "my-policies" | "compliance" | "iqcp" | "cfr-reference" | "change-requests";
 
 const TABS: { key: Tab; label: string; sub: string; icon: typeof ListChecks }[] = [
   { key: "master",        label: "Master List",   sub: "",              icon: ListChecks },
   { key: "my-policies",   label: "My Documents",  sub: "my-policies",   icon: FolderOpen },
+  // B31: change requests on the lab's documents; a Staff login sees only its own there (server/policyChangeRequests.ts).
+  { key: "change-requests", label: "Change requests", sub: "change-requests", icon: MessageSquarePlus },
   { key: "compliance",    label: "Compliance",    sub: "compliance",    icon: ShieldCheck },
   { key: "iqcp",          label: "IQCP",          sub: "iqcp",          icon: ClipboardCheck },
   { key: "cfr-reference", label: "CFR Reference", sub: "cfr-reference", icon: BookOpen },

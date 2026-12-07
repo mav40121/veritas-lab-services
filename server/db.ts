@@ -9913,6 +9913,68 @@ sqlite.exec(`
 try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_policy_share_links_token ON policy_share_links(token)`); } catch {}
 try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_share_links_doc ON policy_share_links(lab_id, document_id)`); } catch {}
 
+// VeritaDC change requests (B31, 2026-12-07; server/policyChangeRequests.ts, shared/policyChangeRequests.ts). Anyone who can read an
+// approved document asks for a change; an editor accepts or declines it (decision_note holds the reason); a new version records
+// the requests it answers (answered_by_version_id), and approving that version makes them done. `number` counts within the lab.
+// requested_by and the document carry no declared reference, as policy_share_links don't: deleting a document clears its requests
+// in the route, and every read joins the document.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS policy_change_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    document_id INTEGER NOT NULL,
+    number INTEGER NOT NULL,
+    version_id INTEGER,
+    section TEXT,
+    what TEXT NOT NULL,
+    why TEXT NOT NULL,
+    requested_by INTEGER NOT NULL,
+    requester_name TEXT,
+    via_staff_login INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'open',
+    decided_by INTEGER,
+    decided_at TEXT,
+    decision_note TEXT,
+    answered_by_version_id INTEGER,
+    answered_at TEXT,
+    answered_by INTEGER,
+    done_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+{
+  const cols = (sqlite.prepare("PRAGMA table_info(policy_change_requests)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [
+    ["lab_id", "INTEGER"],
+    ["document_id", "INTEGER"],
+    ["number", "INTEGER"],
+    ["version_id", "INTEGER"],
+    ["section", "TEXT"],
+    ["what", "TEXT"],
+    ["why", "TEXT"],
+    ["requested_by", "INTEGER"],
+    ["requester_name", "TEXT"],
+    ["via_staff_login", "INTEGER NOT NULL DEFAULT 0"],
+    ["status", "TEXT NOT NULL DEFAULT 'open'"],
+    ["decided_by", "INTEGER"],
+    ["decided_at", "TEXT"],
+    ["decision_note", "TEXT"],
+    ["answered_by_version_id", "INTEGER"],
+    ["answered_at", "TEXT"],
+    ["answered_by", "INTEGER"],
+    ["done_at", "TEXT"],
+    ["created_at", "TEXT"],
+    ["updated_at", "TEXT"],
+  ] as const) {
+    if (!cols.includes(col)) sqlite.exec(`ALTER TABLE policy_change_requests ADD COLUMN ${col} ${ddl}`);
+  }
+}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_change_requests_doc ON policy_change_requests(lab_id, document_id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_change_requests_status ON policy_change_requests(lab_id, status)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_change_requests_version ON policy_change_requests(answered_by_version_id)`); } catch {}
+try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_change_requests_person ON policy_change_requests(requested_by, created_at)`); } catch {}
+
 // VeritaDC email notices (B13; server/policyNotices.ts). policy_approval_notices: one row per person told that a document's
 // approval step is theirs, once per submission per step (submission_id is the submit's policy_audit_log id; for_user_id is the
 // reviewer a delegate stands in for). policy_sign_notices: one row per lab on each weekly read-and-sign email; a person's newest

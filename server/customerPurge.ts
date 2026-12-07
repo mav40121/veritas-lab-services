@@ -71,6 +71,8 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
   policy_shared_copies: del(`lab_id ${IN("labs")} OR organization_id ${IN("orgs")}`),
   policy_shared_versions: del(`lab_id ${IN("labs")} OR copy_id IN (SELECT id FROM policy_shared_copies WHERE organization_id ${IN("orgs")})`),
   policy_addenda: del(`lab_id ${IN("labs")}`),
+  // B31: change requests on the lab's documents go with the lab (lab_id is never empty); they name their asker by a copy of the name.
+  policy_change_requests: del(`lab_id ${IN("labs")}`),
   // B5: an observer's competency signature goes with the lab it was signed in (lab_id is never empty).
   competency_observation_signatures: del(`lab_id ${IN("labs")}`),
   // B22: a method's links to VeritaDC documents go with the lab (lab_id is never empty).

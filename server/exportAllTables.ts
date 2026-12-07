@@ -189,6 +189,7 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   policy_quiz_questions: lab("VeritaDC"),
   policy_surveyor_links: lab("VeritaDC"),
   policy_share_links: lab("VeritaDC"), // one document's share link (server/policyShareLinks.ts)
+  policy_change_requests: lab("VeritaDC"), // B31: change requests on the lab's documents and the version that closed each (server/policyChangeRequests.ts)
   policy_approval_notices: lab("VeritaDC"), // who was emailed that an approval step is theirs (server/policyNotices.ts)
   policy_sign_notices: lab("VeritaDC"), // the weekly read-and-sign emails (server/policyNotices.ts)
   // System documents (server/policySharedDocuments.ts): lab_id is the receiving laboratory in all three.
