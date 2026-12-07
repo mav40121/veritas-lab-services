@@ -23,7 +23,7 @@ export const COMPARE_SUPPORT = "Veritas support doesn't open comparisons of a la
 export const COMPARE_ONLY_THIS_PAIR = "From My sign-offs you compare the version you are deciding with the approved version, and no other pair.";
 
 /** Why a pair of versions can't be shown as a redline. */
-export type CompareReason = "NOT_TEXT" | "TOO_LONG" | "UNREADABLE" | "FILE_MISSING" | "FILE_MISMATCH" | "TOO_DIFFERENT" | "FIRST_VERSION";
+export type CompareReason = "NOT_TEXT" | "TOO_LONG" | "UNREADABLE" | "FILE_MISSING" | "FILE_MISMATCH" | "PATIENT_INFO" | "TOO_DIFFERENT" | "FIRST_VERSION";
 
 export interface CompareVersion {
   id: number;
@@ -62,6 +62,7 @@ export function notComparableMessage(label: string, format: string, reason: Comp
     case "UNREADABLE": return `The text of version ${label} couldn't be read. Open each version on its own.`;
     case "FILE_MISSING": return `The file of version ${label} is missing on the server.`;
     case "FILE_MISMATCH": return `The file of version ${label} doesn't match the fingerprint recorded when it was stored, so it isn't compared. Open it to see the warning.`;
+    case "PATIENT_INFO": return `Version ${label} looks like it holds patient information, so its text isn't kept for comparing. Open each version on its own.`;
     case "TOO_DIFFERENT": return "These two versions differ in too many places to show as a redline. Open each version on its own.";
     case "FIRST_VERSION": return `Version ${label} is this document's first version to be approved. There is no approved version to compare it with, so read it in full.`;
   }

@@ -165,6 +165,19 @@ async function main() {
   const pcPdf = await call(EDITOR, "GET", `${P}/documents/${PD}/compare.pdf`);
   check("3b. and no PDF of it", pcPdf.s === 409 && pcPdf.j?.code === "NOT_TEXT");
   check("3c. a document with one version: nothing to compare", (await call(EDITOR, "GET", `${P}/documents/${G}/compare`)).j?.code === "ONE_VERSION");
+  // Patient information (main 3e33fc45 failed the PHI guard's nightly scan: a document's text kept in a text column). A version whose
+  // text the upload check's document rule flags keeps no text; an empty "Patient Name: ____" template line is not patient information.
+  const phiUp = await upload(EDITOR, `${P}/documents`, { buffer: Buffer.from("Made-up courier slip.\nSSN 987-65-4321 written on the bag.\n"), name: "slip.txt", type: "text/plain" }, { title: "Made-up Courier Slip" });
+  const phiV = Number(phiUp.j?.version_id), PH = Number(phiUp.j?.id);
+  check("3d. a version whose text holds patient information: recorded as patient_info, and no text is kept", phiUp.s === 201 && textRow(phiV)?.status === "patient_info" && textRow(phiV)?.text == null && textRow(phiV)?.char_count == null, JSON.stringify(textRow(phiV)));
+  const phiV2 = Number((await upload(EDITOR, `${P}/documents/${PH}/versions`, { buffer: Buffer.from("Made-up courier slip.\nNo identifiers on the bag.\n"), name: "slip.txt", type: "text/plain" })).j?.version_id);
+  const phiCmp = await call(EDITOR, "GET", `${P}/documents/${PH}/compare?from=${phiV}&to=${phiV2}`);
+  check("3e. comparing it says why, with no redline", phiCmp.s === 200 && phiCmp.j.available === false && phiCmp.j.reason === "PATIENT_INFO" && /looks like it holds patient information/.test(phiCmp.j.message) && !phiCmp.j.paragraphs, phiCmp.text.slice(0, 300));
+  const tmplUp = await upload(EDITOR, `${P}/documents`, { buffer: Buffer.from("Made-up requisition form.\nPatient Name: ____________\nTest ordered: ________\n"), name: "form.txt", type: "text/plain" }, { title: "Made-up Requisition Form" });
+  check("3f. a form template with an empty Patient Name line keeps its text", tmplUp.s === 201 && textRow(Number(tmplUp.j?.version_id))?.status === "ok", JSON.stringify(textRow(Number(tmplUp.j?.version_id)))?.slice(0, 200));
+  const { scanPhi } = await import("../../server/phiScan");
+  const docTextFindings = scanPhi(sqlite).findings.filter((f: any) => f.table === "policy_version_texts");
+  check("3g. the nightly scan finds nothing in kept document text (the template line is read with the document rule)", docTextFindings.length === 0, JSON.stringify(docTextFindings.map((f: any) => f.detector)));
 
   // ── 4. Who ────────────────────────────────────────────────────────────────
   const asWho = async (who: Login | null, lab = A, id = D) => {
