@@ -13,6 +13,9 @@
 //   5. The PDF: the document, both versions and their dates, who made it and when; author metadata; saved as a sample when asked.
 //   6. A finding's suggested SOPs: a word found only inside a document's text, with about 20 words around it, after the suggestions
 //      made before; the old gap (the text not yet read) shown first; never a draft's text, an archived document or another lab's.
+//   7. My sign-offs (coordinator 2026-12-07): a Staff login approving a document sees exactly the pair they are deciding (approved
+//      against in review), its PDF and the same audit row; any other pair, a Staff login off the route, another lab, and the same
+//      person once their step is decided are refused; a first version says there is none approved to compare with.
 //
 // Boots the REAL routes against a throwaway SQLite DB (made-up rows and files only). Run: npm run test:veritadc-redline
 // SAMPLES_DIR=<folder> also writes the comparison PDF there.
@@ -245,6 +248,55 @@ async function main() {
   // A word most of the lab's documents hold tells nothing apart.
   const many = suggestDocuments({ description: "Made-up: the refrigerator temperature was high" }, [1, 2, 3, 4].map((id) => ({ id, title: `Doc ${id}`, text: id === 4 ? "The refrigerator temperature is logged." : "Each temperature is logged." })), []);
   check("6h. a word in more than half the documents isn't counted; a rarer one is", many.length === 1 && many[0].id === 4 && many[0].reasons.join() === "Found in the text: refrigerator", JSON.stringify(many));
+
+  // ── 7. My sign-offs: an approver on a Staff login sees the pair they are deciding (coordinator 2026-12-07) ──
+  const SPW = ["In", "spect", "7x!"].join("-"); // inspectionFixture's made-up sign-in, built from parts
+  const STAFF2 = await w.login("staff2", "Sol Staffer");
+  w.member(A, STAFF2);
+  w.seat(OWNER.id, STAFF2, A, { type: "staff_portal", roster: w.roster("Sol", "Staffer"), perms: {} });
+  const rs = await call(OWNER, "POST", `${P}/workflows`, { name: "Made-up staff review" });
+  await call(OWNER, "POST", `${P}/workflows/${rs.j?.id}/steps`, { stepName: "Bench review", requiredRole: "specific_user", specificUserId: STAFF.id });
+  const S1 = ["Centrifuge Maintenance", "Wipe the rotor weekly.", "Check the lid seal monthly."];
+  const S2 = ["Centrifuge Maintenance", "Wipe the rotor weekly with disinfectant.", "Check the lid seal monthly."];
+  const S3v = ["Centrifuge Maintenance", "Wipe the rotor daily with disinfectant.", "Check the lid seal monthly.", "Record each check in the log."];
+  const s1 = await upload(EDITOR, `${P}/documents`, { buffer: await docx(S1), name: "centrifuge.docx", type: DOCX_MIME }, { title: "Made-up Centrifuge SOP" });
+  const SD = Number(s1.j?.id), sv1 = Number(s1.j?.version_id);
+  point(SD, sv1, sv1, "approved");
+  const sv2 = Number((await upload(EDITOR, `${P}/documents/${SD}/versions`, { buffer: await docx(S2), name: "centrifuge2.docx", type: DOCX_MIME })).j?.version_id);
+  point(SD, sv2, sv2, "approved");
+  const sv3 = Number((await upload(EDITOR, `${P}/documents/${SD}/versions`, { buffer: await docx(S3v), name: "centrifuge3.docx", type: DOCX_MIME })).j?.version_id);
+  const ssub = await call(OWNER, "POST", `${P}/documents/${SD}/submit`, { workflowId: rs.j?.id });
+  const first = await upload(EDITOR, `${P}/documents`, { buffer: Buffer.from("Made-up first procedure.\nOne step.\n"), name: "first.txt", type: "text/plain" }, { title: "Made-up First Procedure" });
+  const FD = Number(first.j?.id);
+  await call(OWNER, "POST", `${P}/documents/${FD}/submit`, { workflowId: rs.j?.id });
+  const SQ = (id: number, rest = "") => `/api/staff-portal-session/approvals/${id}/compare${rest}`;
+  const queue = (await call(STAFF, "GET", "/api/staff-portal-session/approvals")).j?.approvals ?? [];
+  check("7a. setup: 1.0 and 1.1 stored, 1.1 approved, 1.2 waiting on the Staff login's step; a first version waiting too", ssub.s === 200 && queue.some((q: any) => q.document_id === SD && q.version_id === sv3) && queue.some((q: any) => q.document_id === FD), JSON.stringify(queue));
+  const mine = await call(STAFF, "GET", SQ(SD));
+  check("7b. from My sign-offs, the Staff login sees exactly the pair they are deciding: approved 1.1 against 1.2",
+    mine.s === 200 && mine.j.from.id === sv2 && mine.j.to.id === sv3 && mine.j.available === true && mine.j.versions.map((x: any) => x.id).join() === `${sv2},${sv3}`
+      && show(mine.j.paragraphs[1]) === "Wipe the rotor [-weekly-]{+daily+} with disinfectant." && show(mine.j.paragraphs[3]) === "{+Record each check in the log.+}"
+      && !mine.text.includes("Wipe the rotor weekly.\""), mine.text.slice(0, 300));
+  for (const [what, rest] of [["an earlier version", `?from=${sv1}`], ["the pair the other way round", `?from=${sv3}&to=${sv2}`], ["1.0 to 1.2", `?from=${sv1}&to=${sv3}`], ["another document's version", `?to=${d2}`]] as const) {
+    const r = await call(STAFF, "GET", SQ(SD, rest)), rp = await call(STAFF, "GET", `/api/staff-portal-session/approvals/${SD}/compare.pdf${rest}`);
+    check(`7c. any other pair is refused (${what}), the PDF too, and nothing of it shown`, r.s === 403 && r.j?.code === "ONLY_THIS_PAIR" && rp.s === 403 && !/Wipe the rotor/.test(r.text + rp.text), `${r.s} ${rp.s}`);
+  }
+  check("7d. VeritaDC's own comparison stays closed to the Staff login", (await call(STAFF, "GET", `${P}/documents/${SD}/compare`)).j?.code === "STAFF_OWN_ONLY");
+  const spdf = await fetch(`${base}${SQ(SD, ".pdf")}`, { headers: { Authorization: `Bearer ${STAFF.token}` } });
+  const spdfBuf = Buffer.from(await spdf.arrayBuffer());
+  const viaRows = all("SELECT user_id, details FROM policy_audit_log WHERE document_id = ? AND action = 'versions_compared' ORDER BY id", SD).map((r: any) => ({ user: r.user_id, ...JSON.parse(r.details) }));
+  check("7e. the same PDF for that pair, and the same audit row, saying it came from My sign-offs",
+    spdf.status === 200 && spdfBuf.subarray(0, 5).toString() === "%PDF-" && viaRows.some((r) => r.user === STAFF.id && r.form === "pdf" && r.via === "my_signoffs" && r.from_version_id === sv2 && r.to_version_id === sv3)
+      && viaRows.some((r) => r.user === STAFF.id && r.form === "screen" && r.via === "my_signoffs"), `${spdf.status} ${JSON.stringify(viaRows)}`);
+  const fv = await call(STAFF, "GET", SQ(FD));
+  check("7f. a first version: says there is no approved version to compare with, and no PDF", fv.s === 200 && fv.j.available === false && fv.j.reason === "FIRST_VERSION" && fv.j.message.includes("first version to be approved") && (await call(STAFF, "GET", SQ(FD, ".pdf"))).s === 409, fv.text.slice(0, 200));
+  for (const [what, who] of [["a Staff login not on the route", STAFF2], ["the view-only reviewer", VIEWER], ["another lab's owner", OTHER]] as const) {
+    const r = await call(who, "GET", SQ(SD)), rp = await call(who, "GET", `/api/staff-portal-session/approvals/${SD}/compare.pdf`);
+    check(`7g. ${what}: refused, the PDF too`, (r.s === 404 || r.s === 401) && (rp.s === 404 || rp.s === 401) && !/Wipe the rotor/.test(r.text + rp.text), `${r.s} ${rp.s}`);
+  }
+  const decided = await call(STAFF, "POST", `/api/staff-portal-session/approvals/${SD}/approve`, { typed_signature: STAFF.name, password: SPW, version_id: sv3 });
+  const after = await call(STAFF, "GET", SQ(SD)), afterPdf = await call(STAFF, "GET", `/api/staff-portal-session/approvals/${SD}/compare.pdf`);
+  check("7h. once their step is decided, refused", decided.s === 200 && after.s === 404 && afterPdf.s === 404 && !/Wipe the rotor/.test(after.text), `${decided.s} ${decided.text.slice(0, 120)} ${after.s}`);
 
   // ── 0d. The lab purge clears the rows by lab ──────────────────────────────
   const empty = seed("labs", { lab_name: "Made-up Empty Lab", owner_user_id: OTHER.id, created_at: w.now, updated_at: w.now });

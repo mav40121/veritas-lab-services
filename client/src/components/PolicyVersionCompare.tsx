@@ -8,6 +8,8 @@
 //     the counts. "Only paragraphs with changes" hides the rest. Download PDF gives the same comparison with who made it and when.
 //   - CompareVersionsButton: beside a document's version history.
 //   - WhatChangedLink: in the approve and reject dialog, for an approver who may compare and a document with an earlier version.
+//   - ApprovalWhatChanged: in My sign-offs (StaffApprovalsView), for a Staff login or anyone else approving there: only the pair they are
+//     deciding, the version in review against the approved one, while it waits on their step; no pickers (coordinator 2026-12-07).
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileDiff, Loader2 } from "lucide-react";
@@ -22,8 +24,8 @@ import type { RedlineParagraph } from "@shared/textDiff";
 
 const docUrl = (labId: number, documentId: number) => `/api/labs/${labId}/veritapolicy/documents/${documentId}`;
 
-async function getJson<T>(path: string, fallback: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() });
+async function getJson<T>(path: string, fallback: string, headers: Record<string, string> = authHeaders()): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { headers });
   if (!res.ok) throw new Error(await responseErrorText(res, fallback));
   return res.json();
 }
@@ -60,20 +62,23 @@ function Redline({ paragraphs, changesOnly }: { paragraphs: RedlineParagraph[]; 
   );
 }
 
-export function PolicyVersionCompareDialog({ labId, documentId, open, onClose }: { labId: number; documentId: number; open: boolean; onClose: () => void }) {
+/** Where a comparison comes from: VeritaDC's own route (any two versions) or My sign-offs' (the one pair being decided). */
+export interface CompareSource { url: string; headers: () => Record<string, string>; fixedPair: boolean }
+
+export function PolicyVersionCompareDialog({ labId, documentId, open, onClose, source }: { labId: number; documentId: number; open: boolean; onClose: () => void; source?: CompareSource }) {
   const { toast } = useToast();
   const [pick, setPick] = useState<{ from: number; to: number } | null>(null);
   const [changesOnly, setChangesOnly] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const base = docUrl(labId, documentId);
+  const src: CompareSource = source ?? { url: `${docUrl(labId, documentId)}/compare`, headers: authHeaders, fixedPair: false };
   const qs = pick ? `?from=${pick.from}&to=${pick.to}` : "";
   const q = useQuery<CompareView>({
-    queryKey: [`${base}/compare`, pick?.from ?? "", pick?.to ?? ""],
+    queryKey: [src.url, pick?.from ?? "", pick?.to ?? ""],
     enabled: open,
     refetchOnMount: "always",
     placeholderData: (prev) => prev,
     retry: false,
-    queryFn: () => getJson<CompareView>(`${base}/compare${qs}`, "The comparison couldn't be made."),
+    queryFn: () => getJson<CompareView>(`${src.url}${qs}`, "The comparison couldn't be made.", src.headers()),
   });
   // The last comparison that came back keeps the pickers on screen while a refused pair shows its message.
   const lastGood = useRef<CompareView | undefined>(undefined);
@@ -88,7 +93,7 @@ export function PolicyVersionCompareDialog({ labId, documentId, open, onClose }:
     setDownloading(true);
     const tab = window.open("", "_blank");
     try {
-      const res = await fetch(`${API_BASE}${base}/compare.pdf?from=${v.from.id}&to=${v.to.id}`, { headers: authHeaders() });
+      const res = await fetch(`${API_BASE}${src.url}.pdf?from=${v.from.id}&to=${v.to.id}`, { headers: src.headers() });
       if (!res.ok) throw new Error(await responseErrorText(res, "The comparison PDF couldn't be made."));
       const url = URL.createObjectURL(await res.blob());
       if (tab) tab.location.href = url; else window.location.href = url;
@@ -112,6 +117,13 @@ export function PolicyVersionCompareDialog({ labId, documentId, open, onClose }:
         {!v && !q.isError && <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="animate-spin" size={14} /> Comparing...</p>}
         {v && (
           <div className="space-y-3 min-w-0">
+            {src.fixedPair ? (
+              <p className="text-sm" data-testid="compare-pair">
+                {v.from.id === v.to.id
+                  ? `Version ${v.to.label}, the version you are deciding.`
+                  : `Approved version ${v.from.label} (uploaded ${v.from.uploaded_on}) against version ${v.to.label} (uploaded ${v.to.uploaded_on}), the version you are deciding.`}
+              </p>
+            ) : (
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="text-xs font-medium space-y-1 min-w-0">
                 <span>Compare from</span>
@@ -126,6 +138,7 @@ export function PolicyVersionCompareDialog({ labId, documentId, open, onClose }:
                 </select>
               </label>
             </div>
+            )}
             {q.isFetching && <p className="text-xs text-muted-foreground flex items-center gap-1"><Loader2 className="animate-spin" size={12} /> Comparing...</p>}
             {q.isError && <p className="text-sm text-red-700 dark:text-red-400" data-testid="compare-error">{(q.error as Error)?.message}</p>}
             {q.isError ? null : !v.available ? (
@@ -191,6 +204,23 @@ export function WhatChangedLink({ labId, documentId }: { labId: number | null; d
         <FileDiff size={14} /> What changed
       </button>
       {open && <PolicyVersionCompareDialog labId={labId} documentId={documentId} open={open} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/**
+ * In My sign-offs, beside the document waiting on this person's step: what changed since the approved version. The server answers only
+ * while the step is theirs and only for that pair; with no approved version it says this is the first version.
+ */
+export function ApprovalWhatChanged({ documentId, title, headers }: { documentId: number; title: string; headers: () => Record<string, string> }) {
+  const [open, setOpen] = useState(false);
+  const source: CompareSource = { url: `/api/staff-portal-session/approvals/${documentId}/compare`, headers, fixedPair: true };
+  return (
+    <>
+      <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-teal-700 underline underline-offset-2 hover:text-teal-900 dark:text-teal-400 dark:hover:text-teal-300" onClick={() => setOpen(true)} data-testid="sp-what-changed" aria-label={`What changed in ${title}`}>
+        <FileDiff size={14} /> What changed
+      </button>
+      {open && <PolicyVersionCompareDialog labId={0} documentId={documentId} open={open} onClose={() => setOpen(false)} source={source} />}
     </>
   );
 }

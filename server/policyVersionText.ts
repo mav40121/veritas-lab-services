@@ -28,7 +28,7 @@ import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { versionLabel } from "../shared/policyVersion";
 import { redline } from "../shared/textDiff";
 import {
-  COMPARE_FORMATS, COMPARE_SUPPORT, COMPARE_WHO, notComparableMessage, type CompareReason, type CompareVersion, type CompareView,
+  COMPARE_FORMATS, COMPARE_ONLY_THIS_PAIR, COMPARE_SUPPORT, COMPARE_WHO, notComparableMessage, type CompareReason, type CompareVersion, type CompareView,
 } from "../shared/policyCompare";
 
 export const FILE_MAX_BYTES = 25 * 1024 * 1024; // the upload limit
@@ -216,10 +216,7 @@ export async function compareVersions(sqlite: any, req: any, hasModuleEditAccess
   if (req.scope?.viaVlsSupport) return refuse(403, COMPARE_SUPPORT, "VLS_SUPPORT");
   if (!mayOpenEarlierVersions(sqlite, labId, id, userId, hasModuleEditAccess)) return refuse(403, COMPARE_WHO, "COMPARE_NOT_ALLOWED");
 
-  const rows = sqlite.prepare(
-    `SELECT ${VERSION_COLUMNS}, v.version_number, v.version_major, v.version_minor, v.uploaded_at
-       FROM policy_versions v JOIN policy_documents d ON d.id = v.document_id WHERE v.document_id = ? ORDER BY v.version_number`
-  ).all(id) as Array<VersionRow & { version_number: number; version_major: number | null; version_minor: number | null; uploaded_at: string | null }>;
+  const rows = versionsOf(sqlite, id);
   if (rows.length < 2) return refuse(409, "This document has one version. There is nothing earlier to compare it with.", "ONE_VERSION");
   const pick = (raw: unknown) => {
     if (raw === undefined || raw === null || raw === "") return undefined;
@@ -234,29 +231,64 @@ export async function compareVersions(sqlite: any, req: any, hasModuleEditAccess
   const from = fromPick ?? approved ?? before[before.length - 1] ?? rows.find((v) => v.id !== to.id)!;
   if (from.id === to.id) return refuse(400, "Pick two different versions.", "SAME_VERSION");
 
+  return { view: await buildComparison(sqlite, labId, userId, doc, from, to, rows) };
+}
+
+type VersionFull = VersionRow & { version_number: number; version_major: number | null; version_minor: number | null; uploaded_at: string | null };
+
+const versionsOf = (sqlite: any, documentId: number): VersionFull[] => sqlite.prepare(
+  `SELECT ${VERSION_COLUMNS}, v.version_number, v.version_major, v.version_minor, v.uploaded_at
+     FROM policy_versions v JOIN policy_documents d ON d.id = v.document_id WHERE v.document_id = ? ORDER BY v.version_number`
+).all(documentId) as VersionFull[];
+
+/** The comparison of two versions, once who may see it and which two are settled. `listed` is what the pickers may offer. */
+async function buildComparison(sqlite: any, labId: number, userId: number, doc: any, from: VersionFull, to: VersionFull, listed: VersionFull[]): Promise<CompareView> {
   const tz = labTimeZoneById(sqlite, labId);
   const standings = versionStandings(sqlite, doc);
-  const describe = (v: (typeof rows)[number]): CompareVersion => ({
+  const describe = (v: VersionFull): CompareVersion => ({
     id: v.id, label: versionLabel(v) ?? String(v.version_number), uploaded_on: labLocalDate(utcInstant(v.uploaded_at), false, tz),
     standing: standings.get(v.id)?.standing ?? "superseded", file_format: v.file_format, comparable: COMPARE_FORMATS.includes(v.file_format),
   });
   const who = sqlite.prepare("SELECT name, email FROM users WHERE id = ?").get(userId) as any;
   const view: CompareView = {
     document: { id: doc.id, title: doc.title, doc_number: doc.doc_number ?? null },
-    from: describe(from), to: describe(to), versions: rows.map(describe), available: false,
+    from: describe(from), to: describe(to), versions: listed.map(describe), available: false,
     made_by: String(who?.name || who?.email || `User ${userId}`), made_at: labLocalDate(new Date().toISOString(), true, tz),
   };
+  if (from.id === to.id) return { ...view, reason: "FIRST_VERSION", message: notComparableMessage(view.to.label, to.file_format, "FIRST_VERSION") };
+  const texts: string[] = [];
   for (const v of [from, to]) {
     const t = await textForComparison(sqlite, v);
     if (t.status !== "ok" || t.text == null) {
       const reason = REASON[t.status] ?? "UNREADABLE";
-      return { view: { ...view, reason, message: notComparableMessage(describe(v).label, v.file_format, reason) } };
+      return { ...view, reason, message: notComparableMessage(describe(v).label, v.file_format, reason) };
     }
-    (v as any).text = t.text;
+    texts.push(t.text);
   }
-  const r = redline((from as any).text, (to as any).text);
-  if (!r.ok) return { view: { ...view, reason: r.reason, message: notComparableMessage("", "", r.reason) } };
-  return { view: { ...view, available: true, paragraphs: r.paragraphs, counts: r.counts } };
+  const r = redline(texts[0], texts[1]);
+  if (!r.ok) return { ...view, reason: r.reason, message: notComparableMessage("", "", r.reason) };
+  return { ...view, available: true, paragraphs: r.paragraphs, counts: r.counts };
+}
+
+/**
+ * From My sign-offs (staffApprovalItem in routes.ts has already found this document waiting on this person's own step): exactly the
+ * pair they are deciding, the version in review against the approved version. No other pair; nothing once their step is decided.
+ * With no approved version, the view says this is the first version.
+ */
+export async function compareForApproval(sqlite: any, req: any): Promise<Refusal | { view: CompareView }> {
+  const labId = Number(req.staffPortalLabId), userId = Number(req.staffPortalUserId);
+  const item = req.approvalItem;
+  const doc = sqlite.prepare("SELECT id, lab_id, title, doc_number, status, archived_at, current_version_id, approved_version_id FROM policy_documents WHERE id = ? AND lab_id = ?").get(item.document_id, labId) as any;
+  if (!doc) return refuse(404, "Not found", "NOT_FOUND");
+  const rows = versionsOf(sqlite, doc.id);
+  const to = rows.find((v) => v.id === Number(item.version_id));
+  if (!to) return refuse(404, "Not found", "NOT_FOUND");
+  const from = rows.find((v) => v.id === doc.approved_version_id && v.id !== to.id) ?? to;
+  const asked = (raw: unknown) => raw !== undefined && raw !== null && raw !== "";
+  if ((asked(req.query?.from) && Number(req.query.from) !== from.id) || (asked(req.query?.to) && Number(req.query.to) !== to.id)) {
+    return refuse(403, COMPARE_ONLY_THIS_PAIR, "ONLY_THIS_PAIR");
+  }
+  return { view: await buildComparison(sqlite, labId, userId, doc, from, to, from.id === to.id ? [to] : [from, to]) };
 }
 
 export function registerPolicyCompareRoutes(app: any, deps: {
@@ -265,33 +297,24 @@ export function registerPolicyCompareRoutes(app: any, deps: {
   labScopeMiddleware: any;
   hasModuleEditAccess: (labId: number, userId: number, module: string) => boolean;
   licenseCtxFromReq: (req: any, productName?: string) => any;
+  // My sign-offs (routes.ts): the session's own roster row, and the document only while its pending step is this person's.
+  staffPortalAuthMiddleware: any;
+  staffApprovalItem: any;
 }) {
-  const { sqlite, authMiddleware, labScopeMiddleware, hasModuleEditAccess, licenseCtxFromReq } = deps;
-  const audit = (req: any, view: CompareView, form: "screen" | "pdf") => writeAuditLog(sqlite(), {
-    labId: req.scope.labId, documentId: view.document.id, userId: req.userId, action: "versions_compared",
-    details: { from_version_id: view.from.id, to_version_id: view.to.id, form, shown: view.available },
+  const { sqlite, authMiddleware, labScopeMiddleware, hasModuleEditAccess, licenseCtxFromReq, staffPortalAuthMiddleware, staffApprovalItem } = deps;
+  const audit = (req: any, labId: number, userId: number, view: CompareView, form: "screen" | "pdf", via?: "my_signoffs") => writeAuditLog(sqlite(), {
+    labId, documentId: view.document.id, userId, action: "versions_compared",
+    details: { from_version_id: view.from.id, to_version_id: view.to.id, form, shown: view.available, ...(via ? { via } : {}) },
     ipAddress: req.ip, userAgent: req.headers["user-agent"] as string | undefined,
   });
-
-  // ?from=<version id>&to=<version id>, both optional: by default the current version against the approved one.
-  app.get("/api/labs/:labId/veritapolicy/documents/:id/compare", authMiddleware, labScopeMiddleware, async (req: any, res: any) => {
-    const r = await compareVersions(sqlite(), req, hasModuleEditAccess);
-    if (!("view" in r)) return res.status(r.status).json(r.body);
-    audit(req, r.view, "screen");
-    res.json(r.view);
-  });
-
-  // The same comparison as a PDF: the document, both versions and their dates, who made it and when, then the redline.
-  app.get("/api/labs/:labId/veritapolicy/documents/:id/compare.pdf", authMiddleware, labScopeMiddleware, async (req: any, res: any) => {
-    const r = await compareVersions(sqlite(), req, hasModuleEditAccess);
-    if (!("view" in r)) return res.status(r.status).json(r.body);
-    if (!r.view.available) return res.status(409).json({ error: r.view.message, code: r.view.reason });
-    const lab = sqlite().prepare("SELECT lab_name, clia_number FROM labs WHERE id = ?").get(req.scope.labId) as any;
+  const sendPdf = async (req: any, res: any, labId: number, view: CompareView, done: () => void) => {
+    if (!view.available) return res.status(409).json({ error: view.message, code: view.reason });
+    const lab = sqlite().prepare("SELECT lab_name, clia_number FROM labs WHERE id = ?").get(labId) as any;
     try {
       const { generateComparePdf } = await import("./policyComparePdf");
-      const pdf = await generateComparePdf({ view: r.view, lab: { name: lab?.lab_name ?? null, clia: lab?.clia_number ?? null } }, licenseCtxFromReq(req, "VeritaDC™"));
-      audit(req, r.view, "pdf");
-      const name = `${String(r.view.document.doc_number || r.view.document.title).replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60)}_v${r.view.from.label}_to_v${r.view.to.label}`;
+      const pdf = await generateComparePdf({ view, lab: { name: lab?.lab_name ?? null, clia: lab?.clia_number ?? null } }, licenseCtxFromReq(req, "VeritaDC\u2122"));
+      done();
+      const name = `${String(view.document.doc_number || view.document.title).replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60)}_v${view.from.label}_to_v${view.to.label}`;
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `inline; filename="Comparison_${name}.pdf"`);
       res.send(pdf);
@@ -299,5 +322,38 @@ export function registerPolicyCompareRoutes(app: any, deps: {
       console.error("[dc compare pdf]", err?.message || err);
       res.status(500).json({ error: "The comparison PDF couldn't be made. Try again." });
     }
+  };
+
+  // ?from=<version id>&to=<version id>, both optional: by default the current version against the approved one.
+  app.get("/api/labs/:labId/veritapolicy/documents/:id/compare", authMiddleware, labScopeMiddleware, async (req: any, res: any) => {
+    const r = await compareVersions(sqlite(), req, hasModuleEditAccess);
+    if (!("view" in r)) return res.status(r.status).json(r.body);
+    audit(req, req.scope.labId, req.userId, r.view, "screen");
+    res.json(r.view);
+  });
+
+  // The same comparison as a PDF: the document, both versions and their dates, who made it and when, then the redline.
+  app.get("/api/labs/:labId/veritapolicy/documents/:id/compare.pdf", authMiddleware, labScopeMiddleware, async (req: any, res: any) => {
+    const r = await compareVersions(sqlite(), req, hasModuleEditAccess);
+    if (!("view" in r)) return res.status(r.status).json(r.body);
+    await sendPdf(req, res, req.scope.labId, r.view, () => audit(req, req.scope.labId, req.userId, r.view, "pdf"));
+  });
+
+  // From My sign-offs, for a Staff login or anyone else approving there: only the pair they are deciding, only while the
+  // document waits on their step (staffApprovalItem answers 404 otherwise, as for the document itself).
+  app.get("/api/staff-portal-session/approvals/:documentId/compare", staffPortalAuthMiddleware, staffApprovalItem, async (req: any, res: any) => {
+    const r = await compareForApproval(sqlite(), req);
+    if (!("view" in r)) return res.status(r.status).json(r.body);
+    audit(req, req.staffPortalLabId, req.staffPortalUserId, r.view, "screen", "my_signoffs");
+    res.json(r.view);
+  });
+
+  app.get("/api/staff-portal-session/approvals/:documentId/compare.pdf", staffPortalAuthMiddleware, staffApprovalItem, async (req: any, res: any) => {
+    const r = await compareForApproval(sqlite(), req);
+    if (!("view" in r)) return res.status(r.status).json(r.body);
+    // The license band names the lab and person the way a lab route's would.
+    req.userId = req.staffPortalUserId;
+    req.scope = { labId: req.staffPortalLabId, lab: sqlite().prepare("SELECT * FROM labs WHERE id = ?").get(req.staffPortalLabId) };
+    await sendPdf(req, res, req.staffPortalLabId, r.view, () => audit(req, req.staffPortalLabId, req.staffPortalUserId, r.view, "pdf", "my_signoffs"));
   });
 }

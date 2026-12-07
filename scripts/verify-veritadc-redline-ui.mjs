@@ -9,6 +9,8 @@
 //   2. the medical director signing 2.0: the approve dialog has "What changed", which opens the same comparison
 //   3. a PDF version: the comparison says it is available for Word and text files
 //   4. a finding's suggested SOPs: a document found only by a word in its text, with the reason and about 20 words around it
+//   5. My sign-offs at phone width, light and dark: a Staff login approving a document has "What changed", which shows the approved
+//      version against the one being decided, with no version pickers
 // Run: PW_BASE=http://127.0.0.1:<port> SCRATCH_DB=<db the server uses> OUT=<dir> node scripts/verify-veritadc-redline-ui.mjs
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -77,6 +79,24 @@ const t = await upload(editor.token, `${P}/documents`, Buffer.from("Made-up clea
 sql("UPDATE policy_documents SET status = 'approved', approved_version_id = current_version_id, next_review_date = '2027-01-05' WHERE id = ?", t.body.id);
 const finding = (await call("POST", `/api/labs/${labId}/findings`, { accreditor: "CMS", anchor_date: "2026-11-01", standard_ref: "42 CFR 493.1252", finding_number: "D5413", description: "Made-up: glucometer cleaning between patients was not documented" }, editor.token)).body.id;
 check("0. a lab, its director and an editor; 1.0 approved and 2.0 in review on the director's route; a PDF version; a finding", !!labId && !!docId && sub.status === 200 && !!finding, `${labId} ${docId} ${sub.status} ${finding}`);
+// A Staff login on the roster who approves a second document from My sign-offs (coordinator 2026-12-07).
+const sam = await reg("sam", "Sam Rivera");
+const staffLab = sql("SELECT id FROM staff_labs WHERE tier2_lab_id = ?", labId)?.id
+  ?? Number(sql("INSERT INTO staff_labs (user_id, lab_name, clia_number, tier2_lab_id, created_at, updated_at) VALUES (?, 'Sample Regional Medical Center', '22D0999999', ?, ?, ?)", owner.id, labId, now, now).lastInsertRowid);
+const samEmp = Number(sql("INSERT INTO staff_employees (lab_id, tier2_lab_id, user_id, last_name, first_name, title, status, created_at, updated_at) VALUES (?, ?, ?, 'Rivera', 'Sam', 'Medical Laboratory Scientist', 'active', ?, ?)", staffLab, labId, owner.id, now, now).lastInsertRowid);
+sql("INSERT INTO lab_members (lab_id, user_id, role, status, is_primary_lab, accepted_at, created_at, updated_at) VALUES (?, ?, 'staff', 'active', 1, ?, ?, ?)", labId, sam.id, now, now, now);
+sql("UPDATE users SET lab_id = ?, has_completed_onboarding = 1, onboarding_seen = 1 WHERE id = ?", labId, sam.id);
+sql("INSERT INTO user_seats (owner_user_id, seat_email, seat_user_id, invited_at, accepted_at, status, seat_type, lab_id, staff_employee_id, permissions) VALUES (?, ?, ?, ?, ?, 'active', 'staff_portal', ?, ?, '{}')", owner.id, sam.email, sam.id, now, now, labId, samEmp);
+sql("UPDATE user_sessions SET is_active = 0 WHERE user_id = ?", sam.id);
+sam.token = (await call("POST", "/api/auth/login", { email: sam.email, password: PW })).body.token;
+const CENT = "Centrifuge Maintenance";
+const c1 = await upload(editor.token, `${P}/documents`, await docx([CENT, "Wipe the rotor weekly with disinfectant.", "Check the lid seal monthly."]), "centrifuge.docx", DOCX, { title: CENT, doc_number: "GEN-12" });
+sql("UPDATE policy_documents SET status = 'approved', approved_version_id = current_version_id, next_review_date = '2027-01-05' WHERE id = ?", c1.body.id);
+await upload(editor.token, `${P}/documents/${c1.body.id}/versions`, await docx([CENT, "Wipe the rotor daily with disinfectant.", "Check the lid seal monthly.", "Record each check in the log."]), "centrifuge-2.docx", DOCX);
+const benchRoute = await call("POST", `${P}/workflows`, { name: "Bench review" }, owner.token);
+await call("POST", `${P}/workflows/${benchRoute.body.id}/steps`, { stepName: "Bench review", requiredRole: "specific_user", specificUserId: sam.id }, owner.token);
+const csub = await call("POST", `${P}/documents/${c1.body.id}/submit`, { workflowId: benchRoute.body.id }, owner.token);
+check("0. Sam, on a Staff login, has the centrifuge procedure's 1.1 waiting on his step", csub.status === 200, `${csub.status}`);
 
 const browser = await chromium.launch();
 const problems = [];
@@ -215,6 +235,34 @@ for (const [scheme, width] of views) {
   await list.scrollIntoViewIfNeeded().catch(() => {});
   await list.screenshot({ path: `${OUT}/finding-suggestions-${scheme}-${width}.png` }).catch(() => {});
   await page.screenshot({ path: `${OUT}/finding-page-${scheme}-${width}.png`, fullPage: true }).catch(() => {});
+  await ctx.close();
+}
+
+// ── 5. My sign-offs: Sam, on a Staff login, sees what changed in the version he is deciding ──
+for (const scheme of ["light", "dark"]) {
+  const { ctx, page } = await open(sam, "/staff-access", scheme, 390);
+  const tile = page.getByText("Approve Documents").first();
+  await tile.waitFor({ timeout: 30000 }).catch(() => {});
+  if (await tile.count()) await tile.click();
+  const row = page.getByTestId("sp-approvals-row").filter({ hasText: CENT });
+  await row.first().waitFor({ timeout: 15000 }).catch(() => {});
+  if (await row.count()) await row.first().click();
+  const link = page.getByTestId("sp-what-changed");
+  await link.waitFor({ timeout: 20000 }).catch(() => {});
+  const hasLink = (await link.count()) > 0;
+  await page.screenshot({ path: `${OUT}/my-signoffs-what-changed-${scheme}-390.png` }).catch(() => {});
+  if (hasLink) await link.click();
+  const red = page.getByTestId("compare-redline");
+  await red.waitFor({ timeout: 20000 }).catch(() => {});
+  const dels = (await red.count()) ? await red.locator("del").allInnerTexts() : [];
+  const ins = (await red.count()) ? (await red.locator("ins").allInnerTexts()).map((s) => s.trim()) : [];
+  const pair = (await page.getByTestId("compare-pair").count()) ? await page.getByTestId("compare-pair").innerText() : "";
+  const dlg = page.getByTestId("compare-dialog");
+  check(`5. ${scheme} 390: My sign-offs has "What changed": the approved 1.0 against 1.1, the one Sam is deciding, no version pickers, inside the screen`,
+    hasLink && dels.join("|") === "weekly" && ins.join("|") === "daily|Record each check in the log." && pair.startsWith("Approved version 1.0") && pair.includes("against version 1.1")
+      && (await page.getByTestId("compare-from").count()) === 0 && (await fits(page, dlg, 390)) && (await isDark(page)) === (scheme === "dark"),
+    JSON.stringify({ hasLink, dels, ins, pair }));
+  await dlg.screenshot({ path: `${OUT}/my-signoffs-compare-${scheme}-390.png` }).catch(() => {});
   await ctx.close();
 }
 

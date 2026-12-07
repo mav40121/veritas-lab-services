@@ -44338,7 +44338,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   });
   // B30: compare two versions of a document, on screen and as a PDF, for editors and the approvers on its route (server/policyVersionText.ts).
   const { registerPolicyCompareRoutes } = await import("./policyVersionText");
-  registerPolicyCompareRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, hasModuleEditAccess, licenseCtxFromReq });
+  registerPolicyCompareRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, hasModuleEditAccess, licenseCtxFromReq, staffPortalAuthMiddleware, staffApprovalItem });
   // The narrated training videos, for paying customers only: admin upload, the list with signed addresses, the stream (server/trainingVideos.ts).
   const { registerTrainingVideoRoutes } = await import("./trainingVideos");
   registerTrainingVideoRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, adminSecret: ADMIN_SECRET });

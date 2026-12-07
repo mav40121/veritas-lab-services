@@ -19,8 +19,11 @@ export const COMPARE_NOT_CONTROLLED = "A comparison for review. It is not a cont
 export const COMPARE_WHO = "Comparing versions is for VeritaDC™ editors and the approvers on this document's route.";
 export const COMPARE_SUPPORT = "Veritas support doesn't open comparisons of a laboratory's documents.";
 
+// From My sign-offs an approver compares the one pair they are deciding (coordinator 2026-12-07).
+export const COMPARE_ONLY_THIS_PAIR = "From My sign-offs you compare the version you are deciding with the approved version, and no other pair.";
+
 /** Why a pair of versions can't be shown as a redline. */
-export type CompareReason = "NOT_TEXT" | "TOO_LONG" | "UNREADABLE" | "FILE_MISSING" | "FILE_MISMATCH" | "TOO_DIFFERENT";
+export type CompareReason = "NOT_TEXT" | "TOO_LONG" | "UNREADABLE" | "FILE_MISSING" | "FILE_MISMATCH" | "TOO_DIFFERENT" | "FIRST_VERSION";
 
 export interface CompareVersion {
   id: number;
@@ -60,6 +63,7 @@ export function notComparableMessage(label: string, format: string, reason: Comp
     case "FILE_MISSING": return `The file of version ${label} is missing on the server.`;
     case "FILE_MISMATCH": return `The file of version ${label} doesn't match the fingerprint recorded when it was stored, so it isn't compared. Open it to see the warning.`;
     case "TOO_DIFFERENT": return "These two versions differ in too many places to show as a redline. Open each version on its own.";
+    case "FIRST_VERSION": return `Version ${label} is this document's first version to be approved. There is no approved version to compare it with, so read it in full.`;
   }
 }
 

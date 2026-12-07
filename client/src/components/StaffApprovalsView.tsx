@@ -4,6 +4,7 @@
 import { staffPortalHeaders } from "@/lib/staffPortalHeaders";
 import { useEffect, useState } from "react";
 import { AddendaNotice } from "@/components/AddendaView";
+import { ApprovalWhatChanged } from "@/components/PolicyVersionCompare";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 
 interface ApprovalRow {
@@ -148,6 +149,8 @@ export function StaffApprovalsView({ token, employee, labName, onBack, onSignOut
               {meta?.version_label && <> &middot; Version {meta.version_label}</>}
               {active.doc_number && <> &middot; {active.doc_number}</>}
             </div>
+            {/* B30: the version being decided against the approved one, while it waits on this step (components/PolicyVersionCompare.tsx). */}
+            {meta && <div className="mt-2"><ApprovalWhatChanged documentId={active.document_id} title={active.title} headers={() => staffPortalHeaders(token)} /></div>}
           </div>
 
           {!!meta?.addenda?.length && (
