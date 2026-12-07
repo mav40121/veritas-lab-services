@@ -66,6 +66,7 @@ import { LinkedDocDialog, docFlag, docLabel, type LinkedDoc } from "@/components
 import { labDayOf } from "@/lib/labDate";
 import { downloadFile, ReasonDialog } from "@/components/equipment/equipmentShared";
 import { SCAN_FILE_ACCEPT, SCAN_FILE_ATTESTATION, SCAN_FILE_MAX_MB, SCAN_FILE_TYPES, type ScanItemFile } from "@shared/scanItemFiles";
+import { ScanItemChangesBanner, ScanItemChangesProvider, ScanItemUpdatedMark } from "@/components/ScanItemChanges";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -835,6 +836,9 @@ function ItemRow({
 
           {/* Citation badges */}
           <CitationRow item={item} expanded={citExpanded} accreditationChoice={accreditationChoice} />
+
+          {/* We changed this item and the lab hasn't marked the change reviewed (B32) */}
+          <ScanItemUpdatedMark itemId={item.id} />
 
           {/* VC badge: a VeritaCheck mark, or a study linked as evidence (BUG-135; a corrected mark keeps its study link) */}
           {(state.completionSource === "veritacheck_auto" || vcEvidence) && (
@@ -1846,6 +1850,7 @@ export default function VeritaScanScanPage() {
   }
 
   return (
+    <ScanItemChangesProvider labId={activeLabId}>
     <div className="flex gap-0 relative">
       {/* ── Sidebar ─────────────────────────────────────────────────────── */}
       <aside className="hidden lg:flex flex-col gap-0 w-60 shrink-0 sticky top-0 h-screen overflow-y-auto border-r border-border bg-card/50 pt-4 pb-6">
@@ -2138,6 +2143,8 @@ export default function VeritaScanScanPage() {
           />
         ) : (
           <>
+            {/* Our changes to checklist items since this lab began, until marked reviewed (B32) */}
+            <ScanItemChangesBanner labId={activeLabId} />
             {(mineCount > 0 || carriedCount > 0 || show !== "all" || canBulk) && (
               <div className="flex flex-wrap items-center gap-2 mb-4" data-testid="scan-show">
                 {(mineCount > 0 || carriedCount > 0 || show !== "all") && (
@@ -2239,6 +2246,7 @@ export default function VeritaScanScanPage() {
         />
       )}
     </div>
+    </ScanItemChangesProvider>
   );
 }
 

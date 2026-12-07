@@ -967,6 +967,7 @@ import { saveScanItemRows, scanActor, scanExportNotes, scanItemRowsFromBody, SCA
 import { registerVeritaScanCarryRoutes } from "./veritascanCarry";
 import { registerInspectionLinkRoutes } from "./inspectionLinks";
 import { registerScanItemFileRoutes } from "./veritascanItemFiles";
+import { registerVeritaScanItemChangeRoutes } from "./veritascanItemChanges";
 import { ownTrainingOrEdit, registerOutsideTrainingRoutes } from "./outsideTraining";
 import { detectPhi } from "../shared/phiPatterns";
 import { registerPtEventRoutes } from "./ptEvents";
@@ -18917,6 +18918,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   const inspectionDeps = { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, hasScanAccess };
   const { emailScanItems } = registerInspectionAssignRoutes(app, inspectionDeps);
   const { createScanFrom } = registerVeritaScanCarryRoutes(app, { ...inspectionDeps, emailScanItems });
+  // Our changes to the built-in items, and the lab's reviewed marks on them (B32, server/veritascanItemChanges.ts).
+  registerVeritaScanItemChangeRoutes(app, inspectionDeps);
 
   // List scans for the user's ACTIVE lab.
   // Shape A broader sweep (2026-06-09): legacy WHERE user_id = ? leaked
@@ -37885,6 +37888,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // B27: QC results received through the API in this lab, and their submissions (no foreign key to labs either).
       sqlite.prepare("DELETE FROM qc_api_results WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM qc_api_submissions WHERE lab_id = ?").run(id);
+      // B32: the lab's reviewed marks on our changes to VeritaScan items (no foreign key to labs; server/veritascanItemChanges.ts).
+      sqlite.prepare("DELETE FROM veritascan_item_change_reviews WHERE lab_id = ?").run(id);
       // Defensive: clear every lab-scoped child of labs before deleting the lab.
       // These are all no-ops here (the 409 guard above rejects any non-empty lab),
       // but they make this DELETE FROM labs safe by construction and keep the

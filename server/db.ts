@@ -9835,6 +9835,29 @@ sqlite.exec(`
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_veritascan_item_files_item ON veritascan_item_files(lab_id, checklist_item_id)"); } catch {}
 }
 
+// A lab's reviewed marks on our changes to built-in VeritaScan items (B32, owner direction 2026-12-07; shared/
+// veritaScanItemChanges.ts, server/veritascanItemChanges.ts): one row per lab and change, with who marked it and when. The
+// change itself ships with the build; only the lab's review is stored. lab_id carries no declared reference, as
+// veritascan_item_files doesn't; the orphan-lab purge clears it by name.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS veritascan_item_change_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    change_id TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    reviewed_by_user_id INTEGER,
+    reviewed_by_name TEXT,
+    reviewed_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+{
+  const cols = (sqlite.prepare("PRAGMA table_info(veritascan_item_change_reviews)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["change_id", "TEXT"], ["item_id", "INTEGER"], ["reviewed_by_user_id", "INTEGER"], ["reviewed_by_name", "TEXT"], ["reviewed_at", "TEXT"]] as const) {
+    if (!cols.includes(col)) sqlite.exec(`ALTER TABLE veritascan_item_change_reviews ADD COLUMN ${col} ${ddl}`);
+  }
+  try { sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_veritascan_item_change_reviews_lab ON veritascan_item_change_reviews(lab_id, change_id)"); } catch {}
+}
+
 // VeritaDC share link for ONE document (Michael 2026-11-09; server/policyShareLinks.ts): anyone with the token reads that
 // document's current approved version without signing in, for example nursing reading the specimen collection manual.
 // The row never names a version: every read looks up the document's current version. Revoking keeps the row.
