@@ -44433,6 +44433,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
            WHERE id = ?`
         )
         .run(versionId, id);
+      // B30: the version's plain text (server/policyVersionText.ts). Never fails the upload.
+      await noteUploadedVersionText(sqlite, { labId: req.scope.labId, documentId: id, versionId, format, buffer: req.file.buffer });
       writeAuditLog(sqlite, {
         labId: req.scope.labId,
         documentId: id,
@@ -44450,8 +44452,6 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         userAgent: req.headers["user-agent"] as string | undefined,
       });
       answerChangeRequests(sqlite, { labId: req.scope.labId, documentId: id, versionId, versionLabel: label, userId: req.userId, ids: answers.ids, ip: req.ip, userAgent: req.headers["user-agent"] as string | undefined });
-      // B30: the version's plain text (server/policyVersionText.ts). Never fails the upload.
-      await noteUploadedVersionText(sqlite, { labId: req.scope.labId, documentId: id, versionId, format, buffer: req.file.buffer });
       res.status(201).json({ version_id: versionId, version_number: nextVer, version_label: label, phiWarning: phiCheck?.message ?? null });
     }
   );
