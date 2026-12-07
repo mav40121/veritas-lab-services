@@ -227,7 +227,10 @@ async function main() {
       sam1.s === 200 && sam1.j.score === 60 && sam1.j.passed === false && w(sam1, "q1") === true && w(sam1, "q2") === true && w(sam1, "q3") === false && w(sam1, "q4") === true && w(sam1, "q5") === false,
       sam1.text.slice(0, 400));
     const sam1Review = (sam1.j.questions || []).find((q: any) => q.id === "q4");
-    check("4c. after submitting, the review has the key: the numeric question's number, tolerance and units", sam1Review?.correct_answer === "12" && sam1Review?.tolerance === 0.5 && sam1Review?.units === "mg/dL" && sam1Review?.type === "numeric", JSON.stringify(sam1Review));
+    // The lab's default for what staff see after an attempt (BUG-207, shared/quizKeyVisibility.ts option 1): a retake remains, so the
+    // review keeps the units and leaves out the number and tolerance; 5b shows them once the quiz is passed.
+    check("4c. after a failed attempt with a retake remaining, the review keeps the numeric question's units and leaves out its number and tolerance",
+      sam1.j.key_hidden === true && sam1Review?.units === "mg/dL" && sam1Review?.type === "numeric" && !("correct_answer" in (sam1Review || {})) && !("tolerance" in (sam1Review || {})), JSON.stringify(sam1Review));
     const zedOpen = await openFor(ZED, zedId, quizId);
     const zed1 = await submit(ZED, zedId, zedOpen?.assignment_id, { q1: "A", q2: "B", q3: "C,B,A", q4: "12.6", q5: "190" });
     check("4d. Zed: select all with an extra option wrong, numeric just outside an absolute tolerance wrong, at a percent limit right: 20%",
@@ -245,6 +248,9 @@ async function main() {
     check("5b. attempt 2: the exact set right (sent in another order), numeric at the absolute limit and inside the percent tolerance right: 100%, passed",
       sam2.s === 200 && sam2.j.score === 100 && sam2.j.passed === true && w(sam2, "q3") === true && w(sam2, "q4") === true && w(sam2, "q5") === true && storedAnswers(Number(sam2.j.id)).find((a: any) => a.question_id === "q3")?.selected_answer === "A,C",
       sam2.text.slice(0, 300));
+    const sam2Review = (sam2.j.questions || []).find((q: any) => q.id === "q4");
+    check("5b2. once passed, the review has the key: the numeric question's number, tolerance and units",
+      sam2.j.key_hidden === false && sam2Review?.correct_answer === "12" && sam2Review?.tolerance === 0.5 && sam2Review?.units === "mg/dL", JSON.stringify(sam2Review));
     check("5c. attempt 1 stays as recorded", JSON.stringify(sqlite.prepare("SELECT * FROM competency_quiz_results WHERE id = ?").get(Number(sam1.j.id))) === sam1Row);
 
     // ── 6. Results shows each answer ───────────────────────────────────────────────────────────────────────────────

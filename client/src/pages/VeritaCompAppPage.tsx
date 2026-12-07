@@ -103,6 +103,7 @@ import { ObserverInitialsField, type QualifiedObserver } from "@/components/Obse
 import { PriorYearComparisonDialog } from "@/components/PriorYearComparisonDialog";
 import { CompetencyRemindersCard } from "@/components/CompetencyRemindersCard";
 import { CompetencyEmployeeDueEmailsCard } from "@/components/CompetencyEmployeeDueEmailsCard";
+import { CompetencyQuizKeyVisibilityCard } from "@/components/CompetencyQuizKeyVisibilityCard";
 import { programHoldsRecordsMessage, programHoldsQuizzesMessage } from "@shared/competencyProgramDelete";
 import { CompetencyAnnualMonthCard, CompetencyMethodGroupsLinkCard } from "@/components/CompetencyAnnualMonthCard";
 import { CompetencyNontechnicalFrequencyCard, useNontechnicalDue, useNontechnicalFrequency, nontechnicalDueText, nontechnicalDueClass } from "@/components/CompetencyNontechnicalFrequencyCard";
@@ -1290,6 +1291,8 @@ function ProgramListView() {
       <CompetencyAnnualMonthCard />
       {/* 2026-11-06 (Michael 11/4, Q216 = 1): how often non-technical competency comes due at this site */}
       <CompetencyNontechnicalFrequencyCard />
+      {/* 2026-12-07 (BUG-207, owner decision): what staff see after a quiz attempt, option 1 until the owner or an admin picks another */}
+      <CompetencyQuizKeyVisibilityCard />
       {/* 2026-10-14 (Michael Q168 = 1): which analyzers share one competency */}
       <CompetencyMethodGroupsLinkCard />
       {/* #48 Phase 3: required-vs-assessed coverage map, toggle by employee / by instrument */}

@@ -32,6 +32,7 @@ import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { shownOptions } from "@shared/quizOptions";
 import { isAnswerOf, optionChosen, optionIsKey, orderedChoices, questionKind, selectAllVerdict } from "@shared/quizQuestionTypes";
 import { QuizKindAnswerInput, QuizNumericReview, usesKindInput } from "@/components/QuizQuestionKinds";
+import { keyHiddenLine, type QuizKeyVisibility } from "@shared/quizKeyVisibility";
 import { voidedLine } from "@shared/quizAttemptVoid";
 import { nextAttemptLine } from "@shared/quizAutoRetake";
 import { unansweredMessage } from "@shared/quizGrading";
@@ -2003,6 +2004,8 @@ interface PortalQuizResultPayload {
   // Automatic retakes (shared/quizAutoRetake.ts): the correct answers left out of a failed attempt's review, and the attempt
   // that opened by itself.
   key_hidden?: boolean;
+  // Why the key is left out: "auto_retake", or the lab's setting (shared/quizKeyVisibility.ts, BUG-207).
+  key_hidden_reason?: QuizKeyVisibility | "auto_retake" | null;
   next_attempt?: { assignment_id: number; attempt_no: number } | null;
   questions: Array<{
     id: string;
@@ -2138,7 +2141,8 @@ function StaffPortalQuizzesView({
             )}
             {result.key_hidden && (
               <div className="text-xs text-muted-foreground mt-1" data-testid="sp-quiz-key-hidden">
-                The questions you missed are marked. The correct answers aren't shown, because this quiz gives you another attempt right away.
+                {/* Why: a quiz that retakes automatically, or the lab's "What staff see after a quiz attempt" (BUG-207). */}
+                {keyHiddenLine(result.key_hidden_reason ?? "auto_retake")}
               </div>
             )}
             {result.next_attempt && (

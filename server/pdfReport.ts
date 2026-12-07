@@ -14,6 +14,7 @@ import type { Study } from "@shared/schema";
 import { isQuizImage } from "@shared/quizImages";
 import { shownOptions } from "@shared/quizOptions";
 import { numericAnswerText, numericKeyText, optionChosen, optionIsKey, questionKind, selectAllVerdict } from "@shared/quizQuestionTypes";
+import { keyHiddenPdfNote } from "@shared/quizKeyVisibility";
 import { hasRunDetails, runDetailRows } from "@shared/studyRunDetails";
 import { studyLotRows } from "@shared/studyLotRows";
 import { fileImportLines } from "@shared/studyFileImport";
@@ -6313,6 +6314,11 @@ export function buildCompetencyHTML(input: CompetencyPDFInput): string {
           Quiz ID: ${qr.quiz_id} | Date Taken: ${esc(qr.date_taken)} | Score: ${qr.score}% | ${passScoreText(recordedPassScore(qr))} |
           <span class="${qr.passed ? 'pass-badge' : 'fail-badge'}">${qr.passed ? 'PASS' : 'FAIL'}</span>
         </div>`;
+      // What staff see after a quiz attempt (BUG-207, shared/quizKeyVisibility.ts): a copy printed for someone the lab's setting
+      // doesn't show the key to carries none, and says so.
+      if (qr.key_hidden) {
+        html += `<div style="font-size:7.5pt;color:#555;margin-bottom:6px;font-style:italic;" data-key-hidden="1">${esc(keyHiddenPdfNote(qr.key_hidden_reason))}</div>`;
+      }
 
       for (let qi = 0; qi < questions.length; qi++) {
         const q = questions[qi];
@@ -6331,7 +6337,7 @@ export function buildCompetencyHTML(input: CompetencyPDFInput): string {
             Answer given: ${esc(numericAnswerText(q, a?.selected_answer))}
             ${a?.correct ? ' <span style="color:#437A22;font-weight:600;">' + iconCheck() + ' Correct</span>' : ' <span style="color:#A12C7B;font-weight:600;">' + iconCross() + ' Not within the tolerance</span>'}
           </div>
-          <div style="font-size:7.5pt;padding:2px 6px;margin:1px 0;">Correct answer: ${esc(numericKeyText(q))}</div>`;
+          ${qr.key_hidden ? "" : `<div style="font-size:7.5pt;padding:2px 6px;margin:1px 0;">Correct answer: ${esc(numericKeyText(q))}</div>`}`;
         }
         if (questionKind(q) === "select_all") {
           html += `<div style="font-size:7pt;color:${a?.correct ? "#437A22" : "#A12C7B"};margin:0 0 2px;">${esc(selectAllVerdict(a?.correct))}</div>`;

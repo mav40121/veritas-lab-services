@@ -145,6 +145,8 @@ import { gradeQuizAnswers, unansweredMessage } from "@shared/quizGrading";
 import { cleanPassScore, passScoreOf, recordedPassScore } from "@shared/quizPassScore";
 import { withUniqueQuestionIds } from "@shared/quizQuestionIds";
 import { choiceShuffleFlag, isChoiceShuffle, normalizeQuizQuestion, questionKind, quizQuestionsProblem, shownType, takeViewQuestion } from "@shared/quizQuestionTypes";
+import { parseQuizKeyVisibility, QUIZ_KEY_VISIBILITY_CHOICES, QUIZ_KEY_VISIBILITY_TITLE, quizKeyVisibilityLabel } from "@shared/quizKeyVisibility";
+import { assessmentReader, labQuizKeyVisibility, quizKeyShownToPerson, quizResultsForReader, seesFullQuizKey } from "./quizKeyVisibility";
 import { quizQuestionIdAudit, repairQuizQuestionIds } from "./quizQuestionIdRepair";
 import { voidTarget, applyVoid } from "./quizAttemptVoid";
 import { certificateExtras } from "./veritalabRegistry";
@@ -11543,14 +11545,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // Return the scored result with question explanations so the tech
       // can see what they got right/wrong. On a quiz set to retake automatically, a failed attempt's review leaves out the
       // correct answers and explanations (Michael Q3 = 1), so the next attempt can't be passed by copying the key.
-      const hideKey = hideKeyOnReview(isAutoRetake(quiz), passed);
+      const autoHide = hideKeyOnReview(isAutoRetake(quiz), passed);
+      // What staff see after a quiz attempt (BUG-207, shared/quizKeyVisibility.ts): unless the person edits VeritaComp in this lab,
+      // the lab's setting decides, judged after this attempt is stored (the retake rule reads it as the latest attempt). Hidden: no
+      // correct answer or tolerance, and no explanation on a question they missed.
+      const labKey = seesFullQuizKey(sqlite, labId, req.staffPortalUserId) ? null : quizKeyShownToPerson(sqlite, labId, quiz.id, employeeId);
+      const labHide = !!labKey && !labKey.shown;
+      const hideKey = autoHide || labHide;
       const fullQs = questions.map((q: any, qi: number) => {
         const ga = byQuestion[qi];
         return {
           id: q.id, question: q.question, type: shownType(q), options: q.options, image: q.image ?? null,
           // A numeric question's units are part of the question; its tolerance is part of the key (shared/quizQuestionTypes.ts).
           ...(questionKind(q) === "numeric" ? { units: q.units ?? "" } : {}),
-          ...(hideKey ? {} : { correct_answer: q.correct_answer, explanation: q.explanation }),
+          ...(hideKey ? {} : { correct_answer: q.correct_answer }),
+          ...(autoHide || (labHide && ga?.correct !== true) ? {} : { explanation: q.explanation }),
           ...(!hideKey && questionKind(q) === "numeric" ? { tolerance: q.tolerance, tolerance_type: q.tolerance_type } : {}),
           selected_answer: ga?.selected_answer, was_correct: ga?.correct,
         };
@@ -11565,6 +11574,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         questions: fullQs,
         already_completed: false,
         key_hidden: hideKey,
+        key_hidden_reason: autoHide ? "auto_retake" : labHide ? labKey!.setting : null,
         next_attempt: next ? { assignment_id: next.id, attempt_no: next.attempt_no } : null,
       });
     } catch (err: any) {
@@ -27185,7 +27195,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
        WHERE qr.assessment_id = ?
        ORDER BY qr.created_at DESC`
     ).all(req.params.id);
-    res.json(results);
+    // What staff see after a quiz attempt (BUG-207): someone who doesn't edit VeritaComp in the record's lab gets the key only as the
+    // lab's setting allows (server/quizKeyVisibility.ts).
+    const sqliteQ = (db as any).$client;
+    res.json(quizResultsForReader(sqliteQ, results as any[], { ...assessmentReader(sqliteQ, req.params.id), userId: req.userId }));
   });
 
   // GET /api/labs/:labId/competency/assessments/:id/pdf
@@ -27213,6 +27226,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
        JOIN competency_quizzes q ON qr.quiz_id = q.id
        WHERE qr.assessment_id = ?`
     ).all(assessment.id);
+    // What staff see after a quiz attempt (BUG-207): a Staff login's own record prints the key only as the lab's setting allows.
+    const quizResultsShown = quizResultsForReader((db as any).$client, quizResults, { ...assessmentReader((db as any).$client, assessment.id), userId: req.userId });
     const compLab = (db as any).$client.prepare("SELECT id, lab_name, clia_number, primary_regime FROM labs WHERE id = ?").get(req.scope.labId) as any;
     const labName = compLab?.lab_name || "Clinical Laboratory";
     const cliaForComp = compLab?.clia_number || undefined;
@@ -27225,7 +27240,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
          WHERE assessment_id = ?
          ORDER BY element_number, created_at`
       ).all(assessment.id);
-      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults, cliaNumber: cliaForComp, elementDocuments, primaryRegime: compLab?.primary_regime }, licenseCtxFromReq(req));
+      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults: quizResultsShown, cliaNumber: cliaForComp, elementDocuments, primaryRegime: compLab?.primary_regime }, licenseCtxFromReq(req));
       const safeName = assessment.employee_name.replace(/[^a-zA-Z0-9_\- ]/g, "").trim();
       const date = labToday();
       const typeLabel = assessment.program_record_kind === "evaluation" ? "Evaluation" : assessment.program_type === "technical" ? "Technical" : assessment.program_type === "waived" ? "Waived" : "NonTechnical";
@@ -27751,7 +27766,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       cliaForComp = compUserRow?.clia_number || undefined;
     }
     try {
-      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults, cliaNumber: cliaForComp }, licenseCtxFromReq(req));
+      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults: quizResultsForReader((db as any).$client, quizResults, { ...assessmentReader((db as any).$client, assessment.id), userId: req.userId }), cliaNumber: cliaForComp }, licenseCtxFromReq(req));
       const safeName = assessment.employee_name.replace(/[^a-zA-Z0-9_\- ]/g, "").trim();
       const date = labToday();
       const typeLabel = assessment.program_record_kind === "evaluation" ? "Evaluation" : assessment.program_type === "technical" ? "Technical" : assessment.program_type === "waived" ? "Waived" : "NonTechnical";
@@ -27828,7 +27843,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         methodGroups,
         checklistItems: withChecklistImages((db as any).$client, checklistItems),
         labName,
-        quizResults,
+        // What staff see after a quiz attempt (BUG-207): the key only as the lab's setting allows, for anyone who doesn't edit VeritaComp.
+        quizResults: quizResultsForReader((db as any).$client, quizResults, { ...assessmentReader((db as any).$client, assessment.id), userId: req.userId }),
         cliaNumber: compUserRow2?.clia_number || undefined,
       }, licenseCtxFromReq(req));
 
@@ -31811,6 +31827,38 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
     const body: EmployeeDueEmailResponse = { ...after, leadChoices: [...EMPLOYEE_DUE_LEAD_DAYS], canEdit: true, reach: employeeDueEmailReach(sqlite, labId) };
     res.json(body);
+  });
+
+  // GET/PUT /api/labs/:labId/competency/quiz-answer-visibility (BUG-207, owner decision 2026-12-07; shared/quizKeyVisibility.ts,
+  // server/quizKeyVisibility.ts): what staff see after a quiz attempt. Empty reads as option 1 (correct answers hidden while a retake
+  // remains), every lab's default. Any member reads it. Only the lab's owner or an admin changes it, as the neighbouring VeritaComp lab
+  // settings (non-technical frequency, due-date emails); Veritas support can't, as for the due-date emails. Each change is audited.
+  app.get("/api/labs/:labId/competency/quiz-answer-visibility", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    const canEdit = !req.scope?.viaVlsSupport && canManageLabMembers(req.scope);
+    res.json({ value: labQuizKeyVisibility((db as any).$client, req.scope.labId), choices: QUIZ_KEY_VISIBILITY_CHOICES, canEdit });
+  });
+  app.put("/api/labs/:labId/competency/quiz-answer-visibility", authMiddleware, labScopeMiddleware, requireWriteAccess, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    if (req.scope?.viaVlsSupport || !canManageLabMembers(req.scope)) {
+      return res.status(403).json({ error: "Only the lab's owner or an admin can change what staff see after a quiz attempt.", code: "OWNER_OR_ADMIN_ONLY" });
+    }
+    const parsed = parseQuizKeyVisibility(req.body?.value);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error, code: "BAD_VALUE" });
+    const labId = req.scope.labId;
+    const sqlite = (db as any).$client;
+    const stored = (sqlite.prepare("SELECT quiz_key_visibility FROM labs WHERE id = ?").get(labId) as any)?.quiz_key_visibility ?? null;
+    const before = labQuizKeyVisibility(sqlite, labId);
+    if (parsed.value !== before || stored == null) {
+      sqlite.prepare("UPDATE labs SET quiz_key_visibility = ? WHERE id = ?").run(parsed.value, labId);
+      logAudit({
+        userId: req.userId, ownerUserId: req.scope.lab?.owner_user_id ?? req.userId, module: "veritacomp", action: "update",
+        entityType: "competency_quiz_key_visibility", entityId: String(labId),
+        entityLabel: `${QUIZ_KEY_VISIBILITY_TITLE}: ${quizKeyVisibilityLabel(parsed.value)}`,
+        before: { quiz_key_visibility: stored, reads_as: before }, after: { quiz_key_visibility: parsed.value }, ipAddress: req.ip,
+      });
+    }
+    res.json({ value: parsed.value, choices: QUIZ_KEY_VISIBILITY_CHOICES, canEdit: true });
   });
 
   // Method groups (2026-10-14, Michael Q166/Q168 = 1): the lab's one list of which analyzers share a competency. Every

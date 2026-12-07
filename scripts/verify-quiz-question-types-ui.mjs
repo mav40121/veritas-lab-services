@@ -8,8 +8,8 @@
 //   E2. a select-all question with one correct choice is refused on Save with the reason, and nothing is stored
 //   S1. a staff login at phone width (390), light: the take screen shows radio buttons, True and False, "Select all that apply"
 //       with checkboxes, and a number box with its units; a number typed with letters is flagged; a partial select-all set is
-//       scored wrong; the result says so and shows the number given beside the key
-//   S2. the same staff login in dark mode takes the retake and passes; no sideways scroll on either
+//       scored wrong; the result says so and shows the number given, without the key while a retake remains (BUG-207 option 1)
+//   S2. the same staff login in dark mode takes the retake and passes, and the review shows the key; no sideways scroll on either
 //   R1. the editor's Results, View answers, shows each answer for the new types; the Answer Key view shows the select-all key
 //       and the numeric key with its tolerance
 // Screenshots go to OUT. Run (from the repo):
@@ -193,7 +193,9 @@ const line1 = (await staff.getByTestId("sp-quiz-result-line").innerText()).trim(
 const verdict = await staff.getByTestId("sp-quiz-select-all-verdict").innerText();
 const numReview = await staff.getByTestId("quiz-numeric-review").innerText();
 check("S1c. a partial select-all set is scored wrong: 75%, not passed, and the review says why", /^Score: 75%, Not passed/.test(line1) && /wrong, the choices made weren.t exactly the correct ones/.test(verdict), `${line1} | ${verdict}`);
-check("S1d. the review shows the number given beside the key with its tolerance", /Answer given: 12\.4 mg\/dL/.test(numReview) && /12 mg\/dL, plus or minus 0\.5 mg\/dL \(11\.5 to 12\.5 accepted\)/.test(numReview), numReview);
+// The lab's default for what staff see after an attempt (BUG-207 option 1): a retake remains, so the key stays out of the review.
+check("S1d. the review shows the number given, and (a retake remaining, the lab's default) not the correct value",
+  /Answer given: 12\.4 mg\/dL/.test(numReview) && !/Correct answer:/.test(numReview), numReview);
 await shot(staff, "staff-result-light-390", true);
 
 // ── S2. Dark, the retake ─────────────────────────────────────────────────────
@@ -203,6 +205,8 @@ const darkStaff = await openAs(ann, { colorScheme: "dark", viewport: { width: 39
 const seen2 = await takeQuiz(darkStaff, { mc: "B", tf: "A", sa: ["A", "C"], num: "11.5" }, "dark-390");
 const line2 = (await darkStaff.getByTestId("sp-quiz-result-line").innerText()).trim();
 check("S2b. dark: the retake with the exact set and a number at the limit passes at 100%", /^Score: 100%, PASS/.test(line2) && await darkStaff.evaluate(() => document.documentElement.classList.contains("dark")), line2);
+const numReview2 = await darkStaff.getByTestId("quiz-numeric-review").innerText();
+check("S2c. once passed, the review shows the number given beside the key with its tolerance", /Answer given: 11\.5 mg\/dL/.test(numReview2) && /12 mg\/dL, plus or minus 0\.5 mg\/dL \(11\.5 to 12\.5 accepted\)/.test(numReview2), numReview2);
 check("phone: the take screen fits with no sideways scroll (dark)", !!seen2.fits);
 await shot(darkStaff, "staff-result-dark-390", true);
 
