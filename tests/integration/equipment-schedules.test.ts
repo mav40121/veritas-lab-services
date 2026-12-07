@@ -338,7 +338,8 @@ async function main() {
     const octItems = (await call("GET", `${L}/maintain-reviews?month=2026-10`, undefined, md.token)).body.items;
     const signed = await call("POST", `${L}/maintain-reviews`, { month: "2026-10", items: octItems.map((i: any) => ({ type: i.type, id: i.id })), corrective_action: "Reviewed", ...pw }, md.token);
     await at("2026-11-06T02:00:00Z");
-    check("6. a month that is all signed sends nothing", signed.status === 201 && mail.length === 3, `${signed.status} ${JSON.stringify(signed.body)} ${mail.length}`);
+    // B29: the email is the month's summary and goes every month while it's on; a signed month says it is signed (one line when nothing needs attention).
+    check("6. a month that is all signed still goes out, saying so", signed.status === 201 && mail.length === 6 && mail.slice(3).every((m) => /October 2026/.test(m.subject) && /signed/.test(m.html) && !/not signed/.test(m.html)), `${signed.status} ${JSON.stringify(signed.body)} ${mail.length}`);
     sqlite.prepare("DELETE FROM maintain_record_reviews WHERE lab_id = ? AND period = '2026-10'").run(A.labId);
     readSignMailer.send = realReadSend;
     await call("PUT", `${L}/equipment-settings`, { review_due_email: false }, editor.token);
