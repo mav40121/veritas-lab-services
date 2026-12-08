@@ -5,6 +5,7 @@
 // against their own keys, and the same answer sent twice can't count twice (it could pass a quiz by repetition).
 import { shownOptions } from "./quizOptions";
 import { passesAt } from "./quizPassScore";
+import { answerIsCorrect, isAnswerOf, storedAnswer } from "./quizQuestionTypes";
 
 export interface SubmittedAnswer { question_id?: unknown; selected_answer?: unknown }
 export interface GradedAnswer { question_id: unknown; selected_answer: unknown; correct: boolean }
@@ -43,11 +44,14 @@ export function gradeQuizAnswers(questions: readonly any[], answers: readonly Su
     let isCorrect = false;
     if (index >= 0) {
       const q = questions[index];
-      if (isChoiceOf(q, a?.selected_answer)) answeredAt.add(index);
-      isCorrect = typeof a?.selected_answer === "string" && a.selected_answer !== "" && a.selected_answer === q?.correct_answer;
+      // The question's own kind decides (shared/quizQuestionTypes.ts): multiple choice and true or false, the answer equals the
+      // key, as before; select all, exactly the key's set; numeric, within the tolerance.
+      if (isAnswerOf(q, a?.selected_answer)) answeredAt.add(index);
+      isCorrect = answerIsCorrect(q, a?.selected_answer);
     }
     if (isCorrect) correct++;
-    const g: GradedAnswer = { question_id: a?.question_id, selected_answer: a?.selected_answer, correct: isCorrect };
+    const selected = index >= 0 ? storedAnswer(questions[index], a?.selected_answer) : a?.selected_answer;
+    const g: GradedAnswer = { question_id: a?.question_id, selected_answer: selected, correct: isCorrect };
     if (index >= 0) byQuestion[index] = g;
     return g;
   });

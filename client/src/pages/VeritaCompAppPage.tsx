@@ -89,15 +89,21 @@ import {
 import { DocumentLinkDialog, COMP_DOC_TYPES } from "@/components/DocumentLinkDialog";
 import { QuizQuestionImage, QuizImagePicker } from "@/components/QuizQuestionImage";
 import { isQuizImage, quizImageProblem } from "@shared/quizImages";
-import { optionLetter, optionIndexFor, shownOptions } from "@shared/quizOptions";
+import { optionLetter, shownOptions } from "@shared/quizOptions";
 import { voidReasonProblem, voidedLine, VOID_REASON_MAX } from "@shared/quizAttemptVoid";
 import { AUTO_RETAKE_LABEL, AUTO_RETAKE_HELP } from "@shared/quizAutoRetake";
 import { cleanPassScore, passScoreOf, passScoreText, PASS_SCORE_LABEL, PASS_SCORE_HELP } from "@shared/quizPassScore";
 import { nextQuestionId, withUniqueQuestionIds } from "@shared/quizQuestionIds";
+import {
+  isAnswerOf, numericKeyText, optionChosen, optionIsKey, orderedChoices, questionKind, quizQuestionProblem,
+  SELECT_ALL_PROMPT, selectAllVerdict, SHUFFLE_CHOICES_HELP, SHUFFLE_CHOICES_LABEL,
+} from "@shared/quizQuestionTypes";
+import { QuizKindAnswerInput, QuizNumericReview, QuizQuestionAnswerEditor, usesKindInput } from "@/components/QuizQuestionKinds";
 import { ObserverInitialsField, type QualifiedObserver } from "@/components/ObserverInitialsField";
 import { PriorYearComparisonDialog } from "@/components/PriorYearComparisonDialog";
 import { CompetencyRemindersCard } from "@/components/CompetencyRemindersCard";
 import { CompetencyEmployeeDueEmailsCard } from "@/components/CompetencyEmployeeDueEmailsCard";
+import { CompetencyQuizKeyVisibilityCard } from "@/components/CompetencyQuizKeyVisibilityCard";
 import { programHoldsRecordsMessage, programHoldsQuizzesMessage } from "@shared/competencyProgramDelete";
 import { CompetencyAnnualMonthCard, CompetencyMethodGroupsLinkCard } from "@/components/CompetencyAnnualMonthCard";
 import { CompetencyNontechnicalFrequencyCard, useNontechnicalDue, useNontechnicalFrequency, nontechnicalDueText, nontechnicalDueClass } from "@/components/CompetencyNontechnicalFrequencyCard";
@@ -224,6 +230,13 @@ interface QuizQuestion {
   method_group_name?: string | null;
   // One picture (graph, smear, screenshot) as an image data URL; shared/quizImages.ts (REQ-074).
   image?: string | null;
+  // A numeric question (B34, shared/quizQuestionTypes.ts): the units shown with the answer box, and how far off an answer may be.
+  units?: string | null;
+  tolerance?: number | string | null;
+  tolerance_type?: string | null;
+  // Sent with a question when the quiz shuffles answer choices: the options' positions in the order to show them.
+  option_order?: number[];
+  [k: string]: unknown;
 }
 
 interface QuizListItem {
@@ -240,6 +253,8 @@ interface QuizListItem {
   randomize_questions?: number | null;
   // 2026-11-18 (Michael Q3 = 1; shared/quizAutoRetake.ts): a failed attempt opens the next one by itself.
   auto_retake?: number | null;
+  // B34 (shared/quizQuestionTypes.ts): each attempt shows multiple choice and select-all choices in a new order.
+  randomize_options?: number | null;
   // 2026-11-28 (shared/quizPassScore.ts): the passing score the lab typed; null on a quiz made before, which passes at 100.
   pass_score?: number | null;
   // 2026-06-09 PR1: 'html' tells the player to render question.question
@@ -1276,6 +1291,8 @@ function ProgramListView() {
       <CompetencyAnnualMonthCard />
       {/* 2026-11-06 (Michael 11/4, Q216 = 1): how often non-technical competency comes due at this site */}
       <CompetencyNontechnicalFrequencyCard />
+      {/* 2026-12-07 (BUG-207, owner decision): what staff see after a quiz attempt, option 1 until the owner or an admin picks another */}
+      <CompetencyQuizKeyVisibilityCard />
       {/* 2026-10-14 (Michael Q168 = 1): which analyzers share one competency */}
       <CompetencyMethodGroupsLinkCard />
       {/* #48 Phase 3: required-vs-assessed coverage map, toggle by employee / by instrument */}
@@ -4878,10 +4895,13 @@ function NewAssessmentDialog({
                                 <div key={qi} className="text-[10px] mb-2 border-t border-border pt-1">
                                   <div className="font-medium mb-1">Q{qi + 1}: {renderQuizPrompt(q.question, quizFormat)}</div>
                                   <QuizQuestionImage src={q.image} className="my-1 max-h-48 max-w-full rounded border border-border bg-white object-contain" />
+                                  {questionKind(q) === "numeric" && <QuizNumericReview q={q} answer={q.selected_answer} correct={q.was_correct} compact />}
+                                  {questionKind(q) === "select_all" && <div className="text-muted-foreground mb-0.5">{selectAllVerdict(q.was_correct)}</div>}
                                   {shownOptions(q.options).map(({ text: opt, index }) => {
-                                    // By position, as the answer key is written (shared/quizOptions.ts).
-                                    const isSelected = optionIndexFor(q.options, q.selected_answer) === index;
-                                    const isCorrect = optionIndexFor(q.options, q.correct_answer) === index;
+                                    // By position, as the answer key is written (shared/quizOptions.ts); a select-all key or
+                                    // answer is a set of positions (shared/quizQuestionTypes.ts).
+                                    const isSelected = optionChosen(q, q.selected_answer, index);
+                                    const isCorrect = optionIsKey(q, index);
                                     return (
                                       <div key={index} className={`px-1 py-0.5 rounded ${isSelected && isCorrect ? "bg-emerald-100 dark:bg-emerald-900/30" : isSelected ? "bg-red-100 dark:bg-red-900/30" : isCorrect ? "bg-emerald-50 dark:bg-emerald-950/20" : ""}`}>
                                         {isSelected ? "\u25CF" : "\u25CB"} {opt}
@@ -4910,9 +4930,13 @@ function NewAssessmentDialog({
                             <div className="text-xs text-muted-foreground mb-1">Question {quizCurrentQ + 1} of {quizQuestions.length}</div>
                             <div className="text-xs font-medium mb-2">{renderQuizPrompt(q.question, quizFormat)}</div>
                             <QuizQuestionImage src={q.image} />
+                            {usesKindInput(q) ? (
+                              <QuizKindAnswerInput q={q} value={quizAnswers[q.id]} onChange={(v) => setQuizAnswers(prev => ({ ...prev, [q.id]: v }))} testIdPrefix="record-quiz" compact />
+                            ) : (
                             <div className="space-y-1.5">
-                              {shownOptions(q.options).map(({ text: opt, letter, index }) => {
-                                // The position letter, the one the answer key holds (shared/quizOptions.ts).
+                              {orderedChoices(q).map(({ text: opt, letter, index }) => {
+                                // The position letter, the one the answer key holds (shared/quizOptions.ts); the order may be
+                                // shuffled (option_order), never the letters.
                                 return (
                                   <label key={index} className={`flex items-center gap-2 text-xs cursor-pointer p-1.5 rounded border ${quizAnswers[q.id] === letter ? "border-primary bg-primary/5" : "border-transparent hover:bg-muted/50"}`}>
                                     <input type="radio" name={`quiz-${q.id}`} checked={quizAnswers[q.id] === letter} onChange={() => setQuizAnswers(prev => ({ ...prev, [q.id]: letter }))} />
@@ -4921,6 +4945,7 @@ function NewAssessmentDialog({
                                 );
                               })}
                             </div>
+                            )}
                             <div className="flex justify-between mt-3">
                               {quizCurrentQ > 0 && (
                                 <Button size="sm" variant="outline" className="text-xs h-7" onClick={() => setQuizCurrentQ(prev => prev - 1)}>
@@ -4929,11 +4954,11 @@ function NewAssessmentDialog({
                               )}
                               <div className="flex-1" />
                               {quizCurrentQ < quizQuestions.length - 1 ? (
-                                <Button size="sm" className="text-xs h-7" disabled={!quizAnswers[q.id]} onClick={() => setQuizCurrentQ(prev => prev + 1)}>
+                                <Button size="sm" className="text-xs h-7" disabled={!isAnswerOf(q, quizAnswers[q.id])} onClick={() => setQuizCurrentQ(prev => prev + 1)}>
                                   Next <ChevronRight size={12} className="ml-1" />
                                 </Button>
                               ) : (
-                                <Button size="sm" className="text-xs h-7" disabled={!quizAnswers[q.id] || quizSubmitting} onClick={submitQuiz}>
+                                <Button size="sm" className="text-xs h-7" disabled={!isAnswerOf(q, quizAnswers[q.id]) || quizSubmitting} onClick={submitQuiz}>
                                   {quizSubmitting ? "Scoring..." : "Submit Quiz"}
                                 </Button>
                               )}
@@ -5520,6 +5545,7 @@ function QuizCardWithAssignStatus({
               {methodGroupLabel} &middot; created {labDayOf(quiz.created_at)}
               {quiz.randomize_questions ? " · randomized" : ""}
               {quiz.auto_retake ? " · retakes automatically" : ""}
+              {quiz.randomize_options ? " · choices shuffled" : ""}
               {` · ${passScoreText(passScoreOf(quiz)).toLowerCase()}`}
             </div>
             {followsLine && <div className="text-[11px] text-muted-foreground" data-testid="quiz-follows-group">{followsLine}</div>}
@@ -5618,8 +5644,9 @@ interface QuizResultsPayload {
   people: QuizResultPerson[];
 }
 
-// optionLetter and optionIndexFor come from shared/quizOptions.ts: a key or answer names an option by position (A = first),
-// and an answer saved before 2026-11-18 by the option's first character.
+// optionLetter comes from shared/quizOptions.ts: a key or answer names an option by position (A = first), and an answer saved
+// before 2026-11-18 by the option's first character. optionChosen and optionIsKey (shared/quizQuestionTypes.ts) read both, and a
+// select-all key or answer as a set of positions.
 
 function AttemptOutcome({ attempt }: { attempt: QuizResultAttempt }) {
   if (attempt.status !== "completed") return <Badge variant="outline" className="text-[10px] border-amber-400 text-amber-700 dark:text-amber-400">Not taken yet</Badge>;
@@ -5902,8 +5929,6 @@ function QuizAttemptAnswers({
       <ol className="space-y-3">
         {questions.map((q, qi) => {
           const given = byQuestion.get(q.id);
-          const selectedIdx = optionIndexFor(q.options, given?.selected_answer);
-          const correctIdx = optionIndexFor(q.options, q.correct_answer);
           const right = !!given?.correct;
           return (
             <li key={q.id} className={`border rounded-md p-3 text-sm ${right ? "border-emerald-300 dark:border-emerald-800" : "border-red-300 dark:border-red-800"}`} data-testid="quiz-answer-row" data-correct={right ? "true" : "false"}>
@@ -5918,12 +5943,17 @@ function QuizAttemptAnswers({
                   : <Badge className="shrink-0 text-[10px] bg-red-600 hover:bg-red-600 text-white" data-testid="quiz-answer-mark">{given ? "Wrong" : "No answer"}</Badge>}
               </div>
               <QuizQuestionImage src={q.image} className="block my-2 max-h-48 max-w-full rounded border border-border bg-white object-contain" />
+              {/* A numeric answer beside its key; a select-all question marks every option chosen and every option in the key
+                  (shared/quizQuestionTypes.ts). */}
+              {questionKind(q) === "numeric" && given && <QuizNumericReview q={q} answer={given.selected_answer} correct={given.correct} />}
+              {questionKind(q) === "numeric" && !given && <div className="text-xs mt-1" data-testid="quiz-numeric-key">Correct answer: <span className="font-semibold">{numericKeyText(q)}</span></div>}
+              {questionKind(q) === "select_all" && <div className="text-[11px] text-muted-foreground mt-1">{given ? selectAllVerdict(given.correct) : SELECT_ALL_PROMPT}</div>}
               <ul className="mt-1 space-y-0.5 list-none">
                 {q.options.map((opt, oIdx) => {
                   const letter = optionLetter(oIdx);
                   const display = opt.startsWith(`${letter}.`) ? opt : `${letter}. ${opt}`;
-                  const isSel = oIdx === selectedIdx;
-                  const isCorrect = oIdx === correctIdx;
+                  const isSel = optionChosen(q, given?.selected_answer, oIdx);
+                  const isCorrect = optionIsKey(q, oIdx);
                   return (
                     <li
                       key={oIdx}
@@ -6182,6 +6212,19 @@ function emptyQuestion(existing: readonly QuizQuestion[]): QuizQuestion {
   };
 }
 
+// What the builder says before a save when a question isn't ready. Multiple choice keeps its own words; the other kinds take the
+// server's rule (shared/quizQuestionTypes.ts quizQuestionProblem), so the screen and the routes refuse the same things.
+function builderQuestionProblem(q: QuizQuestion, n: number, of = ""): string | null {
+  if (!q.question.trim()) return `Question ${n}${of} is empty`;
+  const t = q.type;
+  if (t !== "true_false" && t !== "select_all" && t !== "numeric") {
+    if (q.options.length < 2) return `Question ${n}${of} needs at least 2 options`;
+    if (!q.correct_answer.trim()) return `Question ${n}${of} is missing a correct answer`;
+    return null;
+  }
+  return quizQuestionProblem(q, n);
+}
+
 // The quiz's passing score (Michael 2026-11-28, option 1; shared/quizPassScore.ts): the laboratory types it, and the product
 // suggests no number. New Quiz starts empty; Edit Quiz starts on the quiz's own (100 for a quiz made before).
 function QuizPassScoreField({ value, onChange, testId }: { value: string; onChange: (v: string) => void; testId: string }) {
@@ -6225,6 +6268,8 @@ function NewQuizDialog({
   // 2026-06-09 PR1: per-quiz randomization toggle. Server shuffles the
   // questions array on every tech-take fetch when this is true.
   const [randomizeQuestions, setRandomizeQuestions] = useState(false);
+  // B34: shuffle the choices of multiple choice and select-all questions on each attempt (shared/quizQuestionTypes.ts). Off.
+  const [randomizeOptions, setRandomizeOptions] = useState(false);
   const [autoRetake, setAutoRetake] = useState(false);
   // Empty until the person types it: no passing score is filled in (shared/quizPassScore.ts).
   const [passScore, setPassScore] = useState("");
@@ -6274,9 +6319,11 @@ function NewQuizDialog({
         question: String(q.question || ""),
         type: q.type || "multiple_choice",
         options: Array.isArray(q.options) ? q.options.map((o: any) => String(o)) : [],
-        correct_answer: String(q.correct_answer || "A"),
+        // A numeric key is a number, a select-all key the correct letters ("A,C"); shared/quizQuestionTypes.ts.
+        correct_answer: q.type === "numeric" ? String(q.correct_answer ?? "") : String(q.correct_answer || "A"),
         explanation: q.explanation ? String(q.explanation) : "",
         image: typeof q.image === "string" ? q.image : null,
+        ...(q.type === "numeric" ? { units: q.units == null ? "" : String(q.units), tolerance: q.tolerance ?? "", tolerance_type: q.tolerance_type === "percent" ? "percent" : "absolute" } : {}),
       }))).questions;
       // Inherit title from meta block if present and the title field is empty.
       if (!title && parsed.meta && typeof parsed.meta.title === "string") {
@@ -6302,10 +6349,8 @@ function NewQuizDialog({
     if (groups.length > 0 && selectedGroupIds.length === 0) return "Select at least one method group";
     if (questions.length === 0) return "Add at least one question";
     for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
-      if (!q.question.trim()) return `Question ${i + 1} is empty`;
-      if (q.options.length < 2) return `Question ${i + 1} needs at least 2 options`;
-      if (!q.correct_answer.trim()) return `Question ${i + 1} is missing a correct answer`;
+      const problem = builderQuestionProblem(questions[i], i + 1);
+      if (problem) return problem;
     }
     const pass = cleanPassScore(passScore);
     if (!pass.ok) return pass.error;
@@ -6336,6 +6381,7 @@ function NewQuizDialog({
           // request; questionFormat='html' tells the player to render
           // question.question through DOMPurify with table support.
           randomizeQuestions,
+          randomizeOptions,
           questionFormat,
           autoRetake,
           passScore: Number(passScore),
@@ -6478,29 +6524,16 @@ function NewQuizDialog({
                         <option key={g.id} value={g.id}>{questionGroupOption(g)}</option>
                       ))}
                     </select>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {q.options.map((opt, oIdx) => {
-                        const letter = String.fromCharCode(65 + oIdx);
-                        return (
-                          <div key={oIdx} className="flex items-center gap-1.5">
-                            <input
-                              type="radio"
-                              name={`correct-${qIdx}`}
-                              checked={q.correct_answer === letter}
-                              onChange={() => updateQuestion(qIdx, { correct_answer: letter })}
-                              className="h-3.5 w-3.5"
-                              aria-label={`Correct answer ${letter}`}
-                            />
-                            <Input
-                              placeholder={`${letter}. option text`}
-                              value={opt}
-                              onChange={e => updateOption(qIdx, oIdx, e.target.value)}
-                              className="text-xs h-7"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
+                    {/* The answer type and its answer (B34, client/src/components/QuizQuestionKinds.tsx): multiple choice, true
+                        or false, select all that apply, or a number with units and a tolerance. */}
+                    <QuizQuestionAnswerEditor
+                      q={q}
+                      qIdx={qIdx}
+                      radioName={`correct-${qIdx}`}
+                      onChange={patch => updateQuestion(qIdx, patch as Partial<QuizQuestion>)}
+                      onOptionChange={(oIdx, value) => updateOption(qIdx, oIdx, value)}
+                      testIdPrefix="quiz-new"
+                    />
                     <Textarea
                       placeholder="Explanation (shown after the question is answered)"
                       value={q.explanation}
@@ -6529,6 +6562,17 @@ function NewQuizDialog({
               <span>
                 <span className="font-medium">Randomize question order</span>
                 <span className="block text-[10px] text-muted-foreground">Every tech sees the same questions in a different sequence per attempt.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-xs cursor-pointer">
+              <Checkbox
+                checked={randomizeOptions}
+                onCheckedChange={(v) => setRandomizeOptions(v === true)}
+                data-testid="quiz-new-shuffle-choices"
+              />
+              <span>
+                <span className="font-medium">{SHUFFLE_CHOICES_LABEL}</span>
+                <span className="block text-[10px] text-muted-foreground">{SHUFFLE_CHOICES_HELP}</span>
               </span>
             </label>
             <label className="flex items-start gap-2 text-xs cursor-pointer">
@@ -6636,13 +6680,23 @@ function QuizPreviewDialog({
       ? DOMPurify.sanitize(text || "", QUIZ_PROMPT_SANITIZER_CONFIG)
       : esc(text);
     const items = quiz.questions.map((q, qIdx) => {
+      // B34 (shared/quizQuestionTypes.ts): a select-all question says so and prints boxes (every keyed one ticked on the key);
+      // a numeric one prints an answer line with its units, and on the key the number with its tolerance.
+      const kind = questionKind(q);
       const options = q.options.map((opt, oIdx) => {
         const letter = String.fromCharCode(65 + oIdx);
-        const isCorrect = view === "key" && q.correct_answer === letter;
+        const isCorrect = view === "key" && (kind === "select_all" ? optionIsKey(q, oIdx) : q.correct_answer === letter);
         const display = opt.startsWith(`${letter}.`) ? opt : `${letter}. ${opt}`;
-        const mark = isCorrect ? "&#x2713;" : "&#9675;";
+        const mark = isCorrect ? "&#x2713;" : kind === "select_all" ? "&#9744;" : "&#9675;";
         return `<li class="${isCorrect ? "correct" : ""}"><span class="mark">${mark}</span>${esc(display)}</li>`;
       }).join("");
+      const kindLine = kind === "select_all"
+        ? `<div class="kind">${esc(SELECT_ALL_PROMPT)}</div>`
+        : kind === "numeric"
+          ? (view === "key"
+            ? `<div class="numeric correct">Answer: ${esc(numericKeyText(q))}</div>`
+            : `<div class="numeric">Answer: ______________ ${esc(String(q.units ?? ""))}</div>`)
+          : "";
       const explanation = view === "key" && q.explanation
         ? `<div class="exp"><b>Explanation:</b> ${esc(q.explanation)}</div>` : "";
       const tag = q.method_group_name
@@ -6650,7 +6704,8 @@ function QuizPreviewDialog({
       return `<li class="q">
                 <div class="qtext">${tag}${renderPrompt(q.question)}</div>
                 ${isQuizImage(q.image) ? `<div class="qimg"><img src="${q.image}" alt=""></div>` : ""}
-                <ul class="opts">${options}</ul>
+                ${kindLine}
+                ${options ? `<ul class="opts">${options}</ul>` : ""}
                 ${explanation}
               </li>`;
     }).join("");
@@ -6668,6 +6723,9 @@ function QuizPreviewDialog({
         ul.opts li { margin: 0.02in 0; }
         ul.opts li.correct { font-weight: 700; color: #15803d; }
         .mark { display: inline-block; width: 1em; }
+        .kind { font-size: 10.5pt; font-style: italic; color: #444; margin: 0.02in 0 0 1.2em; }
+        .numeric { margin: 0.06in 0 0.02in 1.2em; }
+        .numeric.correct { font-weight: 700; color: #15803d; }
         .exp { margin: 0.05in 0 0 1.2em; font-size: 10.5pt; color: #444; font-style: italic; }
         .qimg img { display: block; max-height: 3.2in; max-width: 100%; border: 1px solid #ccc; margin: 0.04in 0 0.06in; }
         /* 2026-06-09 PR1: tables inside HTML question prompts (e.g. ABO/Rh
@@ -6754,17 +6812,25 @@ function QuizPreviewDialog({
                       {renderQuizPrompt(q.question, (quiz as any).question_format)}
                     </span>
                     <QuizQuestionImage src={q.image} className="block my-2 ml-6 max-h-64 max-w-full rounded border border-border bg-white object-contain" />
+                    {questionKind(q) === "select_all" && (
+                      <div className="ml-6 text-[11px] italic text-muted-foreground" data-testid="quiz-preview-select-all">{SELECT_ALL_PROMPT}</div>
+                    )}
+                    {questionKind(q) === "numeric" && (
+                      <div className={`ml-6 mt-1 text-xs ${view === "key" ? "font-semibold text-green-700 dark:text-green-400" : ""}`} data-testid="quiz-preview-numeric">
+                        {view === "key" ? `Answer: ${numericKeyText(q)}` : `Answer: ______________ ${q.units ?? ""}`}
+                      </div>
+                    )}
                     <ul className="mt-1 ml-6 space-y-0.5 list-none">
                       {q.options.map((opt, oIdx) => {
                         const letter = String.fromCharCode(65 + oIdx);
-                        const isCorrect = view === "key" && q.correct_answer === letter;
+                        const isCorrect = view === "key" && (questionKind(q) === "select_all" ? optionIsKey(q, oIdx) : q.correct_answer === letter);
                         const display = opt.startsWith(`${letter}.`) ? opt : `${letter}. ${opt}`;
                         return (
                           <li
                             key={oIdx}
                             className={`text-xs ${isCorrect ? "font-semibold text-green-700 dark:text-green-400" : ""}`}
                           >
-                            <span className="inline-block w-4">{isCorrect ? "✓" : "○"}</span>
+                            <span className="inline-block w-4">{isCorrect ? "✓" : questionKind(q) === "select_all" ? "☐" : "○"}</span>
                             {display}
                           </li>
                         );
@@ -6838,11 +6904,13 @@ function EditQuizDialog({
       question: q.question,
       type: q.type || "multiple_choice",
       options: Array.isArray(q.options) ? q.options.map(String) : [],
-      correct_answer: q.correct_answer || "A",
+      correct_answer: q.type === "numeric" ? String(q.correct_answer ?? "") : (q.correct_answer || "A"),
       explanation: q.explanation || "",
       method_group_id: q.method_group_id ?? null,
       method_group_name: q.method_group_name ?? null,
       image: q.image ?? null,
+      // A numeric question's units and tolerance (B34, shared/quizQuestionTypes.ts).
+      ...(q.type === "numeric" ? { units: q.units ?? "", tolerance: q.tolerance ?? "", tolerance_type: q.tolerance_type === "percent" ? "percent" : "absolute" } : {}),
     }))
   ).questions);
   const [questions, setQuestions] = useState<QuizQuestion[]>(loadedQuestions);
@@ -6867,6 +6935,8 @@ function EditQuizDialog({
   const [submitting, setSubmitting] = useState(false);
   // Automatic retakes (shared/quizAutoRetake.ts): edited here, carried to a new quiz saved from this one.
   const [autoRetake, setAutoRetake] = useState<boolean>(Number((quiz as any).auto_retake) === 1);
+  // Shuffle answer choices (B34, shared/quizQuestionTypes.ts): edited here, carried to a new quiz saved from this one.
+  const [randomizeOptions, setRandomizeOptions] = useState<boolean>(Number((quiz as any).randomize_options) === 1);
   // The quiz's own passing score (100 for a quiz made before passing scores could be set); carried to a new quiz saved from this one.
   const [passScore, setPassScore] = useState<string>(String(passScoreOf(quiz as any)));
 
@@ -6915,10 +6985,8 @@ function EditQuizDialog({
     if (groups.length > 0 && selectedGroupIds.length === 0) return "Select at least one method group";
     if (questions.length === 0) return "Add at least one question";
     for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
-      if (!q.question.trim()) return `Question ${i + 1} is empty`;
-      if (q.options.length < 2) return `Question ${i + 1} needs at least 2 options`;
-      if (!q.correct_answer.trim()) return `Question ${i + 1} is missing a correct answer`;
+      const problem = builderQuestionProblem(questions[i], i + 1);
+      if (problem) return problem;
     }
     const pass = cleanPassScore(passScore);
     if (!pass.ok) return pass.error;
@@ -6945,6 +7013,7 @@ function EditQuizDialog({
           methodGroupId: selectedGroupIds.length === 1 ? selectedGroupIds[0] : null,
           questions,
           randomizeQuestions: !!(quiz as any).randomize_questions,
+          randomizeOptions,
           questionFormat: (quiz as any).question_format === "html" ? "html" : "plain",
           autoRetake,
           passScore: Number(passScore),
@@ -6993,17 +7062,9 @@ function EditQuizDialog({
     }
     // Reuse the same field validation as the source save path.
     for (let i = 0; i < subset.length; i++) {
-      const q = subset[i];
-      if (!q.question.trim()) {
-        toast({ title: "Cannot save", description: `Question ${i + 1} of the new quiz is empty`, variant: "destructive" });
-        return;
-      }
-      if (q.options.length < 2) {
-        toast({ title: "Cannot save", description: `Question ${i + 1} of the new quiz needs at least 2 options`, variant: "destructive" });
-        return;
-      }
-      if (!q.correct_answer.trim()) {
-        toast({ title: "Cannot save", description: `Question ${i + 1} of the new quiz is missing a correct answer`, variant: "destructive" });
+      const problem = builderQuestionProblem(subset[i], i + 1, " of the new quiz");
+      if (problem) {
+        toast({ title: "Cannot save", description: problem, variant: "destructive" });
         return;
       }
     }
@@ -7025,6 +7086,7 @@ function EditQuizDialog({
           methodGroupId: selectedGroupIds.length === 1 ? selectedGroupIds[0] : null,
           questions: renumbered,
           randomizeQuestions: !!(quiz as any).randomize_questions,
+          randomizeOptions,
           questionFormat: (quiz as any).question_format === "html" ? "html" : "plain",
           autoRetake,
           passScore: Number(passScore),
@@ -7129,30 +7191,16 @@ function EditQuizDialog({
                       <option key={g.id} value={g.id}>{questionGroupOption(g)}</option>
                     ))}
                   </select>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {q.options.map((opt, oIdx) => {
-                      const letter = String.fromCharCode(65 + oIdx);
-                      return (
-                        <div key={oIdx} className="flex items-center gap-1.5">
-                          <input
-                            type="radio"
-                            name={`edit-correct-${qIdx}`}
-                            checked={q.correct_answer === letter}
-                            onChange={() => updateQuestion(qIdx, { correct_answer: letter })}
-                            className="h-3.5 w-3.5"
-                            aria-label={`Correct answer ${letter}`}
-                          />
-                          <Input
-                            placeholder={`${letter}. option text`}
-                            value={opt}
-                            onChange={e => updateOption(qIdx, oIdx, e.target.value)}
-                            className="text-xs h-7"
-                            data-testid={`quiz-edit-option-${qIdx}-${oIdx}`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
+                  {/* The answer type and its answer (B34, client/src/components/QuizQuestionKinds.tsx). A multiple choice
+                      option keeps its test id, quiz-edit-option-<question>-<option>. */}
+                  <QuizQuestionAnswerEditor
+                    q={q}
+                    qIdx={qIdx}
+                    radioName={`edit-correct-${qIdx}`}
+                    onChange={patch => updateQuestion(qIdx, patch as Partial<QuizQuestion>)}
+                    onOptionChange={(oIdx, value) => updateOption(qIdx, oIdx, value)}
+                    testIdPrefix="quiz-edit"
+                  />
                   <Textarea
                     placeholder="Explanation (shown after the question is answered)"
                     value={q.explanation}
@@ -7179,6 +7227,17 @@ function EditQuizDialog({
               <span>
                 <span className="font-medium">{AUTO_RETAKE_LABEL}</span>
                 <span className="block text-[10px] text-muted-foreground">{AUTO_RETAKE_HELP} It applies to attempts taken from now on.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-xs cursor-pointer">
+              <Checkbox
+                checked={randomizeOptions}
+                onCheckedChange={(v) => setRandomizeOptions(v === true)}
+                data-testid="quiz-edit-shuffle-choices"
+              />
+              <span>
+                <span className="font-medium">{SHUFFLE_CHOICES_LABEL}</span>
+                <span className="block text-[10px] text-muted-foreground">{SHUFFLE_CHOICES_HELP}</span>
               </span>
             </label>
           </div>

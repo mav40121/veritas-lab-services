@@ -144,6 +144,9 @@ import { autoRetakeFlag, isAutoRetake, hideKeyOnReview } from "@shared/quizAutoR
 import { gradeQuizAnswers, unansweredMessage } from "@shared/quizGrading";
 import { cleanPassScore, passScoreOf, recordedPassScore } from "@shared/quizPassScore";
 import { withUniqueQuestionIds } from "@shared/quizQuestionIds";
+import { choiceShuffleFlag, isChoiceShuffle, normalizeQuizQuestion, questionKind, quizQuestionsProblem, shownType, takeViewQuestion } from "@shared/quizQuestionTypes";
+import { parseQuizKeyVisibility, QUIZ_KEY_VISIBILITY_CHOICES, QUIZ_KEY_VISIBILITY_TITLE, quizKeyVisibilityLabel } from "@shared/quizKeyVisibility";
+import { assessmentReader, labQuizKeyVisibility, quizKeyShownToPerson, quizResultsForReader, seesFullQuizKey } from "./quizKeyVisibility";
 import { quizQuestionIdAudit, repairQuizQuestionIds } from "./quizQuestionIdRepair";
 import { voidTarget, applyVoid } from "./quizAttemptVoid";
 import { certificateExtras } from "./veritalabRegistry";
@@ -11407,9 +11410,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!quiz) return res.status(404).json({ error: "Quiz not found" });
 
       const parsed = JSON.parse(quiz.questions || "[]");
-      let display = parsed.map((q: any) => ({
-        id: q.id, question: q.question, type: q.type, options: q.options, image: q.image ?? null,
-      }));
+      // No correct answer, explanation or tolerance (shared/quizQuestionTypes.ts takeViewQuestion); a quiz that shuffles answer
+      // choices sends each question's order as option_order, so every choice keeps its letter.
+      const shuffleChoices = isChoiceShuffle(quiz) ? (n: number) => (require("crypto") as typeof import("crypto")).randomInt(0, n) : undefined;
+      let display = parsed.map((q: any) => takeViewQuestion(q, shuffleChoices));
       if (quiz.randomize_questions === 1 || quiz.randomize_questions === true) {
         const arr = [...display];
         for (let i = arr.length - 1; i > 0; i--) {
@@ -11424,6 +11428,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         title: quiz.title || quiz.method_group_name,
         question_format: quiz.question_format || "plain",
         randomize_questions: quiz.randomize_questions || 0,
+        randomize_options: isChoiceShuffle(quiz) ? 1 : 0,
         pass_score: passScoreOf(quiz),
         status: assn.status,
         questions: display,
@@ -11540,12 +11545,22 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // Return the scored result with question explanations so the tech
       // can see what they got right/wrong. On a quiz set to retake automatically, a failed attempt's review leaves out the
       // correct answers and explanations (Michael Q3 = 1), so the next attempt can't be passed by copying the key.
-      const hideKey = hideKeyOnReview(isAutoRetake(quiz), passed);
+      const autoHide = hideKeyOnReview(isAutoRetake(quiz), passed);
+      // What staff see after a quiz attempt (BUG-207, shared/quizKeyVisibility.ts): unless the person edits VeritaComp in this lab,
+      // the lab's setting decides, judged after this attempt is stored (the retake rule reads it as the latest attempt). Hidden: no
+      // correct answer or tolerance, and no explanation on a question they missed.
+      const labKey = seesFullQuizKey(sqlite, labId, req.staffPortalUserId) ? null : quizKeyShownToPerson(sqlite, labId, quiz.id, employeeId);
+      const labHide = !!labKey && !labKey.shown;
+      const hideKey = autoHide || labHide;
       const fullQs = questions.map((q: any, qi: number) => {
         const ga = byQuestion[qi];
         return {
-          id: q.id, question: q.question, options: q.options, image: q.image ?? null,
-          ...(hideKey ? {} : { correct_answer: q.correct_answer, explanation: q.explanation }),
+          id: q.id, question: q.question, type: shownType(q), options: q.options, image: q.image ?? null,
+          // A numeric question's units are part of the question; its tolerance is part of the key (shared/quizQuestionTypes.ts).
+          ...(questionKind(q) === "numeric" ? { units: q.units ?? "" } : {}),
+          ...(hideKey ? {} : { correct_answer: q.correct_answer }),
+          ...(autoHide || (labHide && ga?.correct !== true) ? {} : { explanation: q.explanation }),
+          ...(!hideKey && questionKind(q) === "numeric" ? { tolerance: q.tolerance, tolerance_type: q.tolerance_type } : {}),
           selected_answer: ga?.selected_answer, was_correct: ga?.correct,
         };
       });
@@ -11559,6 +11574,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         questions: fullQs,
         already_completed: false,
         key_hidden: hideKey,
+        key_hidden_reason: autoHide ? "auto_retake" : labHide ? labKey!.setting : null,
         next_attempt: next ? { assignment_id: next.id, attempt_no: next.attempt_no } : null,
       });
     } catch (err: any) {
@@ -26420,7 +26436,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // quiz the owner authored in OTHER programs/labs (cross-lab bleed for a
     // multi-lab owner or seat user); program_id already scopes to this program.
     const quizzes = (db as any).$client.prepare(
-      "SELECT id, user_id, program_id, method_group_id, method_group_name, title, method_group_ids, randomize_questions, question_format, auto_retake, pass_score, created_at FROM competency_quizzes WHERE program_id = ? OR user_id = 0"
+      "SELECT id, user_id, program_id, method_group_id, method_group_name, title, method_group_ids, randomize_questions, randomize_options, question_format, auto_retake, pass_score, created_at FROM competency_quizzes WHERE program_id = ? OR user_id = 0"
     ).all(req.params.id);
     res.json(quizzes);
   });
@@ -26431,20 +26447,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const dataUserId = req.ownerUserId ?? req.user.userId;
     const program = userCanAccessLabRow('competency_programs', req.params.id, req);
     if (!program) return res.status(404).json({ error: "Program not found" });
-    const { methodGroupId, methodGroupName, methodGroupIds, title, questions, randomizeQuestions, questionFormat, autoRetake, passScore } = req.body;
+    const { methodGroupId, methodGroupName, methodGroupIds, title, questions, randomizeQuestions, randomizeOptions, questionFormat, autoRetake, passScore } = req.body;
     if (!questions || !Array.isArray(questions)) return res.status(400).json({ error: "questions array required" });
     // The passing score is the laboratory's (shared/quizPassScore.ts): a new quiz needs one, and none is filled in for it.
     const pass = cleanPassScore(passScore);
     if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
     // Validate question shape so we fail fast at the boundary instead of
     // exploding later in the scoring path (POST /quiz-results expects
-    // every question to have id, options[], correct_answer).
+    // every question to have id, options[], correct_answer). Each question's kind decides what it needs
+    // (shared/quizQuestionTypes.ts); multiple choice keeps the rule it always had, word for word.
+    const questionProblem = quizQuestionsProblem(questions);
+    if (questionProblem) return res.status(400).json({ error: questionProblem, code: "QUIZ_QUESTION_INVALID" });
     for (const q of questions) {
-      if (!q || typeof q.id !== "string" || typeof q.question !== "string" ||
-          !Array.isArray(q.options) || q.options.length < 2 ||
-          typeof q.correct_answer !== "string") {
-        return res.status(400).json({ error: "each question requires id, question, options[], correct_answer" });
-      }
       // Optional per-question competency-module tag. method_group_id binds
       // the question to a row in this program's competency_method_groups
       // table; method_group_name is a denormalized snapshot so the tag
@@ -26471,9 +26485,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const qFormat = questionFormat === "html" ? "html" : "plain";
     // Automatic retakes (shared/quizAutoRetake.ts), off unless asked for.
     const autoRetakeOn = autoRetakeFlag(autoRetake, 0);
+    // Shuffle answer choices (shared/quizQuestionTypes.ts), off unless asked for.
+    const shuffleChoicesOn = choiceShuffleFlag(randomizeOptions, 0);
     const now = new Date().toISOString();
     const result = (db as any).$client.prepare(
-      "INSERT INTO competency_quizzes (user_id, program_id, method_group_id, method_group_name, title, method_group_ids, created_by_user_id, questions, randomize_questions, question_format, auto_retake, pass_score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO competency_quizzes (user_id, program_id, method_group_id, method_group_name, title, method_group_ids, created_by_user_id, questions, randomize_questions, randomize_options, question_format, auto_retake, pass_score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(
       dataUserId,
       parseInt(req.params.id),
@@ -26482,8 +26498,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       title || null,
       mgIdsJson,
       req.user.userId,
-      JSON.stringify(withUniqueQuestionIds(questions).questions), // every id unique (shared/quizQuestionIds.ts)
+      // every id unique (shared/quizQuestionIds.ts); a select-all key and a numeric question stored in one form (quizQuestionTypes.ts)
+      JSON.stringify(withUniqueQuestionIds(questions.map(normalizeQuizQuestion)).questions),
       randomizeFlag,
+      shuffleChoicesOn,
       qFormat,
       autoRetakeOn,
       pass.value,
@@ -26503,6 +26521,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       method_group_ids: mgIdsJson ? JSON.parse(mgIdsJson) : null,
       title: title || null,
       randomize_questions: randomizeFlag,
+      randomize_options: shuffleChoicesOn,
       question_format: qFormat,
       auto_retake: autoRetakeOn,
       pass_score: pass.value,
@@ -26572,13 +26591,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // with crypto-strength entropy). The scoring path keys answers by
     // question.id, NOT by display index, so shuffled order does not break
     // grading. Verify script: scripts/verify-quiz-randomization.js.
-    let displayQuestions = parsedQuestions.map((q: any) => ({
-      id: q.id,
-      question: q.question,
-      type: q.type,
-      options: q.options,
-      image: q.image ?? null,
-    }));
+    // takeViewQuestion (shared/quizQuestionTypes.ts) leaves out every type's key: correct answer, explanation and a numeric
+    // question's tolerance. A quiz that shuffles answer choices sends each question's order as option_order.
+    const shuffleChoices = isChoiceShuffle(quiz) ? (n: number) => (require("crypto") as typeof import("crypto")).randomInt(0, n) : undefined;
+    let displayQuestions = parsedQuestions.map((q: any) => takeViewQuestion(q, shuffleChoices));
     if (quiz.randomize_questions === 1 || quiz.randomize_questions === true) {
       // Fisher-Yates shuffle using crypto.getRandomValues / crypto.randomInt.
       // Math.random() would also work for display order, but crypto is the
@@ -26627,12 +26643,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // post-hoc), only DELETE is blocked.
   app.put("/api/veritacomp/quizzes/:id", authMiddleware, requireWriteAccess, requireModuleEdit('veritacomp'), (req: any, res) => {
     if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
-    const quiz = (db as any).$client.prepare("SELECT id, user_id, randomize_questions, question_format, auto_retake, pass_score FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
+    const quiz = (db as any).$client.prepare("SELECT id, user_id, randomize_questions, randomize_options, question_format, auto_retake, pass_score FROM competency_quizzes WHERE id = ?").get(req.params.id) as any;
     if (!quiz) return res.status(404).json({ error: "Quiz not found" });
     if (quiz.user_id === 0) return res.status(403).json({ error: "Cannot edit a system-default quiz" });
     const owned = userCanAccessLabRow('competency_quizzes', req.params.id, req);
     if (!owned) return res.status(404).json({ error: "Quiz not found" });
-    const { title, methodGroupId, methodGroupName, methodGroupIds, questions, randomizeQuestions, questionFormat, autoRetake, passScore } = req.body || {};
+    const { title, methodGroupId, methodGroupName, methodGroupIds, questions, randomizeQuestions, randomizeOptions, questionFormat, autoRetake, passScore } = req.body || {};
     if (!questions || !Array.isArray(questions)) return res.status(400).json({ error: "questions array required" });
     // The passing score (shared/quizPassScore.ts): left out of the body, the quiz keeps its own (BUG-055's rule); sent, it must
     // be a whole percent 1-100. It grades attempts taken from now on; an attempt on file keeps the score it was graded at.
@@ -26642,12 +26658,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
       passScoreStored = pass.value;
     }
+    // Each question's kind decides what it needs (shared/quizQuestionTypes.ts); multiple choice keeps the rule it always had.
+    const questionProblem = quizQuestionsProblem(questions);
+    if (questionProblem) return res.status(400).json({ error: questionProblem, code: "QUIZ_QUESTION_INVALID" });
     for (const q of questions) {
-      if (!q || typeof q.id !== "string" || typeof q.question !== "string" ||
-          !Array.isArray(q.options) || q.options.length < 2 ||
-          typeof q.correct_answer !== "string") {
-        return res.status(400).json({ error: "each question requires id, question, options[], correct_answer" });
-      }
       // Optional per-question competency-module tag. method_group_id binds
       // the question to a row in this program's competency_method_groups
       // table; method_group_name is a denormalized snapshot so the tag
@@ -26676,15 +26690,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       : (questionFormat === "html" ? "html" : "plain");
     // The same rule for automatic retakes: left out of the body, it keeps the quiz's own setting.
     const autoRetakeOn = autoRetakeFlag(autoRetake, quiz.auto_retake);
+    const shuffleChoicesOn = choiceShuffleFlag(randomizeOptions, quiz.randomize_options);
     (db as any).$client.prepare(
-      "UPDATE competency_quizzes SET title = ?, method_group_id = ?, method_group_name = ?, method_group_ids = ?, questions = ?, randomize_questions = ?, question_format = ?, auto_retake = ?, pass_score = ? WHERE id = ?"
+      "UPDATE competency_quizzes SET title = ?, method_group_id = ?, method_group_name = ?, method_group_ids = ?, questions = ?, randomize_questions = ?, randomize_options = ?, question_format = ?, auto_retake = ?, pass_score = ? WHERE id = ?"
     ).run(
       title || null,
       methodGroupId || null,
       methodGroupName || null,
       mgIdsJson,
-      JSON.stringify(withUniqueQuestionIds(questions).questions), // every id unique (shared/quizQuestionIds.ts)
+      // every id unique (shared/quizQuestionIds.ts); a select-all key and a numeric question stored in one form (quizQuestionTypes.ts)
+      JSON.stringify(withUniqueQuestionIds(questions.map(normalizeQuizQuestion)).questions),
       randomizeFlag,
+      shuffleChoicesOn,
       qFormat,
       autoRetakeOn,
       passScoreStored,
@@ -26697,6 +26714,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       method_group_name: methodGroupName || null,
       method_group_ids: mgIdsJson ? JSON.parse(mgIdsJson) : null,
       randomize_questions: randomizeFlag,
+      randomize_options: shuffleChoicesOn,
       question_format: qFormat,
       auto_retake: autoRetakeOn,
       pass_score: passScoreOf({ pass_score: passScoreStored }),
@@ -26916,6 +26934,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         questions = (Array.isArray(parsed) ? parsed : []).map((q: any) => ({
           id: q.id, question: q.question, options: Array.isArray(q.options) ? q.options : [], correct_answer: q.correct_answer,
           explanation: q.explanation ?? null, image: q.image ?? null, method_group_name: q.method_group_name ?? null,
+          // The question's kind and a numeric question's units and tolerance (shared/quizQuestionTypes.ts), to show each answer.
+          ...(q.type ? { type: q.type } : {}),
+          ...(questionKind(q) === "numeric" ? { units: q.units ?? "", tolerance: q.tolerance ?? 0, tolerance_type: q.tolerance_type ?? "absolute" } : {}),
         }));
       } catch { questions = []; }
     }
@@ -27174,7 +27195,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
        WHERE qr.assessment_id = ?
        ORDER BY qr.created_at DESC`
     ).all(req.params.id);
-    res.json(results);
+    // What staff see after a quiz attempt (BUG-207): someone who doesn't edit VeritaComp in the record's lab gets the key only as the
+    // lab's setting allows (server/quizKeyVisibility.ts).
+    const sqliteQ = (db as any).$client;
+    res.json(quizResultsForReader(sqliteQ, results as any[], { ...assessmentReader(sqliteQ, req.params.id), userId: req.userId }));
   });
 
   // GET /api/labs/:labId/competency/assessments/:id/pdf
@@ -27202,6 +27226,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
        JOIN competency_quizzes q ON qr.quiz_id = q.id
        WHERE qr.assessment_id = ?`
     ).all(assessment.id);
+    // What staff see after a quiz attempt (BUG-207): a Staff login's own record prints the key only as the lab's setting allows.
+    const quizResultsShown = quizResultsForReader((db as any).$client, quizResults, { ...assessmentReader((db as any).$client, assessment.id), userId: req.userId });
     const compLab = (db as any).$client.prepare("SELECT id, lab_name, clia_number, primary_regime FROM labs WHERE id = ?").get(req.scope.labId) as any;
     const labName = compLab?.lab_name || "Clinical Laboratory";
     const cliaForComp = compLab?.clia_number || undefined;
@@ -27214,7 +27240,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
          WHERE assessment_id = ?
          ORDER BY element_number, created_at`
       ).all(assessment.id);
-      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults, cliaNumber: cliaForComp, elementDocuments, primaryRegime: compLab?.primary_regime }, licenseCtxFromReq(req));
+      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults: quizResultsShown, cliaNumber: cliaForComp, elementDocuments, primaryRegime: compLab?.primary_regime }, licenseCtxFromReq(req));
       const safeName = assessment.employee_name.replace(/[^a-zA-Z0-9_\- ]/g, "").trim();
       const date = labToday();
       const typeLabel = assessment.program_record_kind === "evaluation" ? "Evaluation" : assessment.program_type === "technical" ? "Technical" : assessment.program_type === "waived" ? "Waived" : "NonTechnical";
@@ -27740,7 +27766,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       cliaForComp = compUserRow?.clia_number || undefined;
     }
     try {
-      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults, cliaNumber: cliaForComp }, licenseCtxFromReq(req));
+      const pdfBuffer = await generateCompetencyPDF({ assessment, items: withChecklistImages((db as any).$client, items), methodGroups, checklistItems: withChecklistImages((db as any).$client, checklistItems), labName, quizResults: quizResultsForReader((db as any).$client, quizResults, { ...assessmentReader((db as any).$client, assessment.id), userId: req.userId }), cliaNumber: cliaForComp }, licenseCtxFromReq(req));
       const safeName = assessment.employee_name.replace(/[^a-zA-Z0-9_\- ]/g, "").trim();
       const date = labToday();
       const typeLabel = assessment.program_record_kind === "evaluation" ? "Evaluation" : assessment.program_type === "technical" ? "Technical" : assessment.program_type === "waived" ? "Waived" : "NonTechnical";
@@ -27817,7 +27843,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         methodGroups,
         checklistItems: withChecklistImages((db as any).$client, checklistItems),
         labName,
-        quizResults,
+        // What staff see after a quiz attempt (BUG-207): the key only as the lab's setting allows, for anyone who doesn't edit VeritaComp.
+        quizResults: quizResultsForReader((db as any).$client, quizResults, { ...assessmentReader((db as any).$client, assessment.id), userId: req.userId }),
         cliaNumber: compUserRow2?.clia_number || undefined,
       }, licenseCtxFromReq(req));
 
@@ -31800,6 +31827,38 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
     const body: EmployeeDueEmailResponse = { ...after, leadChoices: [...EMPLOYEE_DUE_LEAD_DAYS], canEdit: true, reach: employeeDueEmailReach(sqlite, labId) };
     res.json(body);
+  });
+
+  // GET/PUT /api/labs/:labId/competency/quiz-answer-visibility (BUG-207, owner decision 2026-12-07; shared/quizKeyVisibility.ts,
+  // server/quizKeyVisibility.ts): what staff see after a quiz attempt. Empty reads as option 1 (correct answers hidden while a retake
+  // remains), every lab's default. Any member reads it. Only the lab's owner or an admin changes it, as the neighbouring VeritaComp lab
+  // settings (non-technical frequency, due-date emails); Veritas support can't, as for the due-date emails. Each change is audited.
+  app.get("/api/labs/:labId/competency/quiz-answer-visibility", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    const canEdit = !req.scope?.viaVlsSupport && canManageLabMembers(req.scope);
+    res.json({ value: labQuizKeyVisibility((db as any).$client, req.scope.labId), choices: QUIZ_KEY_VISIBILITY_CHOICES, canEdit });
+  });
+  app.put("/api/labs/:labId/competency/quiz-answer-visibility", authMiddleware, labScopeMiddleware, requireWriteAccess, (req: any, res) => {
+    if (!hasCompetencyAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaComp™ subscription required" });
+    if (req.scope?.viaVlsSupport || !canManageLabMembers(req.scope)) {
+      return res.status(403).json({ error: "Only the lab's owner or an admin can change what staff see after a quiz attempt.", code: "OWNER_OR_ADMIN_ONLY" });
+    }
+    const parsed = parseQuizKeyVisibility(req.body?.value);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error, code: "BAD_VALUE" });
+    const labId = req.scope.labId;
+    const sqlite = (db as any).$client;
+    const stored = (sqlite.prepare("SELECT quiz_key_visibility FROM labs WHERE id = ?").get(labId) as any)?.quiz_key_visibility ?? null;
+    const before = labQuizKeyVisibility(sqlite, labId);
+    if (parsed.value !== before || stored == null) {
+      sqlite.prepare("UPDATE labs SET quiz_key_visibility = ? WHERE id = ?").run(parsed.value, labId);
+      logAudit({
+        userId: req.userId, ownerUserId: req.scope.lab?.owner_user_id ?? req.userId, module: "veritacomp", action: "update",
+        entityType: "competency_quiz_key_visibility", entityId: String(labId),
+        entityLabel: `${QUIZ_KEY_VISIBILITY_TITLE}: ${quizKeyVisibilityLabel(parsed.value)}`,
+        before: { quiz_key_visibility: stored, reads_as: before }, after: { quiz_key_visibility: parsed.value }, ipAddress: req.ip,
+      });
+    }
+    res.json({ value: parsed.value, choices: QUIZ_KEY_VISIBILITY_CHOICES, canEdit: true });
   });
 
   // Method groups (2026-10-14, Michael Q166/Q168 = 1): the lab's one list of which analyzers share a competency. Every
@@ -39366,12 +39425,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // A loaded quiz carries the laboratory's own passing score, taken from its source; none is filled in (shared/quizPassScore.ts).
     const pass = cleanPassScore(passScore);
     if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
+    // Each question's kind decides what it needs (shared/quizQuestionTypes.ts); multiple choice keeps the rule it always had.
+    const questionProblem = quizQuestionsProblem(questions);
+    if (questionProblem) return res.status(400).json({ error: questionProblem, code: "QUIZ_QUESTION_INVALID" });
     for (const q of questions) {
-      if (!q || typeof q.id !== "string" || typeof q.question !== "string" ||
-          !Array.isArray(q.options) || q.options.length < 2 ||
-          typeof q.correct_answer !== "string") {
-        return res.status(400).json({ error: "each question requires id, question, options[], correct_answer" });
-      }
       // Optional per-question competency-module tag. method_group_id binds
       // the question to a row in this program's competency_method_groups
       // table; method_group_name is a denormalized snapshot so the tag
@@ -39403,7 +39460,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       title || null,
       mgIdsJson,
       0, // 0 = uploaded by admin (no specific user session)
-      JSON.stringify(withUniqueQuestionIds(questions).questions), // every id unique (shared/quizQuestionIds.ts)
+      // every id unique (shared/quizQuestionIds.ts); a select-all key and a numeric question stored in one form (quizQuestionTypes.ts)
+      JSON.stringify(withUniqueQuestionIds(questions.map(normalizeQuizQuestion)).questions),
       pass.value,
       now,
     );
@@ -39454,12 +39512,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!pass.ok) return res.status(400).json({ error: pass.error, code: "PASS_SCORE_REQUIRED" });
       passScoreStored = pass.value;
     }
+    // Each question's kind decides what it needs (shared/quizQuestionTypes.ts); multiple choice keeps the rule it always had.
+    const questionProblem = quizQuestionsProblem(questions);
+    if (questionProblem) return res.status(400).json({ error: questionProblem, code: "QUIZ_QUESTION_INVALID" });
     for (const q of questions) {
-      if (!q || typeof q.id !== "string" || typeof q.question !== "string" ||
-          !Array.isArray(q.options) || q.options.length < 2 ||
-          typeof q.correct_answer !== "string") {
-        return res.status(400).json({ error: "each question requires id, question, options[], correct_answer" });
-      }
       if (q.method_group_id != null && typeof q.method_group_id !== "number") {
         return res.status(400).json({ error: "question.method_group_id must be a number when present" });
       }
@@ -39480,7 +39536,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       methodGroupId || null,
       methodGroupName || null,
       mgIdsJson,
-      JSON.stringify(withUniqueQuestionIds(questions).questions), // every id unique (shared/quizQuestionIds.ts)
+      // every id unique (shared/quizQuestionIds.ts); a select-all key and a numeric question stored in one form (quizQuestionTypes.ts)
+      JSON.stringify(withUniqueQuestionIds(questions.map(normalizeQuizQuestion)).questions),
       passScoreStored,
       req.params.id,
     );

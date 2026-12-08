@@ -134,6 +134,16 @@ jobs:
         # Redington 2026-11-11: an editor sees every attempt's score and answers, a Staff login only their own; Assign a retake after a fail
         # makes attempt 2, refused after a pass or while an attempt is open; the failed attempt stays as it was; nothing crosses labs.
         run: npm run test:quiz-results-retake
+      - name: Run VeritaComp quiz question types integration test
+        # B34 2026-12-07: a quiz takes multiple choice, true or false, select all that apply and numeric answers with a tolerance; the
+        # answer key never reaches a staff login before submitting, for any type; select all is right only on the exact set; numeric
+        # inside, at and outside the tolerance (absolute and percent); a retake; only editors create; an older quiz and its attempt unchanged.
+        run: npm run test:quiz-question-types
+      - name: Run VeritaComp quiz answer key visibility integration test
+        # BUG-207 2026-12-07: "What staff see after a quiz attempt", a lab setting (default: hidden while a retake remains; never; every
+        # attempt). The submit response, the record's quiz-results and the competency PDF for a Staff login under each value, before and
+        # after passing and with no retake left; editors always see the key; only the owner or an admin changes it, audited.
+        run: npm run test:quiz-key-visibility
       - name: Run VeritaQA admin load integration test
         # SCAHC 2026-11-12 (Q304 = 1): a client's indicator plan loads into its VeritaQA by owner account; a wrong account writes nothing;
         # a dry run writes nothing; a rerun adds nothing; nothing the account already has is changed.

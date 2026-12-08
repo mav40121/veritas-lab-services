@@ -2153,6 +2153,9 @@ const compQuizNewCols: [string, string][] = [
   // 2026-11-18 (Redington, Michael Q3 = 1; shared/quizAutoRetake.ts): a failed attempt on a staff login opens the next attempt
   // at once, and that attempt's review leaves out the correct answers. Off by default.
   ["auto_retake", "INTEGER DEFAULT 0"],
+  // 2026-12-07 (B34; shared/quizQuestionTypes.ts): "Shuffle answer choices". Each take shows the choices of multiple choice and
+  // select-all questions in a new order, sent as option_order so every choice keeps its letter. Off by default.
+  ["randomize_options", "INTEGER DEFAULT 0"],
   // 2026-06-09: signal that the `questions[].question` field may contain
   // HTML (sanitized client-side via DOMPurify). Lets the player render
   // inline tables (e.g., ABO/Rh forward/reverse reaction grids) instead of
@@ -2726,6 +2729,9 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_lab_members_token ON la
   // notice goes, 30, 60 or 90 days; NULL = 30.
   ensure("competency_employee_emails", "ALTER TABLE labs ADD COLUMN competency_employee_emails INTEGER");
   ensure("competency_employee_lead_days", "ALTER TABLE labs ADD COLUMN competency_employee_lead_days INTEGER");
+  // VeritaComp: what staff see after a quiz attempt (BUG-207, owner decision 2026-12-07; shared/quizKeyVisibility.ts).
+  // 'while_retake_remains', 'never' or 'always'; NULL reads as 'while_retake_remains', the default for every lab, existing ones too.
+  ensure("quiz_key_visibility", "ALTER TABLE labs ADD COLUMN quiz_key_visibility TEXT");
   // VeritaStock tissue record retention (Michael 2026-11-22, Decision 11 = 1, parking lot #115): the lab's own period in whole years
   // after a unit's final disposition, set once on the Tissue page (shared/tissueRules.ts tissueRetention). NULL = not set, which is
   // every lab until it sets one; VeritaStock never supplies a number (21 CFR 1271.15(d)). Keep-until dates are worked out when read.

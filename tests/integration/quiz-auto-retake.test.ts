@@ -63,6 +63,9 @@ async function main() {
     const OWNER = await register("Owner"), EDITOR = await register("Editor"), SAM = await register("Sam"), ZED = await register("Zed"), GUS = await register("Gus");
     const labA = Number((await (await fetch(base + "/api/admin/provision-demo-lab", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret: ADMIN, ownerEmail: OWNER.email, labName: "Made-up Auto Retake Lab", plan: "hospital" }) })).json()).labId);
     const L = `/api/labs/${labA}`;
+    // This test pins the quiz's own automatic-retake rule, so its lab shows the key after every attempt (BUG-207 option 3, the
+    // behaviour before that setting); the lab setting's own rules are pinned in tests/integration/quiz-key-visibility.test.ts.
+    sqlite.prepare("UPDATE labs SET quiz_key_visibility = 'always' WHERE id = ?").run(labA);
     await call("POST", `${L}/staff/lab`, { labName: "Made-up Auto Retake Lab", cliaNumber: "11D7654393", accreditationBody: "CLIA_ONLY", complexity: "moderate" }, OWNER.token);
     const person = async (last: string, first: string) =>
       Number((await call("POST", `${L}/staff/employees`, { lastName: last, firstName: first, highestComplexity: "M", performsTesting: true, hireDate: "2019-03-01" }, OWNER.token)).j.id);

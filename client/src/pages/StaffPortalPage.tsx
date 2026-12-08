@@ -29,10 +29,13 @@ import { AddendaView } from "@/components/AddendaView";
 import { WaivedSpecimenRows } from "@/components/WaivedSpecimenRows";
 import type { WaivedSpecimen } from "@shared/competencyWaivedSpecimens";
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
-import { shownOptions, optionIndexFor } from "@shared/quizOptions";
+import { shownOptions } from "@shared/quizOptions";
+import { isAnswerOf, optionChosen, optionIsKey, orderedChoices, questionKind, selectAllVerdict } from "@shared/quizQuestionTypes";
+import { QuizKindAnswerInput, QuizNumericReview, usesKindInput } from "@/components/QuizQuestionKinds";
+import { keyHiddenLine, type QuizKeyVisibility } from "@shared/quizKeyVisibility";
 import { voidedLine } from "@shared/quizAttemptVoid";
 import { nextAttemptLine } from "@shared/quizAutoRetake";
-import { isChoiceOf, unansweredMessage } from "@shared/quizGrading";
+import { unansweredMessage } from "@shared/quizGrading";
 import { passScoreText } from "@shared/quizPassScore";
 import { clearAuth } from "@/lib/auth";
 import { useAuth } from "@/components/AuthContext";
@@ -1985,7 +1988,9 @@ interface PortalQuizTakePayload {
   // The quiz's passing score (shared/quizPassScore.ts).
   pass_score: number;
   status: "assigned" | "completed";
-  questions: Array<{ id: string; question: string; type?: string; options: string[]; image?: string | null }>;
+  // No key of any kind (shared/quizQuestionTypes.ts takeViewQuestion): a numeric question brings its units, and a quiz that
+  // shuffles answer choices brings each question's option_order.
+  questions: Array<{ id: string; question: string; type?: string; options: string[]; image?: string | null; units?: string; option_order?: number[] }>;
 }
 interface PortalQuizResultPayload {
   id: number;
@@ -1999,12 +2004,19 @@ interface PortalQuizResultPayload {
   // Automatic retakes (shared/quizAutoRetake.ts): the correct answers left out of a failed attempt's review, and the attempt
   // that opened by itself.
   key_hidden?: boolean;
+  // Why the key is left out: "auto_retake", or the lab's setting (shared/quizKeyVisibility.ts, BUG-207).
+  key_hidden_reason?: QuizKeyVisibility | "auto_retake" | null;
   next_attempt?: { assignment_id: number; attempt_no: number } | null;
   questions: Array<{
     id: string;
     question: string;
+    type?: string;
     options: string[];
     image?: string | null;
+    // A numeric question (shared/quizQuestionTypes.ts): units always; the tolerance only with the key.
+    units?: string;
+    tolerance?: number;
+    tolerance_type?: string;
     correct_answer: string;
     explanation?: string;
     selected_answer?: string;
@@ -2069,7 +2081,7 @@ function StaffPortalQuizzesView({
     if (!signature.trim()) { setSubmitError("Type your name to sign before submitting."); return; }
     // A question counts as answered only when its pick is one of its own choices (shared/quizGrading.ts); the server refuses
     // an attempt otherwise (QUIZ_UNANSWERED) and names the questions.
-    const missing = taking.questions.map((q, i) => (isChoiceOf(q, answers[q.id]) ? 0 : i + 1)).filter(Boolean);
+    const missing = taking.questions.map((q, i) => (isAnswerOf(q, answers[q.id]) ? 0 : i + 1)).filter(Boolean);
     if (missing.length) {
       setSubmitError(unansweredMessage(missing));
       return;
@@ -2129,7 +2141,8 @@ function StaffPortalQuizzesView({
             )}
             {result.key_hidden && (
               <div className="text-xs text-muted-foreground mt-1" data-testid="sp-quiz-key-hidden">
-                The questions you missed are marked. The correct answers aren't shown, because this quiz gives you another attempt right away.
+                {/* Why: a quiz that retakes automatically, or the lab's "What staff see after a quiz attempt" (BUG-207). */}
+                {keyHiddenLine(result.key_hidden_reason ?? "auto_retake")}
               </div>
             )}
             {result.next_attempt && (
@@ -2152,13 +2165,16 @@ function StaffPortalQuizzesView({
               <div key={q.id} className="border border-border rounded p-3 bg-card" data-testid="sp-quiz-review-question" data-correct={q.was_correct ? "true" : "false"}>
                 <div className="text-xs font-semibold mb-1">Q{qi + 1}: {renderPrompt(q.question, result.question_format)}</div>
                 <QuizQuestionImage src={q.image} className="my-1 max-h-48 max-w-full rounded border border-border bg-white object-contain" />
+                {questionKind(q) === "numeric" && <QuizNumericReview q={q} answer={q.selected_answer} correct={q.was_correct} keyHidden={!!result.key_hidden} />}
+                {questionKind(q) === "select_all" && <div className="text-[11px] text-muted-foreground mb-0.5" data-testid="sp-quiz-select-all-verdict">{selectAllVerdict(q.was_correct)}</div>}
                 <div className="space-y-0.5 text-xs">
                   {shownOptions(q.options).map(({ text: opt, index }) => {
                     // The key and the answer name an option by position (shared/quizOptions.ts); an answer saved before
-                    // 2026-11-18 held the option's first character, which optionIndexFor still reads. With the key left out
-                    // (automatic retakes), only the person's own pick is marked, right or wrong, from was_correct.
-                    const isSel = optionIndexFor(q.options, q.selected_answer) === index;
-                    const isCorrect = result.key_hidden ? isSel && !!q.was_correct : optionIndexFor(q.options, q.correct_answer) === index;
+                    // 2026-11-18 held the option's first character, which optionIndexFor still reads; a select-all answer is a
+                    // set of positions (shared/quizQuestionTypes.ts). With the key left out (automatic retakes), only the
+                    // person's own picks are marked, right only when the whole question was right (was_correct).
+                    const isSel = optionChosen(q, q.selected_answer, index);
+                    const isCorrect = result.key_hidden ? isSel && !!q.was_correct : optionIsKey(q, index);
                     return (
                       <div key={index} className={`px-1 py-0.5 rounded ${isSel && isCorrect ? "bg-emerald-100 dark:bg-emerald-900/30" : isSel ? "bg-red-100 dark:bg-red-900/30" : isCorrect ? "bg-emerald-50 dark:bg-emerald-950/20" : ""}`}>
                         {isSel ? "●" : "○"} {opt}
@@ -2182,7 +2198,7 @@ function StaffPortalQuizzesView({
   // ── Take-quiz screen ───────────────────────────────────────────────
   if (taking) {
     const q = taking.questions[currentQ];
-    const answered = (qq: { id: string; options: unknown }) => isChoiceOf(qq, answers[qq.id]);
+    const answered = (qq: { id: string; options: unknown }) => isAnswerOf(qq, answers[qq.id]);
     const unansweredAt = taking.questions.map((qq, i) => (answered(qq) ? 0 : i + 1)).filter(Boolean);
     const allAnswered = unansweredAt.length === 0;
     return (
@@ -2204,10 +2220,15 @@ function StaffPortalQuizzesView({
             <div className="text-xs text-muted-foreground mb-2">Question {currentQ + 1} of {taking.questions.length}</div>
             <div className="text-sm font-medium mb-3">{renderPrompt(q.question, taking.question_format)}</div>
             <QuizQuestionImage src={q.image} className="mb-3 max-h-80 max-w-full rounded border border-border bg-white object-contain" />
+            {usesKindInput(q) ? (
+              // Select all that apply (checkboxes, "Select all that apply") or a number with its units (B34).
+              <QuizKindAnswerInput q={q} value={answers[q.id]} onChange={(v) => setAnswers(prev => ({ ...prev, [q.id]: v }))} testIdPrefix="sp-quiz" />
+            ) : (
             <div className="space-y-2">
-              {shownOptions(q.options).map(({ text: opt, letter, index }) => {
+              {orderedChoices(q).map(({ text: opt, letter, index }) => {
                 // Each choice carries its position letter, the one the answer key holds (shared/quizOptions.ts), never
-                // the first character of its text: "True" is A when it is the first option.
+                // the first character of its text: "True" is A when it is the first option. A quiz that shuffles answer
+                // choices changes their order on screen (option_order), never their letters.
                 const checked = answers[q.id] === letter;
                 return (
                   <label key={index} className={`flex items-center gap-2 text-sm cursor-pointer p-2 rounded border ${checked ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"}`}>
@@ -2223,6 +2244,7 @@ function StaffPortalQuizzesView({
                 );
               })}
             </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between mb-4">

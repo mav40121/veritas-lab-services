@@ -7,6 +7,7 @@
 // ambiguous and counts as not correct. Read-only; quiz, result and lab ids, scores and counts only, never names or answers.
 import { checkQuestionLetters, oldScreenLetter, optionLetter } from "@shared/quizOptions";
 import { passesAt, recordedPassScore } from "@shared/quizPassScore";
+import { isSingleChoice } from "@shared/quizQuestionTypes";
 
 export interface QuizLetterAttempt {
   resultId: number;
@@ -77,6 +78,8 @@ export function quizLetterAudit(sqlite: any, beforeIso: string): QuizLetterAudit
     const questions = parseList(qz.questions);
     let keyedWrong = 0, otherRight = 0, shared = 0;
     for (const q of questions) {
+      // A select-all or numeric question (B34, shared/quizQuestionTypes.ts) came after the letter fix and isn't keyed by one letter.
+      if (!isSingleChoice(q)) continue;
       const c = checkQuestionLetters(q?.options, q?.correct_answer);
       if (c.keyedOptionGradedWrong) keyedWrong++;
       if (c.otherOptionGradedRight) otherRight++;
