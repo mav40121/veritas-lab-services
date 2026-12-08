@@ -23,9 +23,14 @@
 import type Database from "better-sqlite3";
 
 // The detectors live in shared/phiPatterns.ts so the upload check and the in-app warning use the same rules.
-import { PHI_DETECTORS, type PhiDetector } from "../shared/phiPatterns";
+import { PHI_DETECTORS, detectPhiInDocumentText, type PhiDetector } from "../shared/phiPatterns";
 export { PHI_DETECTORS };
 export type { PhiDetector };
+
+// Columns that hold the text of an uploaded document, not a typed field. They are read with the upload check's rule for documents
+// (detectPhiInDocumentText): an empty "Patient Name: ____" line in a form template is not a finding there. server/policyVersionText.ts
+// never keeps a text that rule flags, so these should always read zero; the scan stays as the safety net.
+const DOCUMENT_TEXT_COLUMNS: Record<string, readonly string[]> = { policy_version_texts: ["text"] };
 
 export interface PhiFinding {
   table: string;
@@ -109,11 +114,13 @@ export function scanPhi(
       } catch {
         continue;
       }
+      const documentText = DOCUMENT_TEXT_COLUMNS[table]?.includes(col) ?? false;
       for (const row of rows) {
         rowsScanned++;
         const v = String(row.__v);
+        const docLabels = documentText ? detectPhiInDocumentText(v) : null;
         for (const det of PHI_DETECTORS) {
-          if (det.re.test(v)) {
+          if (docLabels ? docLabels.includes(det.label) : det.re.test(v)) {
             byDetector[det.name] = (byDetector[det.name] || 0) + 1;
             if (findings.length < maxFindings) {
               findings.push({

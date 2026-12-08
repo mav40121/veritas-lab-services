@@ -27,6 +27,7 @@ import { approvedReadVersionId } from "./policyApprovedVersion";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { versionLabel } from "../shared/policyVersion";
 import { redline } from "../shared/textDiff";
+import { detectPhiInDocumentText } from "../shared/phiPatterns";
 import {
   COMPARE_FORMATS, COMPARE_ONLY_THIS_PAIR, COMPARE_SUPPORT, COMPARE_WHO, notComparableMessage, type CompareReason, type CompareVersion, type CompareView,
 } from "../shared/policyCompare";
@@ -35,7 +36,9 @@ export const FILE_MAX_BYTES = 25 * 1024 * 1024; // the upload limit
 export const TEXT_MAX_CHARS = 400_000; // about 60,000 words
 export const BACKFILL_PER_RUN = 200;
 
-export type TextStatus = "ok" | "no_text" | "too_large" | "too_long" | "unreadable" | "file_missing" | "file_mismatch";
+// patient_info: the text looks like it holds patient information (shared/phiPatterns.ts detectPhiInDocumentText, the upload check's
+// rule for documents), so it is not kept: no comparison, no finding suggestion from it, and nothing for the nightly scan to find.
+export type TextStatus = "ok" | "no_text" | "too_large" | "too_long" | "unreadable" | "file_missing" | "file_mismatch" | "patient_info";
 export type ReadBy = "upload" | "background" | "on_open";
 
 // ── Reading the text ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -83,6 +86,7 @@ export async function readPlainText(buffer: Buffer, format: string): Promise<{ s
   }
   text = text.replace(/\r\n?/g, "\n");
   if (text.length > TEXT_MAX_CHARS) return { status: "too_long", text: null };
+  if (detectPhiInDocumentText(text).length) return { status: "patient_info", text: null };
   return { status: "ok", text };
 }
 
@@ -197,6 +201,7 @@ export function approvedVersionTexts(sqlite: any, labId: number, docs: Array<{ d
 
 const REASON: Partial<Record<TextStatus, CompareReason>> = {
   no_text: "NOT_TEXT", too_large: "TOO_LONG", too_long: "TOO_LONG", unreadable: "UNREADABLE", file_missing: "FILE_MISSING", file_mismatch: "FILE_MISMATCH",
+  patient_info: "PATIENT_INFO",
 };
 
 // SQLite's datetime('now') ("2026-12-07 14:03:00") is UTC with no zone written; an ISO instant is read as it is.
