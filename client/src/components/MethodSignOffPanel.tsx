@@ -391,7 +391,7 @@ export default function MethodSignOffPanel({ labId, employeeId, employeeName, ts
           ))}
           {waiting.length > 0 && (
             <p className="text-xs rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200 px-2.5 py-1.5" data-testid="observer-waiting">
-              Waiting for the observer: {waiting.map((w) => `Element ${w.num} (${w.observerName || "no observer named"})`).join(" and ")}. They sign under Observations to sign. A Pass is signed once they have; Fail and Remediation Required can be signed now.
+              Waiting for the observer: {waiting.map((w) => `Element ${w.num} (${w.observerName || "no observer named"})`).join(" and ")}. They sign on this person's page, under Save, or under Observations to sign on the VeritaComp page. A Pass is signed once they have; Fail and Remediation Required can be signed now.
             </p>
           )}
         </div>

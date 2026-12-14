@@ -46,6 +46,8 @@ import { StaffOwnRefusal } from "@/components/StaffOwnCompetency";
 import { LinkedDocumentList } from "@/components/MethodDocuments";
 import { MethodTrainingPanel, TrainingBadge } from "@/components/MethodTraining";
 import CompetencyAssessors from "@/components/CompetencyAssessors";
+import { ObservationsToSign } from "@/components/CompetencyToSign";
+import { competencyToSignUrl, getCompetencyJson, refreshCompetencyReads, type CompetencyToSignData } from "@/hooks/useCompetencySigner";
 
 interface ElementData { num: number; status: string; passed?: boolean; na?: boolean; naJustification?: string; [k: string]: any; }
 // Element 5 can record more than one blind / PT sample for a test system (Michael Q71 = 1). The edit buffer keeps them
@@ -116,7 +118,9 @@ function ObserverNote({ observer: o }: { observer: ObserverState | null | undefi
   return (
     <p className="text-[11px] mt-2 text-amber-800 dark:text-amber-300" data-testid="observer-waiting-note">
       {o.changedAfterSigning ? "Changed after the observer signed. " : ""}
-      {o.observerName ? `${first} sees this under Observations to sign, and enters the date observed and the result as they sign.` : "Name the observer, save, and they sign it under Observations to sign."}
+      {o.observerName
+        ? `${first} signs it below Save on this page, or under Observations to sign, and enters the date observed and the result as they sign.`
+        : "Name the observer and save, and they sign it below Save on this page or under Observations to sign."}
     </p>
   );
 }
@@ -178,7 +182,19 @@ export default function VeritaCompEmployeePage() {
   const readyCount = testSystems.filter((t) => t.readyToSign).length;
   const reviewCount = testSystems.filter((t) => t.needsReview).length;
   const overdueCount = testSystems.filter((t) => t.overdue).length;
-  const refresh = () => { if (url) qc.invalidateQueries({ queryKey: [url] }); };
+  // BUG-208: a change here also changes the VeritaComp page's lists (Observations to sign, Methods to sign), which the query
+  // cache keeps until told, so every write on this page reads every competency screen again, not only this person's view.
+  const refresh = () => refreshCompetencyReads(qc);
+  // REQ-183: the observer signs Element 1 and 4 right here, under Save. Read only while this method has an entry that names an
+  // observer and isn't signed; the server lists only what the signed-in person may sign (the named observer, never their own).
+  const methodIds = current ? [current.instrumentId, ...(current.groupMembers || []).map((m) => m.id)] : [];
+  const awaitsObserver = !!current && !current.waived
+    && current.elements.some((el) => !el.na && el.observer?.observerStaffEmployeeId != null && !el.observer?.signed);
+  const toSignUrl = activeLabId && awaitsObserver && !ownOnly ? competencyToSignUrl(activeLabId, false) : null;
+  const { data: toSign } = useQuery<CompetencyToSignData>({
+    queryKey: [toSignUrl ?? "no-to-sign-here"], enabled: !!toSignUrl, queryFn: () => getCompetencyJson(toSignUrl!),
+  });
+  const observationsHere = (toSign?.observations || []).filter((o) => o.employeeId === employeeId && methodIds.includes(o.instrumentId));
   // Staff self-entry: evaluator-owned controls are locked and only the listed data fields open up. Everyone else: readOnly decides, as before.
   const selfEntry = !!data?.canEnterOwnData;
   const evaluatorLocked = readOnly || selfEntry;
@@ -252,7 +268,7 @@ export default function VeritaCompEmployeePage() {
       if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || `HTTP ${r.status}`); }
       return r.json();
     },
-    onSuccess: () => { toast({ title: "Saved", description: `${current?.instrumentName} competency updated.` }); if (url) qc.invalidateQueries({ queryKey: [url] }); },
+    onSuccess: () => { toast({ title: "Saved", description: `${current?.instrumentName} competency updated.` }); refresh(); },
     onError: (e: any) => toast({ title: "Save failed", description: String(e?.message || e), variant: "destructive" }),
   });
 
@@ -550,6 +566,12 @@ export default function VeritaCompEmployeePage() {
                           <Button size="sm" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} data-testid="save-test-system">
                             {saveMutation.isPending && <Loader2 className="animate-spin mr-1" size={12} />} Save {current.instrumentName}
                           </Button>
+                        </div>
+                      )}
+                      {toSign?.me && observationsHere.length > 0 && (
+                        <div className="mt-3 rounded-lg border border-border p-3" data-testid="observations-to-sign-here">
+                          <ObservationsToSign labId={activeLabId!} me={toSign.me} rows={observationsHere} />
+                          <p className="text-[11px] text-muted-foreground mt-2">This signs what is saved. Save any changes above first.</p>
                         </div>
                       )}
                       <div className="mt-3">
