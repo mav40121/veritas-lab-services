@@ -351,6 +351,10 @@ jobs:
         # REQ-186 (Redington 2026-12-14): ?include=not_taken lists each assigned attempt still open (active roster only, its due date), every row
         # carries a department, the workbook's columns don't move, and the screen filters by department and Not taken.
         run: npm run test:quiz-scores-not-taken
+      - name: Run VeritaComp lists leave out people who don't perform testing
+        # Redington 2026-12-14: staff kept on the roster for the CMS 209 with "Performs patient testing" unchecked are out of the Employees list,
+        # By instrument and an analyzer's page alike.
+        run: npm run test:competency-performs-testing-lists
       - name: Verify the VeritaComp Employees list search and department filter
         # REQ-184, REQ-185: shared/competencyRosterFilter.ts, every branch.
         run: npx tsx scripts/verify-competency-roster-filter.mts

@@ -30707,14 +30707,17 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
   // "By instrument" (2026-10-13, Michael Q154 = 2): the mirror of the per-employee view. Read-only. Each person's block
   // for an instrument is taken from assembleEmployeeCompetencyView, so the two views always show the same record.
-  // Active VeritaStaff people in this lab assigned to the instrument (instrument must be on one of this lab's maps).
+  // Active VeritaStaff people in this lab who perform testing and are assigned to the instrument (instrument must be on one of
+  // this lab's maps). performs_testing = 1 is the rule every other VeritaComp list reads (owed, tiles, reminders, the score); a person
+  // kept on the roster for the CMS 209 with "Performs patient testing" unchecked (Redington 2026-12-14: respiratory therapists on the
+  // blood gas analyzers, CT staff on point-of-care creatinine, whose competency is kept outside VeritaComp) is left out here too.
   const instrumentPeopleIds = (sqlite: any, labId: number, instrumentId: number): number[] =>
     (sqlite.prepare(
       `SELECT DISTINCT se.id FROM staff_employee_instruments j
        JOIN staff_employees se ON se.id = j.employee_id
        JOIN veritamap_instruments i ON i.id = j.instrument_id
        JOIN veritamap_maps m ON m.id = i.map_id
-       WHERE j.instrument_id = ? AND m.lab_id = ? AND se.tier2_lab_id = ? AND se.status = 'active'
+       WHERE j.instrument_id = ? AND m.lab_id = ? AND se.tier2_lab_id = ? AND se.status = 'active' AND se.performs_testing = 1
        ORDER BY se.last_name, se.first_name`
     ).all(instrumentId, labId, labId) as any[]).map((r) => r.id);
 
