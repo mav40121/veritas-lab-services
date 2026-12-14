@@ -347,6 +347,13 @@ jobs:
         # Michael 2026-11-17 (Q347 = 1): every scored quiz in a lab in one list (assigned attempts, quizzes given on a record, typed Element 6 scores),
         # with the quiz Results reach (Staff login own only, view-only refused), nothing across labs, and a section 6 workbook of the filtered rows.
         run: npm run test:quiz-scores
+      - name: Run quiz scores not-taken and department integration test
+        # REQ-186 (Redington 2026-12-14): ?include=not_taken lists each assigned attempt still open (active roster only, its due date), every row
+        # carries a department, the workbook's columns don't move, and the screen filters by department and Not taken.
+        run: npm run test:quiz-scores-not-taken
+      - name: Verify the VeritaComp Employees list search and department filter
+        # REQ-184, REQ-185: shared/competencyRosterFilter.ts, every branch.
+        run: npx tsx scripts/verify-competency-roster-filter.mts
       - name: Run admin own staff items integration test
         # Michael 2026-11-18: quizzes go to admins as easily as to staff. An admin or editor linked to their own roster row
         # (staff_employees.login_user_id) gets the bell and My sign-offs with their normal sign-in; the owner still maps to nobody.

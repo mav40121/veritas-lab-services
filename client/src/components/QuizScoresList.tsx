@@ -29,12 +29,15 @@ const RESULT_CLS: Record<QuizScoreRow["result"], string> = {
   fail: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
   not_marked: "bg-muted text-muted-foreground",
   voided: "bg-muted text-muted-foreground border border-dashed border-muted-foreground/50",
+  not_taken: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
 };
 const selectCls = "h-8 text-xs rounded-md border bg-background px-2 max-w-full";
 
 export function QuizScoresList({ labId, staffEmployeeId, compact = false, heading }: { labId: number; staffEmployeeId?: number; compact?: boolean; heading?: string }) {
   const { toast } = useToast();
-  const url = `/api/labs/${labId}/competency/quiz-scores${staffEmployeeId != null ? `?staffEmployeeId=${staffEmployeeId}` : ""}`;
+  // REQ-186 (Redington 2026-12-14): the list also shows each assigned quiz not taken yet (?include=not_taken), so one person's page,
+  // or the person filter, shows what they still owe, and Result: Not taken shows everyone's.
+  const url = `/api/labs/${labId}/competency/quiz-scores?include=not_taken${staffEmployeeId != null ? `&staffEmployeeId=${staffEmployeeId}` : ""}`;
   const { data, isLoading, error } = useQuery<{ own_only: boolean; rows: QuizScoreRow[] }, Error & { status?: number }>({
     queryKey: [url],
     queryFn: async () => {
@@ -52,12 +55,14 @@ export function QuizScoresList({ labId, staffEmployeeId, compact = false, headin
   const set = (k: keyof QuizScoreFilters, v: string) => setF((p) => ({ ...p, [k]: v || undefined }));
   const shown = filterQuizScores(rows, f);
   const filtered = shown.length !== rows.length;
+  const notTaken = rows.filter((r) => r.result === "not_taken").length;
   const [downloading, setDownloading] = useState(false);
 
   async function download() {
     setDownloading(true);
     try {
       const qs = new URLSearchParams();
+      qs.set("include", "not_taken");
       if (staffEmployeeId != null) qs.set("staffEmployeeId", String(staffEmployeeId));
       for (const [k, v] of Object.entries(f)) if (v) qs.set(k, v);
       const res = await fetch(`${API_BASE}/api/labs/${labId}/competency/quiz-scores/export.xlsx${qs.toString() ? `?${qs}` : ""}`, { headers: authHeaders() });
@@ -97,6 +102,12 @@ export function QuizScoresList({ labId, staffEmployeeId, compact = false, headin
           <option value="">All quizzes</option>
           {choices.quizzes.map((q) => <option key={q} value={q}>{q}</option>)}
         </select>
+        {choices.departments.length > 1 && (
+          <select className={selectCls} value={f.dept || ""} onChange={(e) => set("dept", e.target.value)} aria-label="Department" data-testid="quiz-scores-dept">
+            <option value="">All departments</option>
+            {choices.departments.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        )}
         <select className={selectCls} value={f.result || ""} onChange={(e) => set("result", e.target.value)} aria-label="Result" data-testid="quiz-scores-result">
           <option value="">All results</option>
           {(Object.keys(RESULT_LABEL) as Array<QuizScoreRow["result"]>).map((k) => <option key={k} value={k}>{RESULT_LABEL[k]}</option>)}
@@ -116,7 +127,11 @@ export function QuizScoresList({ labId, staffEmployeeId, compact = false, headin
       {error && <div className="text-sm text-red-600" data-testid="quiz-scores-error">{error.message || "Could not load quiz scores."}</div>}
       {data && (
         <p className="text-xs text-muted-foreground" data-testid="quiz-scores-count">
-          {filtered ? `${shown.length} of ${rows.length} quiz scores` : `${rows.length} quiz ${rows.length === 1 ? "score" : "scores"}`}
+          {filtered
+            ? `${shown.length} of ${rows.length} ${notTaken ? "rows" : "quiz scores"}`
+            : notTaken
+              ? `${rows.length - notTaken} quiz ${rows.length - notTaken === 1 ? "score" : "scores"}, ${notTaken} not taken`
+              : `${rows.length} quiz ${rows.length === 1 ? "score" : "scores"}`}
         </p>
       )}
       {data && rows.length === 0 && (
@@ -140,7 +155,9 @@ export function QuizScoresList({ labId, staffEmployeeId, compact = false, headin
             <div key={r.key} data-testid="quiz-score-row" data-person={personKey(r)} data-result={r.result}
               // Fixed tracks (minmax(0, fr) and a set width for the score) so every row's columns line up whatever they hold.
               className={`grid grid-cols-[minmax(0,1fr)_auto] ${onePerson ? "sm:grid-cols-[96px_minmax(0,1.6fr)_minmax(0,1fr)_132px]" : "sm:grid-cols-[96px_minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,1fr)_132px]"} items-center gap-x-3 gap-y-0.5 rounded-md border p-3`}>
-              <div className="text-xs font-medium order-2 sm:order-none col-span-2 sm:col-span-1 text-muted-foreground sm:text-foreground">{r.date_taken ? fmtDate(r.date_taken) : "No date"}</div>
+              <div className="text-xs font-medium order-2 sm:order-none col-span-2 sm:col-span-1 text-muted-foreground sm:text-foreground" data-testid="quiz-score-date">
+                {r.date_taken ? fmtDate(r.date_taken) : r.result === "not_taken" ? (r.due_date ? `Due ${fmtDate(r.due_date)}` : "No due date") : "No date"}
+              </div>
               {!onePerson && (href
                 ? <Link href={href} className="order-1 sm:order-none hover:underline" data-testid="quiz-score-person">{person}</Link>
                 : <div className="order-1 sm:order-none">{person}</div>)}

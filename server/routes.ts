@@ -26961,7 +26961,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const one = asked != null && asked !== "" ? Number(asked) : null;
     if (one != null && !Number.isInteger(one)) { res.status(400).json({ error: "staffEmployeeId must be a number" }); return null; }
     if (staffOwn && one != null && one !== staffOwn.employeeId) { refuseStaffOwn(res); return null; }
-    let rows = quizScoreRows((db as any).$client, labId);
+    // REQ-186: ?include=not_taken adds each assigned attempt still open (no score, its due date), under the same reach as the scores.
+    let rows = quizScoreRows((db as any).$client, labId, { includeNotTaken: req.query.include === "not_taken" });
     if (staffOwn) rows = staffOwn.employeeId != null ? rowsForPerson(rows, staffOwn.employeeId) : [];
     if (one != null) rows = rowsForPerson(rows, one);
     return { rows, ownOnly: !!staffOwn };
@@ -26977,7 +26978,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const out = quizScoresFor(req, res);
     if (!out) return;
     const q = (k: string) => (typeof req.query[k] === "string" && req.query[k] ? String(req.query[k]) : undefined);
-    const filters = { person: q("person"), quiz: q("quiz"), result: q("result"), from: q("from"), to: q("to") };
+    const filters = { person: q("person"), quiz: q("quiz"), result: q("result"), from: q("from"), to: q("to"), dept: q("dept") };
     const rows = filterQuizScores(out.rows, filters);
     try {
       const lab = (db as any).$client.prepare("SELECT lab_name, clia_number FROM labs WHERE id = ?").get(req.scope.labId) as any;
