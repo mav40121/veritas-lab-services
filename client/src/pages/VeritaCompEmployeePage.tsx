@@ -33,6 +33,7 @@ import type { El5Sample } from "@shared/competencyEl5Samples";
 import { PTSamplePickerDialog, type PTSample } from "@/components/PTSamplePickerDialog";
 import MethodSignOffPanel, { signoffSummary, type MethodSignState } from "@/components/MethodSignOffPanel";
 import { QuizScoresList } from "@/components/QuizScoresList";
+import { QuizTakenPicker } from "@/components/QuizTakenPicker";
 import { MILESTONE_LABEL } from "@shared/competencySignoff";
 import { ObserverInitialsField, type QualifiedObserver } from "@/components/ObserverInitialsField";
 import { WaivedSpecimenRows } from "@/components/WaivedSpecimenRows";
@@ -235,6 +236,11 @@ export default function VeritaCompEmployeePage() {
       return empty >= 0 ? list.map((x, i) => (i === empty ? sample : x)) : [...list, sample];
     });
     toast({ title: "Filled from VeritaPT™", description: `${sample.sampleId}. Check it, mark the element and save. You still sign.` });
+  };
+  // REQ-188: a quiz this person took, put in Element 6's quiz, score and date. Only Element 6's own fields: never Pass.
+  const fillFromQuiz = (filled: { quizId: string; score: string; dateTaken: string }, label: string) => {
+    setForm((prev) => ({ ...prev, 6: { ...(prev[6] || {}), ...filled } }));
+    toast({ title: "Filled from a quiz taken", description: `${label}. Check it, mark the element and save.` });
   };
   const setSample = (i: number, key: keyof El5Sample, value: any) => setSamples((list) => list.map((s, j) => (j === i ? { ...s, [key]: value } : s)));
   const setWField = (num: number, key: string, value: any) => {
@@ -533,6 +539,10 @@ export default function VeritaCompEmployeePage() {
                                   )}
                                 </div>
                               ) : (
+                                <>
+                                {el.num === 6 && activeLabId && !fieldLocked(6, "quizId") && (
+                                  <QuizTakenPicker labId={Number(activeLabId)} staffEmployeeId={employeeId} onPick={fillFromQuiz} />
+                                )}
                                 <div className="flex flex-wrap gap-2">
                                   {fields.map((fld) => (
                                     <div key={fld.key} className="flex-1 min-w-[120px]">
@@ -552,6 +562,7 @@ export default function VeritaCompEmployeePage() {
                                     </div>
                                   ))}
                                 </div>
+                                </>
                               )}
                               {!f.na && <ObserverNote observer={el.observer} />}
                             </div>

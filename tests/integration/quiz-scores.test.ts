@@ -232,6 +232,46 @@ async function main() {
       && filterQuizScores(rows as any, { from: "2026-10-16", to: "2026-10-31" }).every((r: any) => r.date_taken >= "2026-10-16" && r.date_taken <= "2026-10-31")
       && filterQuizScores(rows as any, { from: "2026-10-16", to: "2026-10-31" }).some((r: any) => r.quiz_title === "Outside chemistry quiz")
       && personKey(rows[0] as any).length > 1);
+
+    // ── 8. Element 6 filled from a quiz the person took (REQ-188, Redington 2026-12-15) ──────────────────────
+    // Sam's attempts: 1 is 67% Fail, 2 is 100% Pass, both dated the day he took them. Element 6 entries on his record that
+    // name the quiz by title with the same score and date are those attempts and list once; anything else still lists.
+    const { quizAttemptsToFill, element6FromAttempt } = await import("../../shared/quizScores");
+    const samRowsNow = (await call("GET", `${url}?staffEmployeeId=${samId}&include=not_taken`, undefined, EDITOR.token, labA)).j.rows || [];
+    const offered = quizAttemptsToFill(samRowsNow);
+    const pass2 = offered.find((r: any) => r.attempt_no === 2);
+    check("8a. Fill from a quiz taken offers Sam's two scored attempts, newest first, and nothing typed or not taken",
+      offered.length === 2 && offered.every((r: any) => r.source === "assigned") && !!pass2 && offered[0].date_taken >= offered[1].date_taken,
+      JSON.stringify(offered.map((r: any) => [r.attempt_no, r.score, r.result])));
+    const filled = element6FromAttempt(pass2!);
+    check("8b. picking attempt 2 fills the quiz's title, its score and its date", filled.quizId === "Made-up Chemistry Quiz" && filled.score === "100" && filled.dateTaken === pass2!.date_taken, JSON.stringify(filled));
+    for (const i of [P, U, R, N, BL]) sqlite.prepare("INSERT INTO staff_employee_instruments (employee_id, instrument_id, created_at) VALUES (?, ?, ?)").run(samId, i, now);
+    const putSam = (inst: number, el6: any) => call("PUT", `${L}/competency/employee/${samId}/test-system/${inst}`, { elements: [{ num: 1, specimenId: "S-2" }, { num: 6, ...el6 }] }, EDITOR.token, labA);
+    const saves = [
+      await putSam(P, { ...filled, passed: true }),                                                         // what the picker fills
+      await putSam(U, { quizId: "  made-up CHEMISTRY quiz ", score: 100, dateTaken: pass2!.date_taken }),  // typed by hand, other case
+      await putSam(R, { quizId: "Made-up Chemistry Quiz", score: 100 }),                                   // no date
+      await putSam(N, { quizId: "Made-up Chemistry Quiz", score: 90, dateTaken: pass2!.date_taken }),      // a score he never got
+      await putSam(BL, { quizId: "Made-up Chemistry Quiz", score: 100, dateTaken: "2026-01-02" }),         // a day he didn't take it
+    ];
+    // Nora never scored 100 on it (Sam and Zed did): her entry with Sam's title, score and date stays hers and stays listed.
+    const noraSave = await put(BL, { quizId: "Made-up Chemistry Quiz", score: 100, dateTaken: pass2!.date_taken });
+    check("8c. the six Element 6 saves went in", saves.every((s) => s.s === 200) && noraSave.s === 200, saves.map((s) => `${s.s} ${s.j.error ?? ""}`).join(",") + ` nora ${noraSave.s}`);
+    const after: any[] = (await call("GET", url, undefined, OWNER.token, labA)).j.rows || [];
+    const samTyped = after.filter((r) => r.staff_employee_id === samId && r.source === "element6");
+    check("8d. the picked entry, the hand-typed one in other case and the one with no date list once, as the attempt",
+      !samTyped.some((r) => ["Typed Pass Analyzer", "Typed Unmarked Analyzer", "Repeat Analyzer"].includes(r.covers)), samTyped.map((r) => r.covers).join(","));
+    check("8e. a different score and a different day still list, as typed",
+      samTyped.length === 2 && samTyped.some((r) => r.covers === "Na Analyzer" && r.score === 90) && samTyped.some((r) => r.covers === "Blank Score Analyzer" && r.date_taken === "2026-01-02"),
+      JSON.stringify(samTyped.map((r) => [r.covers, r.score, r.date_taken])));
+    check("8f. Sam's two attempts are unchanged", after.filter((r) => r.staff_employee_id === samId && r.source === "assigned").length === 2);
+    check("8g. another person's entry matching Sam's attempt stays listed under her",
+      after.some((r) => r.staff_employee_id === noraId && r.source === "element6" && r.covers === "Blank Score Analyzer" && r.quiz_title === "Made-up Chemistry Quiz" && r.score === 100));
+    check("8h. the evaluator's result Nora's Repeat entry names by id still lists once", !after.some((r) => r.staff_employee_id === noraId && r.source === "element6" && r.covers === "Repeat Analyzer"));
+    const xsam = await call("GET", `${xurl}?person=s${samId}`, undefined, EDITOR.token, labA);
+    const wsam2 = new ExcelJS.Workbook(); await wsam2.xlsx.load(xsam.buf);
+    const samX = wsam2.getWorksheet("Quiz Scores").getSheetValues().slice(2).filter(Boolean);
+    check("8i. the download agrees: Sam's two attempts and his two entries that match no attempt", xsam.s === 200 && samX.length === 4, `${xsam.s} ${samX.length}`);
   } catch (e: any) {
     failures++;
     console.log("FAIL  threw: " + (e?.stack || e));

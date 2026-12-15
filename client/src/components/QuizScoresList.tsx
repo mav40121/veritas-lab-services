@@ -33,12 +33,12 @@ const RESULT_CLS: Record<QuizScoreRow["result"], string> = {
 };
 const selectCls = "h-8 text-xs rounded-md border bg-background px-2 max-w-full";
 
-export function QuizScoresList({ labId, staffEmployeeId, compact = false, heading }: { labId: number; staffEmployeeId?: number; compact?: boolean; heading?: string }) {
-  const { toast } = useToast();
-  // REQ-186 (Redington 2026-12-14): the list also shows each assigned quiz not taken yet (?include=not_taken), so one person's page,
-  // or the person filter, shows what they still owe, and Result: Not taken shows everyone's.
+/** The lab's quiz scores, or one person's (staffEmployeeId). REQ-186 (Redington 2026-12-14): the read also carries each assigned
+ *  quiz not taken yet (?include=not_taken). One read, shared by this list and the person page's Element 6 "Fill from a quiz taken"
+ *  (REQ-188), so both show the same attempts. */
+export function useQuizScores(labId: number, staffEmployeeId?: number) {
   const url = `/api/labs/${labId}/competency/quiz-scores?include=not_taken${staffEmployeeId != null ? `&staffEmployeeId=${staffEmployeeId}` : ""}`;
-  const { data, isLoading, error } = useQuery<{ own_only: boolean; rows: QuizScoreRow[] }, Error & { status?: number }>({
+  return useQuery<{ own_only: boolean; rows: QuizScoreRow[] }, Error & { status?: number }>({
     queryKey: [url],
     queryFn: async () => {
       const r = await fetch(`${API_BASE}${url}`, { headers: authHeaders() });
@@ -47,6 +47,12 @@ export function QuizScoresList({ labId, staffEmployeeId, compact = false, headin
     },
     retry: false,
   });
+}
+
+export function QuizScoresList({ labId, staffEmployeeId, compact = false, heading }: { labId: number; staffEmployeeId?: number; compact?: boolean; heading?: string }) {
+  const { toast } = useToast();
+  // REQ-186: one person's page, or the person filter, shows what they still owe, and Result: Not taken shows everyone's.
+  const { data, isLoading, error } = useQuizScores(labId, staffEmployeeId);
   const rows = data?.rows || [];
   const ownOnly = !!data?.own_only;
   const onePerson = staffEmployeeId != null || ownOnly;
