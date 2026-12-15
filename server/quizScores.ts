@@ -8,18 +8,23 @@
 // No answers, no answer key, nothing about the questions: the quiz card's Results keeps those. GET
 // /api/labs/:labId/competency/quiz-scores and its .xlsx in routes.ts call these; shared/quizScores.ts filters both.
 import { personKey, sortQuizScores, SOURCE_LABEL, RESULT_LABEL, type QuizScoreRow } from "../shared/quizScores";
-import { recordedPassScore } from "../shared/quizPassScore";
+import { passScoreOf, recordedPassScore } from "../shared/quizPassScore";
 
 const nameOf = (first: any, last: any, fallback: any) => `${first || ""} ${last || ""}`.trim() || String(fallback || "").trim() || "Unnamed";
+// REQ-186: a quiz's department is its program's; the implicit "Competency" container holds no real department, so it reads none.
+const programDept = (dept: any, implicit: any): string | null => (Number(implicit) === 1 ? null : (String(dept || "").trim() || null));
 
-export function quizScoreRows(sqlite: any, labId: number): QuizScoreRow[] {
+/** includeNotTaken (REQ-186, Redington 2026-12-14): also list each assigned attempt still open, as result not_taken with its due date,
+ *  for people active on the roster. Off by default, so every count and export read before stays the same unless asked. */
+export function quizScoreRows(sqlite: any, labId: number, opts: { includeNotTaken?: boolean } = {}): QuizScoreRow[] {
   const results = sqlite.prepare(
     `SELECT qr.id, qr.quiz_id, qr.score, qr.passed, qr.pass_score, qr.date_taken, qr.source, qr.voided_at, qr.void_reason,
             COALESCE(qr.staff_employee_id, ce.staff_employee_id) AS staff_employee_id, ce.id AS competency_employee_id,
             ce.name AS ce_name, ce.title AS ce_title, se.first_name, se.last_name, se.title AS se_title,
-            q.title AS quiz_title, q.method_group_name, qa.attempt_no
+            q.title AS quiz_title, q.method_group_name, qa.attempt_no, qp.department AS program_department, qp.is_implicit AS program_implicit
        FROM competency_quiz_results qr
        JOIN competency_quizzes q ON q.id = qr.quiz_id
+       LEFT JOIN competency_programs qp ON qp.id = q.program_id
        LEFT JOIN competency_employees ce ON ce.id = qr.employee_id
        LEFT JOIN staff_employees se ON se.id = COALESCE(qr.staff_employee_id, ce.staff_employee_id)
        LEFT JOIN competency_quiz_assignments qa ON qa.completed_result_id = qr.id
@@ -45,6 +50,7 @@ export function quizScoreRows(sqlite: any, labId: number): QuizScoreRow[] {
       // A voided attempt (server/quizAttemptVoid.ts) reads Voided whatever it scored.
       result: r.voided_at ? "voided" : Number(r.passed) === 1 ? "pass" : "fail",
       ...(r.voided_at ? { void_reason: r.void_reason ?? null } : {}),
+      department: programDept(r.program_department, r.program_implicit),
     };
   });
 
@@ -65,7 +71,8 @@ export function quizScoreRows(sqlite: any, labId: number): QuizScoreRow[] {
   const items = sqlite.prepare(
     `SELECT i.id, i.el6_quiz_id, i.el6_score, i.el6_date_taken, i.passed, i.method_group_name, i.item_label,
             a.employee_id AS competency_employee_id, ce.name AS ce_name, ce.title AS ce_title, ce.staff_employee_id,
-            se.first_name, se.last_name, se.title AS se_title, vi.instrument_name
+            se.first_name, se.last_name, se.title AS se_title, vi.instrument_name, vi.category AS instrument_category,
+            p.department AS program_department, p.is_implicit AS program_implicit
        FROM competency_assessment_items i
        JOIN competency_assessments a ON a.id = i.assessment_id
        JOIN competency_programs p ON p.id = a.program_id
@@ -102,9 +109,44 @@ export function quizScoreRows(sqlite: any, labId: number): QuizScoreRow[] {
       // A typed score has no passing score on file: the evaluator marks the element.
       pass_score: null,
       result: Number(it.passed) === 1 ? "pass" : "not_marked",
+      // Its instrument's VeritaMap category, the department the person page shows; else the program's.
+      department: (String(it.instrument_category || "").trim() || null) ?? programDept(it.program_department, it.program_implicit),
     });
   }
+  if (opts.includeNotTaken) rows.push(...notTakenRows(sqlite, labId));
   return sortQuizScores(rows);
+}
+
+/** REQ-186: each assigned attempt still open in the lab (status 'assigned', no result), for people active on the roster: one row per
+ *  attempt, no score and no date, with its due date and the passing score the quiz holds now (it is graded at that when taken). */
+export function notTakenRows(sqlite: any, labId: number): QuizScoreRow[] {
+  const open = sqlite.prepare(
+    `SELECT qa.id, qa.quiz_id, qa.staff_employee_id, qa.due_date, qa.attempt_no, q.title AS quiz_title, q.method_group_name, q.pass_score,
+            qp.department AS program_department, qp.is_implicit AS program_implicit, se.first_name, se.last_name, se.title AS se_title
+       FROM competency_quiz_assignments qa
+       JOIN competency_quizzes q ON q.id = qa.quiz_id
+       LEFT JOIN competency_programs qp ON qp.id = q.program_id
+       JOIN staff_employees se ON se.id = qa.staff_employee_id
+      WHERE qa.lab_id = ? AND qa.status = 'assigned' AND qa.completed_result_id IS NULL AND se.status = 'active'`
+  ).all(labId) as any[];
+  return open.map((a) => ({
+    key: `a${a.id}`,
+    source: "assigned" as const,
+    staff_employee_id: Number(a.staff_employee_id),
+    competency_employee_id: null,
+    person_name: nameOf(a.first_name, a.last_name, ""),
+    person_title: a.se_title || null,
+    quiz_id: Number(a.quiz_id),
+    quiz_title: String(a.quiz_title || a.method_group_name || `Quiz ${a.quiz_id}`),
+    covers: a.method_group_name || null,
+    attempt_no: Number(a.attempt_no ?? 1),
+    date_taken: null,
+    score: null,
+    pass_score: passScoreOf(a),
+    result: "not_taken" as const,
+    department: programDept(a.program_department, a.program_implicit),
+    due_date: a.due_date || null,
+  }));
 }
 
 /** Only one person's rows (a Staff login's own, or the person page's), by roster id. */
@@ -181,7 +223,7 @@ export async function buildQuizScoresWorkbook(
   body(`The Quiz Scores sheet lists ${ownOnly ? "your" : "every"} scored competency quiz in VeritaComp for this laboratory, one row per attempt, newest first: the date taken, the person, the quiz, what it covers, the attempt number for an assigned quiz, the score, the result and the passing score it was graded at. It holds three kinds of score: a quiz assigned to a staff member and taken on their own login, a quiz an evaluator gave on a competency record, and a score typed on a record's Element 6 for a quiz taken outside VeritaComp.`);
   blank();
   section("What this export covers");
-  body(`${rows.length} score${rows.length === 1 ? "" : "s"} for ${people} ${people === 1 ? "person" : "people"}: ${count("pass")} Pass, ${count("fail")} Fail, ${count("not_marked")} Not marked${count("voided") ? `, ${count("voided")} Voided` : ""}.${filtered ? " These are the rows the screen's filters showed when the workbook was downloaded." : ""} Exported ${today}.`);
+  body(`${rows.length} row${rows.length === 1 ? "" : "s"} for ${people} ${people === 1 ? "person" : "people"}: ${count("pass")} Pass, ${count("fail")} Fail, ${count("not_marked")} Not marked${count("voided") ? `, ${count("voided")} Voided` : ""}${count("not_taken") ? `, ${count("not_taken")} Not taken (assigned and still open, with no score)` : ""}.${filtered ? " These are the rows the screen's filters showed when the workbook was downloaded." : ""} Exported ${today}.`);
   blank();
   section("How to use this workbook");
   body("Filter Person to see one person's scores, Quiz to see everyone who took one quiz, or Result to find the attempts that need a retake. A VeritaComp quiz passes at the passing score the laboratory set for it, shown in the Passing Score column for each attempt; a quiz made before passing scores could be set passes at 100%. A score typed on Element 6 reads Pass when the element is marked Pass and Not marked otherwise; the evaluator decides it on the record. The answers given on each attempt stay in VeritaComp, under Results on the quiz.");
@@ -215,10 +257,12 @@ export async function buildQuizScoresWorkbook(
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     cell.border = border;
   });
-  const color: Record<string, string> = { pass: "FF437A22", fail: "FFA12C7B", not_marked: "FF7A7974", voided: "FF7A7974" };
+  const color: Record<string, string> = { pass: "FF437A22", fail: "FFA12C7B", not_marked: "FF7A7974", voided: "FF7A7974", not_taken: "FF964219" };
   rows.forEach((row, i) => {
     // A voided attempt's Result cell carries its reason, so the workbook says why as the screen does.
-    const resultText = row.result === "voided" && row.void_reason ? `Voided: ${row.void_reason}` : RESULT_LABEL[row.result];
+    // An attempt not yet taken (REQ-186) carries its due date there the same way; the column layout is unchanged.
+    const resultText = row.result === "voided" && row.void_reason ? `Voided: ${row.void_reason}`
+      : row.result === "not_taken" && row.due_date ? `Not taken, due ${row.due_date}` : RESULT_LABEL[row.result];
     const out = ws.addRow([
       row.date_taken ?? "", row.person_name, row.person_title ?? "", row.quiz_title, row.covers ?? "",
       row.attempt_no ?? "", row.score ?? "", resultText, SOURCE_LABEL[row.source], row.pass_score ?? "",

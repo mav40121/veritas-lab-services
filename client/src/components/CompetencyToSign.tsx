@@ -26,7 +26,9 @@ import { MILESTONE_LABEL } from "@shared/competencySignoff";
 const localToday = () => new Date().toLocaleDateString("en-CA");
 const EL4_WATCHED = "maintenance and function checks";
 
-function ObservationsToSign({ labId, me, rows }: { labId: number | string; me: CompetencyMe; rows: ObservationToSign[] }) {
+// Also drawn on a person's page under Save (REQ-183, Redington 2026-12-14), cut to that person and method, so the observer signs
+// where the competency is being documented instead of going back to the VeritaComp page.
+export function ObservationsToSign({ labId, me, rows }: { labId: number | string; me: CompetencyMe; rows: ObservationToSign[] }) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const cred = useSignatureCredential("competency_observation");

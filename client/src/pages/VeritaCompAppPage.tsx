@@ -79,7 +79,9 @@ import {
   HelpCircle,
   ArrowUp,
   ArrowDown,
+  Search,
 } from "lucide-react";
+import { filterRosterEmployees, rosterDepartments } from "@shared/competencyRosterFilter";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -775,6 +777,11 @@ function EmployeeRosterSection() {
     queryFn: async () => { const r = await fetch(`${API_BASE}${instUrl}`, { headers: authHeaders() }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); },
   });
   const instruments = instData?.instruments || [];
+  // REQ-184, REQ-185 (Redington 2026-12-14): find one person by name, and cut the list by department (shared/competencyRosterFilter.ts).
+  const [rosterQ, setRosterQ] = useState("");
+  const [rosterDept, setRosterDept] = useState("");
+  const rosterDepts = useMemo(() => rosterDepartments(employees), [employees]);
+  const shownEmployees = useMemo(() => filterRosterEmployees(employees, rosterQ, rosterDept), [employees, rosterQ, rosterDept]);
   if (employees.length === 0 && instruments.length === 0) return null;
   // Michael 2026-11-02: every signed competency in one list, each opening the entries it was signed on.
   const signedLink = (
@@ -851,8 +858,30 @@ function EmployeeRosterSection() {
         <div className="flex-1 border-t border-border/60 ml-2" />
         {signedLink}{quizScoresLink}{toggle}
       </div>
+      {employees.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-2" data-testid="roster-filters">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search size={14} className="absolute left-2 top-2 text-muted-foreground" />
+            <Input className="h-8 text-xs pl-7" placeholder="Search by name" value={rosterQ} onChange={(e) => setRosterQ(e.target.value)}
+              aria-label="Search employees by name" data-testid="roster-search" />
+          </div>
+          {rosterDepts.length > 1 && (
+            <select className="h-8 text-xs rounded-md border border-border bg-background px-2" value={rosterDept} onChange={(e) => setRosterDept(e.target.value)}
+              aria-label="Department" data-testid="roster-dept">
+              <option value="">All departments</option>
+              {rosterDepts.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          )}
+          {(rosterQ.trim() || rosterDept) && (
+            <span className="text-[11px] text-muted-foreground" data-testid="roster-shown-count">Showing {shownEmployees.length} of {employees.length}</span>
+          )}
+        </div>
+      )}
+      {employees.length > 0 && shownEmployees.length === 0 && (
+        <p className="text-xs text-muted-foreground mb-2" data-testid="roster-no-match">No one matches. Clear the search or pick All departments.</p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {employees.map((e) => {
+        {shownEmployees.map((e) => {
           const chip = statusChip(e.status);
           return (
             <button
