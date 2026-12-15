@@ -4,12 +4,16 @@
 //     /api/veritacomp/quiz-results). Its lab is the assignment's, else the competency employee's, else the quiz's.
 //   - competency_assessment_items Element 6: a score typed on a record (a quiz taken outside VeritaComp, or entered by hand),
 //     on a record in one of the lab's programs. One that repeats a result above (same person, the quiz's id, the same score
-//     and date) is that result and isn't listed twice.
+//     and date) is that result and isn't listed twice. REQ-188 (Redington 2026-12-15): so is one that names the quiz by its
+//     title (case and spaces at the ends aside) with the same score and date, which is what Element 6's "Fill from a quiz
+//     taken" writes and what people typed by hand before it.
 // No answers, no answer key, nothing about the questions: the quiz card's Results keeps those. GET
 // /api/labs/:labId/competency/quiz-scores and its .xlsx in routes.ts call these; shared/quizScores.ts filters both.
 import { personKey, sortQuizScores, SOURCE_LABEL, RESULT_LABEL, type QuizScoreRow } from "../shared/quizScores";
 import { passScoreOf, recordedPassScore } from "../shared/quizPassScore";
 
+/** A quiz title as an Element 6 entry is matched on (REQ-188): case and spaces at the ends aside. */
+const titleKey = (title: unknown): string => String(title ?? "").trim().toLowerCase();
 const nameOf = (first: any, last: any, fallback: any) => `${first || ""} ${last || ""}`.trim() || String(fallback || "").trim() || "Unnamed";
 // REQ-186: a quiz's department is its program's; the implicit "Competency" container holds no real department, so it reads none.
 const programDept = (dept: any, implicit: any): string | null => (Number(implicit) === 1 ? null : (String(dept || "").trim() || null));
@@ -59,13 +63,16 @@ export function quizScoreRows(sqlite: any, labId: number, opts: { includeNotTake
   for (const q of sqlite.prepare("SELECT id, title, method_group_name FROM competency_quizzes WHERE lab_id = ?").all(labId) as any[]) {
     quizTitles.set(Number(q.id), String(q.title || q.method_group_name || `Quiz ${q.id}`));
   }
-  // Each result under both of its person ids, with its date and with "*" (an Element 6 entry with no date matches any).
+  // Each result under both of its person ids, with its date and with "*" (an Element 6 entry with no date matches any),
+  // once by the quiz's id and once by its title (REQ-188).
   const resultKeys = new Set<string>();
   for (const r of rows) {
     for (const who of [r.competency_employee_id != null ? `c${r.competency_employee_id}` : null, r.staff_employee_id != null ? `s${r.staff_employee_id}` : null]) {
       if (!who) continue;
-      resultKeys.add(`${who}|${r.quiz_id}|${r.score}|${r.date_taken || ""}`);
-      resultKeys.add(`${who}|${r.quiz_id}|${r.score}|*`);
+      for (const quiz of [String(r.quiz_id), `t:${titleKey(r.quiz_title)}`]) {
+        resultKeys.add(`${who}|${quiz}|${r.score}|${r.date_taken || ""}`);
+        resultKeys.add(`${who}|${quiz}|${r.score}|*`);
+      }
     }
   }
   const items = sqlite.prepare(
@@ -90,9 +97,11 @@ export function quizScoreRows(sqlite: any, labId: number, opts: { includeNotTake
     const staffId = it.staff_employee_id != null ? Number(it.staff_employee_id) : null;
     const compId = Number(it.competency_employee_id);
     const date = it.el6_date_taken || null;
-    // A score filled in from a quiz given on the record is that result: the same person, quiz, score and date.
-    if (asId != null && [`c${compId}`, staffId != null ? `s${staffId}` : null]
-      .some((who) => who && resultKeys.has(`${who}|${asId}|${score}|${date || "*"}`))) continue;
+    // A score filled in from a quiz the person took is that result: the same person, quiz (its id, or its title as Fill from
+    // a quiz taken writes it), score and date.
+    const quizKey = asId != null ? String(asId) : typed ? `t:${titleKey(typed)}` : null;
+    if (quizKey != null && [`c${compId}`, staffId != null ? `s${staffId}` : null]
+      .some((who) => who && resultKeys.has(`${who}|${quizKey}|${score}|${date || "*"}`))) continue;
     rows.push({
       key: `e${it.id}`,
       source: "element6",

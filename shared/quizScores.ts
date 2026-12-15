@@ -77,6 +77,19 @@ export function sortQuizScores(rows: QuizScoreRow[]): QuizScoreRow[] {
     || a.key.localeCompare(b.key));
 }
 
+/** REQ-188 (Redington 2026-12-15): what Element 6's "Fill from a quiz taken" offers for one person: each quiz they took in
+ *  VeritaComp (assigned, or given on a record) that has a score and reads Pass or Fail, newest first as the rows come. A voided
+ *  attempt, an attempt not taken yet and a score typed on Element 6 are left out. */
+export function quizAttemptsToFill(rows: QuizScoreRow[]): QuizScoreRow[] {
+  return rows.filter((r) => r.source !== "element6" && (r.result === "pass" || r.result === "fail") && r.score != null && !!r.date_taken);
+}
+
+/** What Element 6 holds once an attempt is picked: the quiz's title, its score and the day it was taken. The quiz scores list
+ *  then shows it once, as that attempt (server/quizScores.ts matches it by title, score and date). */
+export function element6FromAttempt(r: QuizScoreRow): { quizId: string; score: string; dateTaken: string } {
+  return { quizId: r.quiz_title, score: String(r.score ?? ""), dateTaken: r.date_taken || "" };
+}
+
 /** The people, quizzes and departments the filters offer, from the rows themselves ("Other" last). */
 export function quizScoreChoices(rows: QuizScoreRow[]): { people: Array<{ key: string; name: string }>; quizzes: string[]; departments: string[] } {
   const people = new Map<string, string>();
