@@ -14,7 +14,7 @@ import { isDelegationPosition, isDelegationComplexity, sanitizeResponsibilities,
 import { mayAttestAsDirectorOrDesignee, complexityForAnalyte, labHighestComplexity, isLabOwnerUser } from "./delegationGate";
 import { readSignature, signAs, signatureColumns, studyComplexity, studiesComplexity, type Signature } from "./verificationSignatures";
 import { isQualifiedSigningRequest } from "./qualifiedSigning";
-import { vlsContext, isVlsSupportUser, labAllowsVlsSupport, vlsSupportBlocked, recordVlsActivity } from "./vlsSupport";
+import { vlsContext, isVlsSupportUser, actsAsVlsSupportIn, labAllowsVlsSupport, vlsSupportBlocked, recordVlsActivity } from "./vlsSupport";
 import { foldInviteDuplicates, linkInvitedMemberToRoster, membersNotOnRoster, reattachOrphanStaffInvites, rosterLinkProblem, rosterRowForInvite, rosterStaffStatus } from "./rosterMembers";
 import { buildStaffListWorkbook, staffListRows } from "./staffListExport";
 import { staffInventoryBlocked, inventoryNotAllowedBody } from "./inventoryPermission";
@@ -9001,7 +9001,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
       const sqlite = (db as any).$client;
       // Veritas support never signs for a lab (server/vlsSupport.ts), even with a roster row.
-      if (isVlsSupportUser(sqlite, req.staffPortalUserId)) return res.status(403).json(STAFF_SIGN_SUPPORT_REFUSAL);
+      if (actsAsVlsSupportIn(sqlite, req.staffPortalUserId, labId)) return res.status(403).json(STAFF_SIGN_SUPPORT_REFUSAL);
       const offRoster = staffSignerOffRoster(labId, employeeId);
       if (offRoster) return res.status(404).json(offRoster);
       const who = staffSignerOf(req, employeeId);
@@ -9048,7 +9048,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (typed.length > 200) return res.status(400).json({ error: "typed_signature too long" });
 
       const sqlite = (db as any).$client;
-      if (isVlsSupportUser(sqlite, req.staffPortalUserId)) return res.status(403).json(STAFF_SIGN_SUPPORT_REFUSAL);
+      if (actsAsVlsSupportIn(sqlite, req.staffPortalUserId, labId)) return res.status(403).json(STAFF_SIGN_SUPPORT_REFUSAL);
       const offRoster = staffSignerOffRoster(labId, employeeId);
       if (offRoster) return res.status(404).json(offRoster);
       const signerInput = { typedName: typed, password, ssoProof: sso_proof, purpose: "policy_read_sign" as const };

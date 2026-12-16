@@ -26,6 +26,45 @@ export function isVlsSupportUser(sqlite: any, userId: number): boolean {
   } catch { return false; }
 }
 
+/**
+ * Does this person hold a place of their own in this laboratory: its owner, or an active member? The same line
+ * labScopeMiddleware draws (a Veritas user with a membership reaches a lab as a member, not through support access).
+ */
+function ownsOrBelongsTo(sqlite: any, userId: number, labId: number): boolean {
+  try {
+    return !!sqlite.prepare(
+      "SELECT 1 FROM labs WHERE id = ? AND owner_user_id = ? UNION SELECT 1 FROM lab_members WHERE lab_id = ? AND user_id = ? AND status = 'active' LIMIT 1"
+    ).get(labId, userId, labId, userId);
+  } catch { return false; }
+}
+
+/**
+ * Is this Veritas support account acting AS SUPPORT in this laboratory (Michael 2026-12-16, Q40 = 1)? The flag counts
+ * only in a lab reached through support access. In a lab the person owns or is an active member of, they act as
+ * themselves: they sign, are linked to the roster and read-and-sign like anyone else there, under the lab's own rules.
+ * Before, a set of checks read users.vls_support alone, so Michael couldn't sign a VeritaCheck study or be linked to
+ * his own roster entry in his own lab 3 (Saint Francis demo, 12/16). No lab known: support, as before.
+ */
+export function actsAsVlsSupportIn(sqlite: any, userId: number, labId: number | null | undefined): boolean {
+  if (!isVlsSupportUser(sqlite, userId)) return false;
+  const lab = Number(labId);
+  if (!Number.isInteger(lab) || lab <= 0) return true;
+  return !ownsOrBelongsTo(sqlite, userId, lab);
+}
+
+/**
+ * Pick lists (the VeritaStaff "not on the roster yet" prompt, VeritaDC's document-owner choices) offer a Veritas support
+ * account only in a laboratory a Veritas support account owns (Michael's own labs), so his name doesn't appear in a
+ * client's lists where he keeps an admin seat after handing the lab over. Refusals follow actsAsVlsSupportIn.
+ */
+export function labOwnedByVlsSupport(sqlite: any, labId: number): boolean {
+  try {
+    return !!sqlite.prepare(
+      "SELECT 1 FROM labs l JOIN users o ON o.id = l.owner_user_id WHERE l.id = ? AND COALESCE(o.vls_support, 0) = 1"
+    ).get(labId);
+  } catch { return false; }
+}
+
 export function labAllowsVlsSupport(sqlite: any, labId: number): boolean {
   try {
     const r = sqlite.prepare("SELECT vls_support_access, retired_at FROM labs WHERE id = ?").get(labId) as any;

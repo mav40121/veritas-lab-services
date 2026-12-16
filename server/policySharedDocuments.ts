@@ -34,7 +34,7 @@ import { documentSignCounts } from "./policyReadSign";
 import { notifyDraftReceived } from "./policyNotices";
 import { managedOrganizations, rollupGroupsFor, type RollupLabRow } from "./rollupGroups";
 import { staffOwnScope } from "./competencySelfEntry";
-import { isVlsSupportUser } from "./vlsSupport";
+import { isVlsSupportUser, actsAsVlsSupportIn, labOwnedByVlsSupport } from "./vlsSupport";
 import { documentPrintPdf, usDate, CannotCombine, type PrintStatus } from "./policyDocumentPrint";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { aboutRowHeight } from "./excelAboutRow";
@@ -591,7 +591,7 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
   const closedToStaff = (req: any, res: any, next: any) => (req.dcStaff ? res.status(404).json({ error: "Not found" }) : next());
   // A laboratory's own editor: never support, and never someone who only reached the lab by an older pass-through.
   const ownEditor = (req: any, res: any, next: any) => {
-    if (req.scope?.viaVlsSupport || isVlsSupportUser(sqlite(), req.userId)) return res.status(403).json({ error: "Veritas support can't do this. It belongs to the laboratory's own staff.", code: "VLS_SUPPORT_CANNOT_SIGN" });
+    if (req.scope?.viaVlsSupport || actsAsVlsSupportIn(sqlite(), req.userId, req.scope?.labId)) return res.status(403).json({ error: "Veritas support can't do this. It belongs to the laboratory's own staff.", code: "VLS_SUPPORT_CANNOT_SIGN" });
     if (!hasModuleEditAccess(req.scope.labId, req.userId, "veritapolicy")) return res.status(403).json({ error: "This needs VeritaDC™ edit access in this laboratory." });
     next();
   };
@@ -882,9 +882,9 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
     if (!c) return;
     const people = (sqlite().prepare(
       `SELECT u.id AS user_id, u.name, u.email FROM users u
-        WHERE COALESCE(u.vls_support, 0) = 0 AND (u.id = (SELECT owner_user_id FROM labs WHERE id = ?) OR EXISTS (SELECT 1 FROM lab_members m WHERE m.lab_id = ? AND m.user_id = u.id AND m.status = 'active'))
+        WHERE (COALESCE(u.vls_support, 0) = 0 OR ?) AND (u.id = (SELECT owner_user_id FROM labs WHERE id = ?) OR EXISTS (SELECT 1 FROM lab_members m WHERE m.lab_id = ? AND m.user_id = u.id AND m.status = 'active'))
         ORDER BY COALESCE(u.name, u.email) COLLATE NOCASE`
-    ).all(c.lab_id, c.lab_id) as any[]).filter((p) => hasModuleEditAccess(c.lab_id, p.user_id, "veritapolicy"));
+    ).all(labOwnedByVlsSupport(sqlite(), c.lab_id) ? 1 : 0, c.lab_id, c.lab_id) as any[]).filter((p) => hasModuleEditAccess(c.lab_id, p.user_id, "veritapolicy"));
     res.json({ people: people.map((p) => ({ user_id: p.user_id, name: p.name || p.email })) });
   });
   app.put(`${R}/shared/received/:copyId/owner`, ...edit, (req: any, res: any) => {
@@ -894,7 +894,7 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
     const doc = docOf(c);
     const userId = whole(req.body?.userId);
     const here = userId != null && (db.prepare("SELECT 1 FROM labs WHERE id = ? AND owner_user_id = ? UNION SELECT 1 FROM lab_members WHERE lab_id = ? AND user_id = ? AND status = 'active'").get(c.lab_id, userId, c.lab_id, userId));
-    if (!doc || !here || isVlsSupportUser(db, userId!) || !hasModuleEditAccess(c.lab_id, userId!, "veritapolicy")) return res.status(400).json({ error: "Pick someone in this laboratory who can edit VeritaDC™.", code: "NOT_AN_EDITOR" });
+    if (!doc || !here || (isVlsSupportUser(db, userId!) && !labOwnedByVlsSupport(db, c.lab_id)) || !hasModuleEditAccess(c.lab_id, userId!, "veritapolicy")) return res.status(400).json({ error: "Pick someone in this laboratory who can edit VeritaDC™.", code: "NOT_AN_EDITOR" });
     if (doc.owner_user_id !== userId) {
       db.prepare("UPDATE policy_documents SET owner_user_id = ?, updated_at = datetime('now') WHERE id = ?").run(userId, doc.id);
       audit(req, { labId: c.lab_id, documentId: doc.id, action: "document_owner_changed", details: { before: { owner_user_id: doc.owner_user_id }, after: { owner_user_id: userId } } });

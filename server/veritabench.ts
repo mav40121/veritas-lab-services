@@ -27,7 +27,7 @@ import { exportAllPlanBypass } from "./exportAllContext";
 import { staffInventoryBlocked, inventoryNotAllowedBody } from "./inventoryPermission";
 import { stockLevels, parseStockLevels } from "@shared/stockLevels";
 import { parseGs1, normalizeGtin, type Gs1Data } from "@shared/gs1";
-import { isVlsSupportUser } from "./vlsSupport";
+import { actsAsVlsSupportIn } from "./vlsSupport";
 
 // PR 4 helper: builds a lower-cased-name keyed map of VendorRecordForPdf
 // from the lab's stock_vendors directory. The PDF renderer uses this to
@@ -1681,7 +1681,9 @@ export function registerVeritaBenchRoutes(
   // code). A change is the location's own stock decision, so a Veritas support login is refused it (403; server/vlsSupport.ts
   // refuses it first on the location's own routes, this also covers the edit route, which has no location in its path), and
   // each change writes one veritastock audit row with the pair before and after.
-  const isSupportLogin = (req: any): boolean => !!req.scope?.viaVlsSupport || isVlsSupportUser(sqlite, Number(req.userId));
+  // Support access only (Q40 = 1): in a lab the person owns or belongs to, a Veritas account acts as itself.
+  const isSupportLogin = (req: any, labId?: number | null): boolean =>
+    !!req.scope?.viaVlsSupport || actsAsVlsSupportIn(sqlite, Number(req.userId), labId ?? req.scope?.labId ?? null);
   const SUPPORT_LEVELS_REFUSAL = { error: "Veritas support can't set an item's minimum and maximum. A person at the location sets them.", code: "VLS_SUPPORT_CANNOT_SIGN" };
   type LevelsResult = { ok: true; min: number | null; max: number | null; changed: boolean; before: { min: number | null; max: number | null } } | { ok: false; status: number; body: any };
   function levelsFromRequest(req: any, existing: any | null): LevelsResult {
@@ -1691,7 +1693,7 @@ export function registerVeritaBenchRoutes(
     const parsed = parseStockLevels(body.min_level !== undefined ? body.min_level : before.min, body.max_level !== undefined ? body.max_level : before.max);
     if (!parsed.ok) return { ok: false, status: 400, body: { error: parsed.error, code: parsed.code } };
     const changed = parsed.min !== before.min || parsed.max !== before.max;
-    if (changed && isSupportLogin(req)) return { ok: false, status: 403, body: SUPPORT_LEVELS_REFUSAL };
+    if (changed && isSupportLogin(req, existing?.lab_id)) return { ok: false, status: 403, body: SUPPORT_LEVELS_REFUSAL };
     return { ok: true, min: parsed.min, max: parsed.max, changed, before };
   }
   function auditLevels(req: any, item: any, before: { min: number | null; max: number | null }, after: { min: number | null; max: number | null }) {
@@ -1721,7 +1723,7 @@ export function registerVeritaBenchRoutes(
       gtin = n.gtin;
     }
     if (gtin === before) return { ok: true, gtin, changed: false, before };
-    if (isSupportLogin(req)) return { ok: false, status: 403, body: { error: "Veritas support can't attach a GTIN to an item. A person at the location does.", code: "VLS_SUPPORT_CANNOT_SIGN" } };
+    if (isSupportLogin(req, labId)) return { ok: false, status: 403, body: { error: "Veritas support can't attach a GTIN to an item. A person at the location does.", code: "VLS_SUPPORT_CANNOT_SIGN" } };
     if (gtin && labId != null) {
       const other = sqlite.prepare("SELECT id, item_name FROM inventory_items WHERE lab_id = ? AND gtin = ? AND id <> ? LIMIT 1").get(labId, gtin, itemId ?? -1) as any;
       if (other) return { ok: false, status: 409, body: { error: `GTIN ${gtin} is already on ${other.item_name} at this location.`, code: "GTIN_TAKEN" } };
