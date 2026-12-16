@@ -151,6 +151,8 @@ const CUSTOM_TEST_SPECIALTIES = [
   "Toxicology",
   "Molecular",
   "Histopathology",
+  // 2026-12-16 (Michael, Q39 = 1; Saint Francis genetics lab): no Subpart I PT section, so it cites none (CFR_MAP "").
+  "Genetics",
   "Other",
 ];
 
@@ -939,7 +941,7 @@ function InstrumentTestSection({
         open={customTestOpen}
         onOpenChange={setCustomTestOpen}
         onAdd={onAddCustomTest}
-        defaultSpecialty={instrument.category === "Histology" ? "Histopathology" : undefined}
+        defaultSpecialty={instrument.category === "Histology" ? "Histopathology" : instrument.category === "Genetics" ? "Genetics" : undefined}
       />
     </Card>
   );
