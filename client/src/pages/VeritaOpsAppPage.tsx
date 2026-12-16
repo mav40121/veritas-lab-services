@@ -60,7 +60,7 @@ interface CprtStudy {
   updated_at: string;
 }
 
-const DEPARTMENTS = ["Core Lab", "Chemistry", "Hematology", "Blood Bank", "Microbiology", "Urinalysis", "Point of Care", "Molecular"];
+const DEPARTMENTS = ["Core Lab", "Chemistry", "Hematology", "Blood Bank", "Microbiology", "Urinalysis", "Point of Care", "Molecular", "Genetics"];
 
 // First-run defaults (v1.4). Test archetype templates so a brand-new
 // user has a starting point to override rather than staring at a blank
