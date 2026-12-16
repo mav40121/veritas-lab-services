@@ -15,10 +15,11 @@
 // on its staff_portal seat, so either link counts as "on the roster".
 //
 // Left off the list: Veritas support users (users.vls_support = 1; they have no
-// place on a lab's roster) and members the director marked "not lab personnel"
+// place on a client lab's roster; listed only in a lab a Veritas account owns, Q40 = 1) and members the director marked "not lab personnel"
 // (staff_roster_prompt_hidden).
 
 import { SEAT_HOLDS_PLACE } from "./labSeats";
+import { labOwnedByVlsSupport } from "./vlsSupport";
 
 export type RosterMember = {
   userId: number;
@@ -189,9 +190,9 @@ export function membersNotOnRoster(sqlite: any, labId: number): { members: Roste
   const rows = sqlite.prepare(
     `SELECT lm.user_id, lm.role, u.name, u.email
        FROM lab_members lm JOIN users u ON u.id = lm.user_id
-      WHERE lm.lab_id = ? AND lm.status = 'active' AND COALESCE(u.vls_support, 0) = 0
+      WHERE lm.lab_id = ? AND lm.status = 'active' AND (COALESCE(u.vls_support, 0) = 0 OR ?)
       ORDER BY CASE lm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, lm.created_at ASC`
-  ).all(labId) as { user_id: number; role: string; name: string | null; email: string }[];
+  ).all(labId, labOwnedByVlsSupport(sqlite, labId) ? 1 : 0) as { user_id: number; role: string; name: string | null; email: string }[];
   const hiddenIds = new Set<number>(
     (sqlite.prepare("SELECT user_id FROM staff_roster_prompt_hidden WHERE lab_id = ?").all(labId) as { user_id: number }[]).map((r) => r.user_id)
   );
@@ -218,7 +219,9 @@ export function rosterLinkProblem(sqlite: any, labId: number, userId: unknown): 
       WHERE lm.lab_id = ? AND lm.user_id = ? AND lm.status = 'active' LIMIT 1`
   ).get(labId, uid) as { vls: number } | undefined;
   if (!member) return { status: 400, error: "That person is not an active member of this lab.", code: "NOT_A_MEMBER" };
-  if (Number(member.vls) === 1) return { status: 400, error: "Veritas support accounts are not part of a lab's roster.", code: "VLS_SUPPORT_NOT_ROSTER" };
+  // A Veritas account goes on the roster of a lab it belongs to only where a Veritas account owns the lab (its own labs),
+  // the line the prompt above draws (Q40 = 1); in a client's lab it keeps no roster place.
+  if (Number(member.vls) === 1 && !labOwnedByVlsSupport(sqlite, labId)) return { status: 400, error: "Veritas support accounts are not part of a lab's roster.", code: "VLS_SUPPORT_NOT_ROSTER" };
   if (isOnRoster(sqlite, labId, uid)) return { status: 409, error: "This person is already on the roster.", code: "ALREADY_ON_ROSTER" };
   return null;
 }

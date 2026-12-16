@@ -23,7 +23,7 @@ import type { SignaturePurpose } from "../shared/eSignature";
 import { verifySigner, signedWithValues, type SignedWith } from "./eSignature";
 import { mayAttestAsDirectorOrDesignee, complexityForAnalyte, labHighestComplexity } from "./delegationGate";
 import { positionCoversComplexity, positionLabel, type DelegationComplexity, type DelegationPosition } from "./directorDelegation";
-import { isVlsSupportUser } from "./vlsSupport";
+import { actsAsVlsSupportIn } from "./vlsSupport";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { verificationSlots } from "./verificationLinks";
 import { INSTRUMENT_WIDE_ELEMENTS } from "./verificationSlots";
@@ -70,7 +70,8 @@ const designeeLabel = (position: unknown) => {
 
 /** The person's capacity to sign verification records in this lab, or why not. Decided in the record's own laboratory. */
 export function signerFor(sqlite: Sqlite, labId: number | null | undefined, userId: number, complexity: DelegationComplexity): { signer: Signer } | Refusal {
-  if (isVlsSupportUser(sqlite, userId)) return { status: 403, body: { error: "Veritas support sets a laboratory up and never signs for it.", code: "VLS_SUPPORT_CANNOT_SIGN" } };
+  // Support access never signs; a Veritas account signs in a lab it owns or belongs to, under the rules below (Q40 = 1).
+  if (actsAsVlsSupportIn(sqlite, userId, labId)) return { status: 403, body: { error: "Veritas support sets a laboratory up and never signs for it.", code: "VLS_SUPPORT_CANNOT_SIGN" } };
   if (!labId) return { status: 403, body: { error: "This record has no laboratory, so there is no medical director or designee to sign it.", code: "NO_LAB" } };
   if (!sqlite.prepare("SELECT 1 FROM lab_members WHERE lab_id = ? AND user_id = ? AND status = 'active'").get(labId, userId)) {
     return { status: 403, body: { error: `${CANNOT_SIGN} Signing is for members of this record's laboratory.`, code: "NOT_A_MEMBER" } };
