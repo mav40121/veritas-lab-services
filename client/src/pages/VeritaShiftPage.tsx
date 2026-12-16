@@ -58,7 +58,7 @@ interface HourlyDataItem {
 }
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const DEPARTMENTS = ["Core Lab", "Blood Bank", "Microbiology", "AP", "Phlebotomy", "Other"];
+const DEPARTMENTS = ["Core Lab", "Blood Bank", "Microbiology", "AP", "Phlebotomy", "Genetics", "Other"];
 
 function hourLabel(h: number): string {
   if (h === 0) return "12-1 AM";

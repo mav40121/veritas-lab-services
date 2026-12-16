@@ -108,11 +108,13 @@ const CATEGORY_ORDER = [
   "Fecal Testing",
   "Manual Procedures",
   "Histology",
+  "Genetics",
 ];
 
 // 2026-11-04 (Victor Zota, Q161): departments with no instruments in the library. Picking one goes straight to the
 // custom instrument fields with the department already filled in, so nobody has to type it under "Other".
-const NO_LIBRARY_DEPARTMENTS = ["Histology"];
+// 2026-12-16 (Michael): Genetics added to every department list.
+const NO_LIBRARY_DEPARTMENTS = ["Histology", "Genetics"];
 
 // 2026-10-09 (Michael): electrolytes are part of General Chemistry again; the
 // separate "Electrolytes" group (2026-03-29) caused more problems than it solved.

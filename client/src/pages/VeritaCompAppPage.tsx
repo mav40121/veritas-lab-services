@@ -317,7 +317,7 @@ const DEPARTMENTS = [
   "Chemistry", "Hematology", "Coagulation", "Urinalysis", "Blood Bank",
   "Microbiology", "Molecular", "Phlebotomy", "Specimen Processing",
   "Point of Care", "Histology", "Cytology", "Flow Cytometry",
-  "Manual Procedures", "Other",
+  "Genetics", "Manual Procedures", "Other",
 ];
 
 // CLIA_METHODS removed 2026-07-09: unused dead constant that still carried the

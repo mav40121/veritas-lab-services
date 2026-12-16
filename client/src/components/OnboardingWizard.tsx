@@ -14,7 +14,7 @@ import { apiRequest, API_BASE } from "@/lib/queryClient";
 import { authHeaders } from "@/lib/auth";
 
 const ACCREDITATION_OPTIONS = ["CAP", "TJC", "COLA", "CLIA only", "Other"];
-const DEPARTMENT_OPTIONS = ["Chemistry", "Hematology", "Coagulation", "Urinalysis", "Blood Bank", "Microbiology", "Other"];
+const DEPARTMENT_OPTIONS = ["Chemistry", "Hematology", "Coagulation", "Urinalysis", "Blood Bank", "Microbiology", "Genetics", "Other"];
 const ROLE_OPTIONS = ["Primary", "Backup", "Satellite", "POC"];
 
 export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {

@@ -107,7 +107,7 @@ interface InventoryItem {
 }
 
 const CATEGORIES = ["Reagent", "Control", "Calibrator", "Consumable", "Supply"];
-const DEPARTMENTS = ["Core Lab", "Chemistry", "Hematology", "Blood Bank", "Microbiology", "Urinalysis", "Point of Care"];
+const DEPARTMENTS = ["Core Lab", "Chemistry", "Hematology", "Blood Bank", "Microbiology", "Urinalysis", "Point of Care", "Genetics"];
 // VeritaStock standalone product is a supply-chain platform, not a lab tool.
 // On the stock deployment the category/department vocabularies drop all lab
 // framing so a CFO or materials manager sees terms that fit a med-surg network.
