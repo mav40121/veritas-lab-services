@@ -13,6 +13,7 @@
 //   - loadLabMethodClocks: every testing person's assigned methods in a lab, each with its clock, in a few queries.
 
 import { nextCompetencyDue } from "./competencySchedule";
+import { nysFromJurisdiction } from "./nysRegime";
 import { labLocalDate } from "./dateLocal";
 import { nextMilestoneAfter, alignAnnualToMonth, type MethodMilestone } from "@shared/competencySignoff";
 import type { LabGroupRef } from "@shared/competencyQuizGroups";
@@ -265,8 +266,11 @@ export function loadLabMethodClocks(sqlite: any, labId: number, today: string): 
     `SELECT e.id, e.hire_date, sl.accreditation_body, sl.includes_nys, sl.competency_annual_month
      FROM staff_employees e LEFT JOIN staff_labs sl ON sl.id = e.lab_id WHERE e.tier2_lab_id = ?`
   ).all(labId) as any[];
+  // NYS when the VeritaStaff box is ticked or the lab's jurisdiction is NYS-CLEP (server/nysRegime.ts); every row here is
+  // in this one lab, so the jurisdiction is read once.
+  const jurisdictionNys = nysFromJurisdiction(sqlite, labId);
   const ctxById = new Map<number, ClockContext>(ctxRows.map((r: any) => [r.id, {
-    hireDate: r.hire_date || null, accreditor: r.accreditation_body || null, nys: r.includes_nys === 1,
+    hireDate: r.hire_date || null, accreditor: r.accreditation_body || null, nys: r.includes_nys === 1 || jurisdictionNys,
     annualMonth: Number(r.competency_annual_month) || null,
   }]));
 
