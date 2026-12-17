@@ -7,6 +7,9 @@
 // scripts/apply-veritascan-cola-refs.py from the owner-reviewed workbook; change them there. Every `aabb` was checked the
 // same way against AABB's standards (blank where none applies, the confidence is low, or the standard changed before the
 // final edition) and is written by scripts/apply-veritascan-aabb-refs.py; change them there.
+// NYS PR 1 (2026-12-17): `clep` holds the Wadsworth CLEP standard ID(s) an item corresponds to, shown only to a NYS-CLEP
+// laboratory and labeled pending review until Michael signs the set off (shared/clepRefs.ts). It is written by
+// scripts/apply-veritascan-clep-refs.py from the owner-reviewed workbook and is absent on an item until then.
 
 export type ScanStatus = "Compliant" | "Needs Attention" | "Immediate Action" | "N/A" | "Not Assessed";
 
@@ -19,6 +22,8 @@ export interface ScanItem {
   cfr: string;
   aabb: string;
   cola: string;
+  /** Wadsworth CLEP standard ID(s), for NYS-CLEP laboratories only; absent until the reviewed mapping is applied. */
+  clep?: string;
 }
 
 export type ScanDomain =

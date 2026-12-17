@@ -32,6 +32,7 @@ import {
   isVeritaCheckEvidence,
 } from "@/lib/veritaScanData";
 import { displayRef, refSourceVerified, unverifiedRefNote, SCAN_ITEM_REFS } from "@shared/accreditorRefs";
+import { clepRef, clepShownFor, CLEP_PENDING, CLEP_REFS_SIGNED_OFF } from "@shared/clepRefs";
 import {
   ArrowLeft,
   Download,
@@ -206,7 +207,9 @@ function rowBorderClass(status: ScanStatus): string {
 // bound by it). TJC, CAP, AABB, COLA each render only when the lab's choice
 // includes that accreditor. "CAP+AABB" -> CAP and AABB both render. "CLIA"
 // (no accreditor) -> only CFR renders.
-function choiceIncludes(choice: string, body: "TJC" | "CAP" | "AABB" | "COLA"): boolean {
+// NYS PR 1 (2026-12-17): the page adds "+CLEP" to the choice for a NYS-CLEP laboratory once any item carries a CLEP
+// reference (shared/clepRefs.ts clepShownFor), so the CLEP badge renders only there; a CLIA laboratory's choice never has it.
+function choiceIncludes(choice: string, body: "TJC" | "CAP" | "AABB" | "COLA" | "CLEP"): boolean {
   if (!choice) return false;
   const parts = choice.split("+").map((p) => p.trim().toUpperCase());
   return parts.includes(body);
@@ -230,6 +233,8 @@ function CitationRow({
   const cola = displayRef("COLA", item.cola, SCAN_ITEM_REFS);
   const showAabb = choiceIncludes(accreditationChoice, "AABB") && aabb && aabb !== "N/A";
   const showCola = choiceIncludes(accreditationChoice, "COLA") && cola && cola !== "N/A";
+  const clep = clepRef(item.clep);
+  const showClep = choiceIncludes(accreditationChoice, "CLEP") && clep !== "";
   const showCfr = item.cfr && item.cfr !== "N/A";
   return (
     <div className="flex flex-wrap gap-1.5 mt-1.5">
@@ -251,6 +256,15 @@ function CitationRow({
       {showCola && (
         <span data-testid={`ref-cola-${item.id}`} title={refSourceVerified("COLA", SCAN_ITEM_REFS) ? undefined : unverifiedRefNote(["COLA"], SCAN_ITEM_REFS)} className="text-[10px] font-mono bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded px-1.5 py-0.5">
           COLA {cola}
+        </span>
+      )}
+      {showClep && (
+        <span
+          data-testid={`ref-clep-${item.id}`}
+          title={CLEP_REFS_SIGNED_OFF ? "New York State CLEP standard(s)" : "New York State CLEP standard(s). Pending review by Veritas Lab Services; may change."}
+          className="text-[10px] font-mono bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded px-1.5 py-0.5"
+        >
+          CLEP {clep}{CLEP_REFS_SIGNED_OFF ? "" : <span className="font-sans italic opacity-80"> ({CLEP_PENDING})</span>}
         </span>
       )}
       {showCfr && (
@@ -1486,7 +1500,10 @@ export default function VeritaScanScanPage() {
   const { data: accountSettings } = useQuery<{ accreditation_choice?: string }>({
     queryKey: ["/api/account/settings"],
   });
-  const accreditationChoice = accountSettings?.accreditation_choice || "CLIA";
+  const baseAccreditationChoice = accountSettings?.accreditation_choice || "CLIA";
+  // NYS PR 1: a NYS-CLEP laboratory also sees each item's CLEP reference (shared/clepRefs.ts); every other lab, unchanged.
+  const labRegime = memberships?.find((m) => m.labId === activeLabId)?.primaryRegime;
+  const accreditationChoice = clepShownFor(labRegime, SCAN_ITEMS) ? `${baseAccreditationChoice}+CLEP` : baseAccreditationChoice;
 
   // ── Evidence-of-compliance coverage (VeritaScan document library) ─────────
   // One coverage fetch for the whole lab, sliced per checklist item below, so

@@ -999,6 +999,8 @@ import { IQCP_QUESTION_BANK, evaluatePrescreen, type PrescreenAnswers } from "./
 import { SCAN_ITEMS as VERITASCAN_SCAN_ITEMS } from "../client/src/lib/veritaScanData";
 // BUG-191: the one switch for the COLA and AABB reference numbers we supplied ("Being verified" until each is checked).
 import { displayRef, displayRefList, unverifiedRefNote, refSourceVerified, joinRefNames, SCAN_ITEM_REFS, type RefSource } from "../shared/accreditorRefs";
+// NYS PR 1: VeritaScan's CLEP references, NYS-CLEP laboratories only, labeled pending review until signed off.
+import { clepRef, clepShownFor, clepColumnLabel, clepNote } from "../shared/clepRefs";
 import { exportAllPlanBypass, exportAllMiddleware } from "./exportAllContext";
 import { registerExportAllRoutes } from "./exportAll";
 import { findBackfillItems, clearBackfillItems, summarizeByLab } from "./competencyBackfillCleanup";
@@ -8338,7 +8340,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
              l.lab_name AS lab_name, l.clia_number AS clia_number,
              l.accreditation_tjc AS accreditation_tjc, l.accreditation_cap AS accreditation_cap,
              l.accreditation_cola AS accreditation_cola, l.accreditation_aabb AS accreditation_aabb,
-             l.is_demo AS is_demo
+             l.is_demo AS is_demo, l.primary_regime AS primary_regime
       FROM lab_members lm
       LEFT JOIN labs l ON l.id = lm.lab_id
       WHERE lm.user_id = ? AND lm.lab_id = ? AND lm.status = 'active' LIMIT 1
@@ -8378,7 +8380,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
                l.lab_name AS lab_name, l.clia_number AS clia_number,
                l.accreditation_tjc AS accreditation_tjc, l.accreditation_cap AS accreditation_cap,
                l.accreditation_cola AS accreditation_cola, l.accreditation_aabb AS accreditation_aabb,
-               l.is_demo AS is_demo
+               l.is_demo AS is_demo, l.primary_regime AS primary_regime
         FROM labs l WHERE l.id = ? LIMIT 1
       `).get(labId) as any;
       if (!labFields) return res.status(403).json({ error: "No active membership for this lab" });
@@ -8460,6 +8462,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // USON bake-off: carried so licenseCtxFromReq can stamp the sample-data
         // mark on this lab's PDF/Excel exports without a second query.
         is_demo: labFields.is_demo,
+        // NYS PR 1 (2026-12-17): the governing regime ('CLIA' or 'NYS-CLEP'), so a lab-scoped export can tell a NYS
+        // laboratory without a second query (VeritaScan's CLEP column, shared/clepRefs.ts). Additive.
+        primary_regime: labFields.primary_regime,
       },
     };
 
@@ -20191,12 +20196,16 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       }
     }
 
-    type AccreditorCol = { key: "tjc" | "cap" | "aabb" | "cola"; label: string; source: RefSource };
+    type AccreditorCol = { key: "tjc" | "cap" | "aabb" | "cola" | "clep"; label: string; source: RefSource | "CLEP" };
     const xlsxSelected: AccreditorCol[] = [];
     if (xlsxPreferredStandards.includes("TJC")) xlsxSelected.push({ key: "tjc", label: "TJC Standard", source: "TJC" });
     if (xlsxPreferredStandards.includes("CAP")) xlsxSelected.push({ key: "cap", label: "CAP Requirement", source: "CAP" });
     if (xlsxPreferredStandards.includes("AABB")) xlsxSelected.push({ key: "aabb", label: "AABB Standard", source: "AABB" });
     if (xlsxPreferredStandards.includes("COLA")) xlsxSelected.push({ key: "cola", label: "COLA Criterion", source: "COLA" });
+    // NYS PR 1 (2026-12-17): a NYS-CLEP laboratory gets the CLEP column, from the server's own item data, labeled pending
+    // review until Michael signs the set off (shared/clepRefs.ts). A CLIA laboratory's workbook is unchanged.
+    const xlsxClep = clepShownFor(xlsxLab?.primary_regime, VERITASCAN_SCAN_ITEMS as any[]);
+    if (xlsxClep) xlsxSelected.push({ key: "clep", label: clepColumnLabel(), source: "CLEP" });
 
     try {
       const { default: ExcelJS } = await import("exceljs");
@@ -20270,11 +20279,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         about.getRow(aboutRow).height = Math.max(2, estLines) * 16 + 4; aboutRow += 1;
       };
       const aboutBlank = () => { about.getRow(aboutRow).height = 8; aboutRow += 1; };
-      const accreditorList = xlsxSelected.length > 0
-        ? xlsxSelected.map(a => a.label.replace(/ (Standard|Requirement|Criterion)$/, "")).join(", ")
+      // CLEP is the laboratory's jurisdiction, not an accreditation body, so it gets its own sentence (NYS PR 1).
+      const xlsxAccreditors = xlsxSelected.filter(a => a.key !== "clep");
+      const accreditorList = xlsxAccreditors.length > 0
+        ? xlsxAccreditors.map(a => a.label.replace(/ (Standard|Requirement|Criterion)$/, "")).join(", ")
         : "none on file (CFR-only view)";
       aboutSection("About this product");
-      aboutBody(`This workbook is the row-by-row record of a VeritaScan self-assessment. It walks 173 compliance questions across the operational domains of a clinical laboratory and records, for each question, the lab's self-assessed status, the owner accountable for it, the due date for follow-up, and the lab's notes. Citations columns reflect the accreditation bodies on file for this lab: ${accreditorList}.${unverifiedRefNote(xlsxSelected.map(a => a.source), SCAN_ITEM_REFS) ? ` ${unverifiedRefNote(xlsxSelected.map(a => a.source), SCAN_ITEM_REFS)}` : ""}`);
+      aboutBody(`This workbook is the row-by-row record of a VeritaScan self-assessment. It walks 173 compliance questions across the operational domains of a clinical laboratory and records, for each question, the lab's self-assessed status, the owner accountable for it, the due date for follow-up, and the lab's notes. Citations columns reflect the accreditation bodies on file for this lab: ${accreditorList}.${unverifiedRefNote(xlsxAccreditors.map(a => a.source), SCAN_ITEM_REFS) ? ` ${unverifiedRefNote(xlsxAccreditors.map(a => a.source), SCAN_ITEM_REFS)}` : ""}${xlsxClep ? ` This laboratory's jurisdiction is New York State (NYS DOH / CLEP), so the workbook adds a ${clepColumnLabel()} column. ${clepNote()}` : ""}`);
       aboutBlank();
       aboutSection("How to use this workbook");
       aboutBody("The VeritaScan tab lists every compliance question. Use the auto-filter on the header row to narrow by domain or status. The Status column is color-coded: green for Pass/Compliant/Current, amber for Due Soon/Pending, magenta for Fail/Overdue/Non-Compliant, gray for N/A or Not Assessed. Owner and Due Date capture remediation accountability; Notes capture the lab's own context for each item.");
@@ -20321,6 +20332,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // The COLA and AABB references are the checked ones from the server's own data, never the request's: an older
         // browser sends the unchecked numbers or "Being verified" (BUG-191, 2026-12-03).
         const accreditorCells = xlsxSelected.map(a => {
+          // CLEP, like COLA and AABB, comes only from the server's own data (NYS PR 1).
+          if (a.source === "CLEP") return clepRef(authoritative.clep);
           const v = a.source === "COLA" || a.source === "AABB" ? displayRef(a.source, authoritative[a.key], SCAN_ITEM_REFS) : displayRef(a.source, ref[a.key] || authoritative[a.key], SCAN_ITEM_REFS);
           return v && v !== "N/A" ? v : "";
         });
@@ -20556,6 +20569,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // the request's (an older browser sends unchecked numbers or "Being verified").
         aabb: displayRef("AABB", authoritative.aabb, SCAN_ITEM_REFS),
         cola: displayRef("COLA", authoritative.cola, SCAN_ITEM_REFS),
+        // NYS PR 1: from the server's own data; printed only for a NYS-CLEP laboratory (clepColumn below).
+        clep: clepRef(authoritative.clep),
         status: saved.status || "Not Assessed",
         notes: scanExportNotes(saved, (d) => labLocalDate(d)),
         owner: saved.owner || "",
@@ -20610,6 +20625,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           labName: scanLabName,
           preferredStandards: scanPreferredStandards as any,
           customItems: pdfCustomItems,
+          // NYS PR 1: the CLEP column, for a NYS-CLEP laboratory once any item carries a reference.
+          clepColumn: clepShownFor(scanLab?.primary_regime, VERITASCAN_SCAN_ITEMS as any[]),
         },
         type as "executive" | "full",
         licenseCtxFromReq(req)
