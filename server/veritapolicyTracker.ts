@@ -7,6 +7,18 @@
 
 import { VERITAPOLICY_MASTER_LIST } from "./veritapolicyMasterList";
 import { displayRef } from "../shared/accreditorRefs";
+import { clepRef, clepShownFor, CLEP_PENDING, CLEP_REFS_SIGNED_OFF } from "../shared/clepRefs";
+
+// NYS PR 2 (Michael 2026-12-17, Q57): a NYS-CLEP laboratory also sees each master-list policy's CLEP standard(s), labeled
+// pending review until Michael signs the set off. Only once some policy carries a reference; a CLIA laboratory, never.
+/** The chip and column label for a policy's CLEP citations. */
+export const CLEP_CITATION_LABEL = CLEP_REFS_SIGNED_OFF ? "NYS CLEP" : `NYS CLEP (${CLEP_PENDING})`;
+/** The export column heading. */
+export const CLEP_CITATION_COLUMN = CLEP_REFS_SIGNED_OFF ? "NYS CLEP Citations" : `NYS CLEP Citations (${CLEP_PENDING})`;
+/** Whether this laboratory sees the master list's CLEP citations. */
+export function policyClepShown(lab: any): boolean {
+  return clepShownFor(lab?.primary_regime, VERITAPOLICY_MASTER_LIST.map((p) => ({ clep: p.clep_citations })));
+}
 
 const AO_COLUMNS = [
   { flag: "accreditation_tjc", key: "tjc_citations", label: "TJC" },
@@ -59,7 +71,12 @@ export function veritaPolicyTracker(sqlite: any, lab: any, ownerUserId: number) 
   // A custom entry's citations are what the lab typed and print as typed. The master list's are ours, so its COLA and AABB
   // numbers read "Being verified" until each is checked (BUG-191, shared/accreditorRefs.ts).
   const citations = (source: any) => aoCols.map((a) => ({ label: a.label, value: source[a.key] || "" }));
-  const masterCitations = (p: any) => aoCols.map((a) => ({ label: a.label, value: displayRef(a.label, p[a.key]) || "" }));
+  // NYS PR 2: the CLEP entry rides after the accreditors' for a NYS-CLEP laboratory. A custom entry has no CLEP field yet.
+  const clepShown = policyClepShown(lab);
+  const masterCitations = (p: any) => [
+    ...aoCols.map((a) => ({ label: a.label, value: displayRef(a.label, p[a.key]) || "" })),
+    ...(clepShown ? [{ label: CLEP_CITATION_LABEL, value: clepRef(p.clep_citations) }] : []),
+  ];
 
   const rows: VeritaPolicyTrackerRow[] = VERITAPOLICY_MASTER_LIST.map((p) => ({
     policy_id: p.policy_id,
@@ -94,8 +111,9 @@ export function veritaPolicyTracker(sqlite: any, lab: any, ownerUserId: number) 
   }
   return {
     rows,
+    // ao_label names the accrediting bodies on file; CLEP is the jurisdiction, not one of them, so it isn't added here.
     ao_label: aoCols.length === 0 ? "CLIA only" : aoCols.map((a) => a.label).join(", "),
-    ao_columns: aoCols.map((a) => a.label),
+    ao_columns: [...aoCols.map((a) => a.label), ...(clepShown ? [CLEP_CITATION_LABEL] : [])],
   };
 }
 

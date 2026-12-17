@@ -1002,6 +1002,8 @@ import { SCAN_ITEMS as VERITASCAN_SCAN_ITEMS } from "../client/src/lib/veritaSca
 import { displayRef, displayRefList, unverifiedRefNote, refSourceVerified, joinRefNames, SCAN_ITEM_REFS, type RefSource } from "../shared/accreditorRefs";
 // NYS PR 1: VeritaScan's CLEP references, NYS-CLEP laboratories only, labeled pending review until signed off.
 import { clepRef, clepShownFor, clepColumnLabel, clepNote } from "../shared/clepRefs";
+// NYS PR 2: VeritaPolicy's master-list CLEP citations (NYS-CLEP laboratories only, pending review until signed off).
+import { policyClepShown, CLEP_CITATION_COLUMN } from "./veritapolicyTracker";
 import { exportAllPlanBypass, exportAllMiddleware } from "./exportAllContext";
 import { registerExportAllRoutes } from "./exportAll";
 import { findBackfillItems, clearBackfillItems, summarizeByLab } from "./competencyBackfillCleanup";
@@ -40636,7 +40638,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       aboutBody('The Master List tab contains the policies most clinical laboratories need to meet federal regulations and accrediting body standards. Use the column filters at the top of each column to narrow by Section, Subspecialty, Service Line, or other fields.');
       aboutBody('Sections: Sections organize policies by where they live in laboratory operations: Specimen Management, Testing, Results, Quality, Personnel, Safety, Information Systems, Leadership, and Specialty Services.');
       aboutBody('Service line: Service Line marks rows that apply only when a specific service is offered. Most rows show "all" because they apply to every laboratory regardless of service mix. Specialty Services rows show their specific line (blood_bank, microbiology, molecular, anatomic_pathology, etc.) so they can be filtered out when a service is not offered.');
-      aboutBody(`Citations: This workbook shows the CFR column plus the column for the accrediting body on file for this lab: ${aoLabel}. Each citation cell shows the most-relevant standards for that policy, capped at five per accrediting body.${unverifiedRefNote(aoCols.map(a => a.source)) ? ` ${unverifiedRefNote(aoCols.map(a => a.source))}` : ''}`);
+      aboutBody(`Citations: This workbook shows the CFR column plus the column for the accrediting body on file for this lab: ${aoLabel}. Each citation cell shows the most-relevant standards for that policy, capped at five per accrediting body.${unverifiedRefNote(aoCols.map(a => a.source)) ? ` ${unverifiedRefNote(aoCols.map(a => a.source))}` : ''}${policyClepShown(lab) ? ` This laboratory's jurisdiction is New York State (NYS DOH / CLEP), so the workbook adds a ${CLEP_CITATION_COLUMN} column. ${clepNote()}` : ''}`);
       aboutBody('Notes: Notes describe where the supporting documentation typically lives, which VeritaDC or VeritaCheck module helps draft it, conditional applicability, and role consolidation rules.');
       aboutBody('Reviewing this draft: Mark the Keep column with "n" for any row your laboratory does not need. Edit the Notes column to capture your review comments. The other columns are locked to preserve the integrity of the citation set; the next iteration will incorporate the changes you make in Notes and Keep.');
       aboutBlank();
@@ -40681,7 +40683,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         { label: 'Description',  width: 70 },
         { label: 'CFR Citations', width: 38 },
       ];
-      const aoHeaderDefs = aoCols.map(a => ({ label: a.label, width: 28 }));
+      // NYS PR 2: a NYS-CLEP laboratory's workbook adds the CLEP column after the accrediting bodies'.
+      const aoHeaderDefs = [...aoCols.map(a => ({ label: a.label, width: 28 })), ...(policyClepShown(lab) ? [{ label: CLEP_CITATION_COLUMN, width: 28 }] : [])];
       const tailHeaders = [
         { label: 'Notes',        width: 60 },
         { label: 'Keep (y/n)',   width: 10 },
@@ -40690,7 +40693,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       ws.columns = allHeaders.map((h, i) => ({ header: h.label, key: `col${i}`, width: h.width }));
 
       for (const r of VERITAPOLICY_MASTER_LIST) {
-        const aoCells = aoCols.map(a => displayRef(a.source, (r as any)[a.key]) || ''); // BUG-191: our COLA/AABB read "Being verified"
+        const aoCells = [...aoCols.map(a => displayRef(a.source, (r as any)[a.key]) || ''), ...(policyClepShown(lab) ? [clepRef((r as any).clep_citations)] : [])]; // BUG-191: our COLA/AABB read "Being verified"
         ws.addRow([
           r.policy_id,
           r.policy_name,
@@ -41333,7 +41336,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       aboutBody('The Master List tab contains the policies most clinical laboratories need to meet federal regulations and accrediting body standards. Use the column filters at the top of each column to narrow by Section, Subspecialty, Service Line, or other fields.');
       aboutBody('Sections: Sections organize policies by where they live in laboratory operations: Specimen Management, Testing, Results, Quality, Personnel, Safety, Information Systems, Leadership, and Specialty Services.');
       aboutBody('Service line: Service Line marks rows that apply only when a specific service is offered. Most rows show "all" because they apply to every laboratory regardless of service mix. Specialty Services rows show their specific line (blood_bank, microbiology, molecular, anatomic_pathology, etc.) so they can be filtered out when a service is not offered.');
-      aboutBody(`Citations: This workbook shows the CFR column plus the column for the accrediting body on file for this lab: ${aoLabel}. Each citation cell shows the most-relevant standards for that policy, capped at five per accrediting body.${unverifiedRefNote(aoCols.map(a => a.source)) ? ` ${unverifiedRefNote(aoCols.map(a => a.source))}` : ''}`);
+      aboutBody(`Citations: This workbook shows the CFR column plus the column for the accrediting body on file for this lab: ${aoLabel}. Each citation cell shows the most-relevant standards for that policy, capped at five per accrediting body.${unverifiedRefNote(aoCols.map(a => a.source)) ? ` ${unverifiedRefNote(aoCols.map(a => a.source))}` : ''}${policyClepShown(lab) ? ` This laboratory's jurisdiction is New York State (NYS DOH / CLEP), so the workbook adds a ${CLEP_CITATION_COLUMN} column. ${clepNote()}` : ''}`);
       aboutBody('Notes: Notes describe where the supporting documentation typically lives, which VeritaDC or VeritaCheck module helps draft it, conditional applicability, and role consolidation rules.');
       aboutBody('Reviewing this draft: Mark the Keep column with "n" for any row your laboratory does not need. Edit the Notes column to capture your review comments. The other columns are locked to preserve the integrity of the citation set; the next iteration will incorporate the changes you make in Notes and Keep.');
       aboutBlank();
@@ -41373,7 +41376,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         { label: 'Description',  width: 70 },
         { label: 'CFR Citations', width: 38 },
       ];
-      const aoHeaderDefs = aoCols.map(a => ({ label: a.label, width: 28 }));
+      // NYS PR 2: a NYS-CLEP laboratory's workbook adds the CLEP column after the accrediting bodies'.
+      const aoHeaderDefs = [...aoCols.map(a => ({ label: a.label, width: 28 })), ...(policyClepShown(lab) ? [{ label: CLEP_CITATION_COLUMN, width: 28 }] : [])];
       const tailHeaders = [
         { label: 'Notes',        width: 60 },
         { label: 'Keep (y/n)',   width: 10 },
@@ -41381,7 +41385,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const allHeaders = [...baseHeaders, ...aoHeaderDefs, ...tailHeaders];
       ws.columns = allHeaders.map((h, i) => ({ header: h.label, key: `col${i}`, width: h.width }));
       for (const r of VERITAPOLICY_MASTER_LIST) {
-        const aoCells = aoCols.map(a => displayRef(a.source, (r as any)[a.key]) || ''); // BUG-191: our COLA/AABB read "Being verified"
+        const aoCells = [...aoCols.map(a => displayRef(a.source, (r as any)[a.key]) || ''), ...(policyClepShown(lab) ? [clepRef((r as any).clep_citations)] : [])]; // BUG-191: our COLA/AABB read "Being verified"
         ws.addRow([
           r.policy_id, r.policy_name, r.section, r.subspecialty, r.service_line,
           r.description, r.cfr_citations, ...aoCells, r.notes || '', '',
