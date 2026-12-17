@@ -39,7 +39,7 @@ const EXPECTED = {
   Immunohematology: "§493.959", "Blood Bank": "§493.959",
   Microbiology: "§§493.911-493.919", Bacteriology: "§493.911", Mycobacteriology: "§493.913",
   Mycology: "§493.915", Parasitology: "§493.917", Virology: "§493.919",
-  Cytology: "§493.945", Histopathology: "",
+  Cytology: "§493.945", Histopathology: "", Genetics: "",
 };
 
 function parseMap(file, startMarker) {

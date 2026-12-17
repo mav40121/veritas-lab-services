@@ -136,6 +136,9 @@ export const CFR_MAP: Record<string, string> = {
   // has no Subpart I PT section, so it cites none rather than borrowing chemistry's.
   "Cytology": "§493.945",
   "Histopathology": "",
+  // Genetics (Michael 2026-12-16, Q39 = 1; Saint Francis's genetics lab): Subpart I has no genetics PT section, so it cites
+  // none, as Histopathology does, rather than falling to chemistry's §493.931.
+  "Genetics": "",
 };
 
 // Compliance status helper

@@ -284,6 +284,7 @@ const CFR_MAP: Record<string, string> = {
   Virology: "§493.919",
   Cytology: "§493.945",
   Histopathology: "",
+  Genetics: "",
 };
 
 function getCFR(specialty: string): string {
