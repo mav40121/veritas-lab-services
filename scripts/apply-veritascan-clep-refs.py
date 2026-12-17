@@ -8,7 +8,8 @@ second run changes nothing. The COLA and AABB references were written the same w
 
   High or Medium confidence: the proposed standard IDs, best first, joined with ", " ("QC S3; QC S5" -> "QC S3, QC S5").
   Low confidence, "No CLEP standard", or a blank proposal: no `clep` on the item, so it shows no CLEP reference.
-  Every ID must look like a CLEP standard ID ("QC S3", "LIS S1", "BT S5"); anything else stops the run with its row.
+  Every ID must look like a CLEP standard ID ("QC S3", "LIS S1", "BT S5") or a section's Fundamental Standard ("QMS FS");
+  anything else stops the run with its row.
 
 Only standard IDs go into the repo, never the workbook's or NYS's text. Where the reference shows (a NYS-CLEP laboratory
 only) and the "pending review" label are decided in shared/clepRefs.ts.
@@ -34,7 +35,8 @@ COL_PROPOSED_PREFIX = "Proposed CLEP standard"
 NO_STANDARD = "No CLEP standard"
 SHOWN = ("High", "Medium")
 
-ID_RE = re.compile(r"^[A-Z]{1,6} S\d{1,3}[a-z]?$")
+# A standard ("QC S3", "BT S5") or a section's Fundamental Standard ("QMS FS"), as GSS v2.1 numbers them.
+ID_RE = re.compile(r"^[A-Z]{1,6} (?:S\d{1,3}[a-z]?|FS)$")
 # One item line: { id: N, ... cola: "..." [, clep: "..."] },
 ITEM_RE = re.compile(r'^(\s*\{\s*id:\s*(\d+),.*\bcola:\s*"(?:[^"\\]|\\.)*")((?:,\s*clep:\s*"(?:[^"\\]|\\.)*")?)(\s*\}.*)$', re.S)
 CLEP_IN = re.compile(r'clep:\s*"((?:[^"\\]|\\.)*)"')

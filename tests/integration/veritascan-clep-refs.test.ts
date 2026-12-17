@@ -58,7 +58,9 @@ async function main() {
 
   // ── 2. The committed data ─────────────────────────────────────────────────────────────────────────────────────────────
   const onFile = items.filter((i) => typeof i.clep === "string");
-  check("2a. every CLEP reference on file is standard IDs only (\"QC S3, QC S5\")", onFile.every((i) => /^[A-Z]{1,6} S\d{1,3}[a-z]?(, [A-Z]{1,6} S\d{1,3}[a-z]?)*$/.test(i.clep)), JSON.stringify(onFile.filter((i) => !/^[A-Z]/.test(i.clep)).map((i) => i.id)));
+  const CLEP_ID = "[A-Z]{1,6} (?:S\\d{1,3}[a-z]?|FS)"; // a standard ("QC S3") or a section's Fundamental Standard ("QMS FS")
+  const IDS_ONLY = new RegExp(`^${CLEP_ID}(, ${CLEP_ID})*$`);
+  check("2a. every CLEP reference on file is standard IDs only (\"QC S3, QMS FS\")", onFile.every((i) => IDS_ONLY.test(i.clep)), JSON.stringify(onFile.filter((i) => !IDS_ONLY.test(i.clep)).map((i) => i.id)));
   console.log(`      (${onFile.length} of ${items.length} items carry a CLEP reference on file)`);
 
   // Made-up references for the run, held in memory only; restored at the end.
@@ -143,6 +145,8 @@ async function main() {
   check("7e. clearing removes the field, back to the file as it was", a3.status === 0 && fs.readFileSync(copy, "utf-8") === before, a3.stdout);
   const bad = run("--json", json("bad.json", { 5: "not an id" }));
   check("7f. a value that isn't a CLEP standard ID stops the run and writes nothing", bad.status !== 0 && /not a CLEP standard ID/.test(bad.stderr + bad.stdout) && fs.readFileSync(copy, "utf-8") === before, bad.stderr);
+  const fs1 = run("--json", json("fs.json", { 3: "QMS FS; QC S3" }));
+  check("7g. a section's Fundamental Standard (\"QMS FS\") is a CLEP standard ID", fs1.status === 0 && /clep: "QMS FS, QC S3" \},/.test(fs.readFileSync(copy, "utf-8")), fs1.stdout + fs1.stderr);
 
   w.finish();
 }
