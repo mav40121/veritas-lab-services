@@ -61,8 +61,15 @@ interface Lab {
   accreditation_body: string;
   accreditation_body_other: string;
   includes_nys: number;
+  // The lab's Laboratory Jurisdiction is NYS DOH / CLEP (server/nysRegime.ts). Sent by the server; never saved here.
+  nys_from_jurisdiction?: boolean;
   complexity: string;
 }
+
+// NYS build PR 0 (Michael Q53 = 1, 2026-12-17): NYS applies when the lab ticked "Also operates under New York State
+// requirements" or its jurisdiction is NYS-CLEP, the same answer the server's competency schedule uses.
+const labIsNys = (lab?: Pick<Lab, "includes_nys" | "nys_from_jurisdiction"> | null): boolean =>
+  lab?.includes_nys === 1 || !!lab?.nys_from_jurisdiction;
 
 interface Role {
   id: number;
@@ -980,9 +987,19 @@ function LabSetupDialog({ open, onOpenChange, lab, isStaffAccreditorAllowed }: {
               <Input value={form.accreditationBodyOther} onChange={(e) => setForm({ ...form, accreditationBodyOther: e.target.value })} />
             </div>
           )}
-          <div className="flex items-center gap-2">
-            <input type="checkbox" checked={form.includesNys} onChange={(e) => setForm({ ...form, includesNys: e.target.checked })} id="nys" />
-            <label htmlFor="nys" className="text-sm">Also operates under New York State requirements</label>
+          <div className="flex items-start gap-2">
+            {/* With the jurisdiction set to NYS DOH / CLEP the box shows ticked and can't be changed here; the form keeps
+                sending the lab's own stored value, so switching the jurisdiction back leaves this box as the lab set it. */}
+            <input type="checkbox" className="mt-1" checked={form.includesNys || !!lab?.nys_from_jurisdiction} disabled={!!lab?.nys_from_jurisdiction}
+              onChange={(e) => setForm({ ...form, includesNys: e.target.checked })} id="nys" data-testid="lab-nys-checkbox" />
+            <div>
+              <label htmlFor="nys" className="text-sm">Also operates under New York State requirements</label>
+              {lab?.nys_from_jurisdiction && (
+                <p className="text-xs text-muted-foreground" data-testid="lab-nys-from-jurisdiction">
+                  Set by this lab's Laboratory Jurisdiction (NYS DOH / CLEP) in Account Settings.
+                </p>
+              )}
+            </div>
           </div>
           <div>
             <label className="text-sm font-medium">Testing Complexity</label>
@@ -1780,7 +1797,7 @@ function CompetencyDialog({ open, onOpenChange, employee, lab }: {
         </DialogHeader>
         <div className="space-y-4">
           <div className="bg-muted/50 rounded-lg p-3 text-xs space-y-0.5">
-            <p><strong>Accreditor:</strong> {lab.accreditation_body}{lab.includes_nys ? " + NYS" : ""} &middot; <strong>Hire Date:</strong> {employee.hire_date || "Not set"}</p>
+            <p><strong>Accreditor:</strong> {lab.accreditation_body}{labIsNys(lab) ? " + NYS" : ""} &middot; <strong>Hire Date:</strong> {employee.hire_date || "Not set"}</p>
             <p className="text-muted-foreground">
               {waived
                 ? "Waived testing: initial competency before patient testing, then annually."
@@ -1837,7 +1854,7 @@ function CompetencyDialog({ open, onOpenChange, employee, lab }: {
             {clearance.text}
           </div>
 
-          {lab.includes_nys === 1 && s?.nys_six_month_due_at && (
+          {labIsNys(lab) && s?.nys_six_month_due_at && (
             <div className="text-xs text-muted-foreground bg-muted/50 rounded px-2 py-1">
               NYS 6-month due: {s.nys_six_month_due_at}
             </div>
@@ -1983,23 +2000,22 @@ function EmployeeDetailView({ employee, lab, onBack, onEdit, onCompetency }: {
         </DialogContent>
       </Dialog>
 
-      {/* Wave G PR G3 (2026-06-06): NYS Department of Health surfacing.
-          When the lab carries a New York State clinical lab permit
-          (staff_labs.includes_nys = 1) AND the employee performs testing,
-          remind the lab director of the NYS-specific cadence: initial
-          competency assessed within 6 months of hire AND a second
-          biennial-cycle competency every 2 years thereafter. CLIA
-          annual cadence still applies in parallel; this banner is the
-          adjunct NYS layer, not a replacement.
-          Reg anchors: 10 NYCRR Part 58-1.10 (clinical laboratory technical
-          personnel competency), DOH Wadsworth Center CLEP guidance. */}
-      {lab.includes_nys === 1 && employee.performs_testing === 1 && (
-        <div className="mb-6 flex items-start gap-3 rounded-md border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">
+      {/* NYS competency banner (Wave G PR G3, 2026-06-06; corrected by NYS build PR 0, Michael Q53 = 1, 2026-12-17).
+          Shown when NYS applies (the lab's NYS box or its NYS-CLEP jurisdiction) and the person performs testing.
+          The text follows CLEP General Systems Standards (effective 2026-02-12), Human Resources Standard of Practice 8:
+          "Competency assessments must be performed at least semiannually during the first year the individual tests
+          patient specimens and annually thereafter", reevaluated before reporting after a method or instrument change
+          that alters the test process, performed at the site where the person works. Regulatory authority:
+          10 NYCRR 58-1.2(d). The earlier text ("within 6 months of hire and a biennial (every 2 years) re-evaluation",
+          citing 58-1.10) had no source in the standard. Every word here is checked by
+          scripts/verify-nys-competency-banner.mjs against that text. */}
+      {labIsNys(lab) && employee.performs_testing === 1 && (
+        <div className="mb-6 flex items-start gap-3 rounded-md border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm" data-testid="nys-competency-banner">
           <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
           <div>
-            <div className="font-semibold text-amber-900">NYS Clinical Laboratory Evaluation Program (CLEP) cadence applies</div>
+            <div className="font-semibold text-amber-900">New York State CLEP competency requirements apply</div>
             <div className="text-amber-800 text-xs mt-1">
-              In addition to CLIA, NYS requires initial competency within 6 months of hire and a biennial (every 2 years) re-evaluation. Track both alongside the standard CLIA initial / 6-month / 1st annual / annual cycle.
+              CLEP Human Resources Standard of Practice 8 (10 NYCRR 58-1.2(d)): competency is assessed at least semiannually during the first year the person tests patient specimens and annually thereafter, at the site where they work. A change to the test method or instrument that alters their test process requires competency to be reevaluated and documented before they report patient results.
             </div>
           </div>
         </div>

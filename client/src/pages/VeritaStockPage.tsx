@@ -31,7 +31,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Lock, Plus, Edit2, Trash2, AlertTriangle, Package, Clock, AlertCircle, RefreshCw,
   ChevronRight, CalendarClock, BellRing, FileSpreadsheet, FileText, Zap, Tag, ClipboardCheck, QrCode, Users, Building2, DollarSign, PackageCheck, PackageX, BarChart3, ScrollText, Layers, Barcode, Smartphone, Monitor, ShieldAlert,
+  Search, X,
 } from "lucide-react";
+import { stockSearchMatcher } from "@/lib/stockSearch";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import InventoryCountWorkflow, { type CountItem } from "@/components/InventoryCountWorkflow";
 import { useToast } from "@/hooks/use-toast";
@@ -986,6 +988,10 @@ export default function VeritaStockInventoryPage() {
   // unique vendor list from the loaded items so the lab can scope the table
   // to one vendor and hand a vendor-specific list to the rep for ordering.
   const [filterVendor, setFilterVendor] = useState("All");
+  // REQ-192 (Heywood 2026-12-17): a text search over the loaded list, so an item among hundreds is found without
+  // scrolling. client/src/lib/stockSearch.ts is the rule. It narrows the table, its count and Export CSV (which
+  // exports what the table shows); the reorder list and order documents don't read it.
+  const [searchText, setSearchText] = useState("");
 
   // Sort - default: needs_reorder first, then days_remaining ascending
   const [sortField, setSortField] = useState<SortField>("days_remaining");
@@ -1868,6 +1874,7 @@ export default function VeritaStockInventoryPage() {
     if (filterDept !== "All") result = result.filter((i) => i.department === filterDept);
     if (filterCat !== "All") result = result.filter((i) => i.category === filterCat);
     if (filterVendor !== "All") result = result.filter((i) => (i.vendor || "") === filterVendor);
+    if (searchText.trim()) result = result.filter(stockSearchMatcher(searchText));
     if (filterStatus !== "All") {
       result = result.filter((i) => {
         if (filterStatus === "Reorder Now") return i.needs_reorder;
@@ -1924,7 +1931,7 @@ export default function VeritaStockInventoryPage() {
     });
 
     return result;
-  }, [items, filterDept, filterCat, filterStatus, filterVendor, sortField, sortDir, abcClassMap]);
+  }, [items, filterDept, filterCat, filterStatus, filterVendor, searchText, sortField, sortDir, abcClassMap]);
 
   // Unique vendors derived from the loaded items list. Sorted alphabetically;
   // items with no vendor are excluded from the dropdown (the filter cannot
@@ -2636,6 +2643,33 @@ export default function VeritaStockInventoryPage() {
 
       {/* Filter Bar */}
       <div className="flex flex-wrap gap-3 mb-4">
+        <div className="relative w-full sm:w-[280px]">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
+          {/* type text, not search: a search input draws the browser's own clear button beside ours */}
+          <Input
+            type="text"
+            enterKeyHint="search"
+            autoComplete="off"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") setSearchText(""); }}
+            placeholder="Search name, catalog #, vendor, lot, barcode"
+            aria-label="Search inventory items"
+            className="pl-8 pr-8 h-9"
+            data-testid="stock-search"
+          />
+          {searchText && (
+            <button
+              type="button"
+              onClick={() => setSearchText("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+              data-testid="stock-search-clear"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
         <Select value={filterDept} onValueChange={setFilterDept}>
           <SelectTrigger className="w-[180px]" data-testid="filter-dept-select"><SelectValue placeholder="Department" /></SelectTrigger>
           <SelectContent>
@@ -2671,8 +2705,8 @@ export default function VeritaStockInventoryPage() {
             {uniqueVendors.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
           </SelectContent>
         </Select>
-        {(filterDept !== "All" || filterCat !== "All" || filterStatus !== "All" || filterVendor !== "All") && (
-          <Button variant="ghost" size="sm" onClick={() => { setFilterDept("All"); setFilterCat("All"); setFilterStatus("All"); setFilterVendor("All"); }}>
+        {(filterDept !== "All" || filterCat !== "All" || filterStatus !== "All" || filterVendor !== "All" || searchText.trim() !== "") && (
+          <Button variant="ghost" size="sm" onClick={() => { setFilterDept("All"); setFilterCat("All"); setFilterStatus("All"); setFilterVendor("All"); setSearchText(""); }} data-testid="clear-filters">
             Clear Filters
           </Button>
         )}
@@ -2738,10 +2772,10 @@ export default function VeritaStockInventoryPage() {
           <p className="text-muted-foreground mb-4" data-testid="inventory-empty-message">
             {items.length === 0
               ? "No inventory items yet. Add your first item to get started."
-              : `No items match the current filters${filterDept !== "All" ? ` (department: ${filterDept})` : ""}. ${items.length} item${items.length === 1 ? " is" : "s are"} hidden.`}
+              : `No items match the current ${searchText.trim() ? `search ("${searchText.trim()}") and ` : ""}filters${filterDept !== "All" ? ` (department: ${filterDept})` : ""}. ${items.length} item${items.length === 1 ? " is" : "s are"} hidden.`}
           </p>
           {items.length > 0 && (
-            <Button variant="outline" onClick={() => { setFilterDept("All"); setFilterCat("All"); setFilterStatus("All"); setFilterVendor("All"); }} data-testid="inventory-show-all">
+            <Button variant="outline" onClick={() => { setFilterDept("All"); setFilterCat("All"); setFilterStatus("All"); setFilterVendor("All"); setSearchText(""); }} data-testid="inventory-show-all">
               Show all items
             </Button>
           )}

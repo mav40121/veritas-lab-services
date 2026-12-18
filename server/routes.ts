@@ -128,6 +128,7 @@ import { validateClia } from "@shared/validateClia";
 import { isValidIfuUrl } from "@shared/ifu";
 import { incompleteElementCells as compIncompleteCells, incompleteElementCellsByInstrument as compIncompleteCellsByInstrument, aggregateElementStatus as compAggregateElementStatus, itemElementStatus as compItemElementStatus, competencyCycleWindowDays, WAIVED_METHOD_NAMES, WAIVED_METHODS_REQUIRED, waivedMethodPassed, waivedPassedCount, methodGroupCoversInstrument, NEEDS_REVIEW, workingElementStatus, unmarkedElements, methodPassProblem, recordPassProblem } from "@shared/competencyStatus";
 import { competencyDueColumns, competencySeedAtCreate, nextCompetencyDue } from "./competencySchedule";
+import { staffLabIsNys, withNysSource } from "./nysRegime";
 import { annualDueChanges, applyAnnualDueChanges } from "./competencyAnnualMonth";
 import { methodSignerOptions, nextMilestoneAfter, milestonesForComplexity, MILESTONE_LABEL, alignAnnualToMonth, MONTH_NAMES, initialsOf, SIGNER_ROLE_LABEL, type SignerCandidate, type MethodMilestone } from "@shared/competencySignoff";
 import { isManualMethod, groupProblem, suggestGroups, groupKey } from "@shared/competencyGrouping";
@@ -27998,7 +27999,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         cliaNumber: activeLabRow?.clia_number || acctLab?.clia_number || u?.clia_number,
       });
     }
-    res.json(lab || null);
+    res.json(withNysSource(sqlite, lab || null)); // + nys_from_jurisdiction (server/nysRegime.ts)
   });
 
   app.post("/api/staff/lab", authMiddleware, requireWriteAccess, requireModuleEdit('veritastaff'), (req: any, res) => {
@@ -28035,7 +28036,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         "UPDATE staff_labs SET lab_name=?, clia_number=?, lab_address_street=?, lab_address_city=?, lab_address_state=?, lab_address_zip=?, lab_phone=?, certificate_type=?, accreditation_body=?, accreditation_body_other=?, includes_nys=?, complexity=?, updated_at=? WHERE id=?"
       ).run(labName.trim(), String(cliaNumber ?? "").trim(), street || '', city || '', state || '', zip || '', phone || '', certificateType || 'compliance', accreditationBody || 'CLIA_ONLY', accreditationBodyOther || '', includesNys ? 1 : 0, complexity || 'high', now, existing.id);
       const updated = (db as any).$client.prepare("SELECT * FROM staff_labs WHERE id = ?").get(existing.id);
-      return res.json(updated);
+      return res.json(withNysSource((db as any).$client, updated));
     }
 
     const result = (db as any).$client.prepare(
@@ -28050,7 +28051,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       (db as any).$client.prepare("UPDATE staff_labs SET tier2_lab_id = ? WHERE id = ?").run(insertTier2, result.lastInsertRowid);
     } catch {}
     const lab = (db as any).$client.prepare("SELECT * FROM staff_labs WHERE id = ?").get(result.lastInsertRowid);
-    res.json(lab);
+    res.json(withNysSource((db as any).$client, lab));
   });
 
   // Get VeritaMap department suggestions
@@ -28233,7 +28234,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // is recorded, so no 6-month is pre-seeded for national-only or waived-only staff.
     if (performsTesting) {
       const seed = competencySeedAtCreate({
-        accreditor: lab.accreditation_body, nys: lab.includes_nys === 1,
+        accreditor: lab.accreditation_body, nys: staffLabIsNys((db as any).$client, lab),
         highestComplexity: highestComplexity || 'H', hireDate: hireDate || null, annualMonth: lab.competency_annual_month ?? null,
       });
       (db as any).$client.prepare(
@@ -28345,7 +28346,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         cliaNumber: acct.clia_number,
       });
     }
-    res.json(lab || null);
+    res.json(withNysSource(sqlite, lab || null)); // + nys_from_jurisdiction (server/nysRegime.ts)
   });
   app.get("/api/labs/:labId/staff/employees", authMiddleware, labScopeMiddleware, (req: any, res) => {
     if (!hasStaffAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaStaff™ subscription required" });
@@ -28446,12 +28447,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       (db as any).$client.prepare(
         "UPDATE staff_labs SET lab_name=?, clia_number=?, lab_address_street=?, lab_address_city=?, lab_address_state=?, lab_address_zip=?, lab_phone=?, certificate_type=?, accreditation_body=?, accreditation_body_other=?, includes_nys=?, complexity=?, updated_at=? WHERE id=?"
       ).run(labName.trim(), String(cliaNumber ?? "").trim(), street || '', city || '', state || '', zip || '', phone || '', certificateType || 'compliance', accreditationBody || 'CLIA_ONLY', accreditationBodyOther || '', includesNys ? 1 : 0, complexity || 'high', now, existing.id);
-      return res.json((db as any).$client.prepare("SELECT * FROM staff_labs WHERE id = ?").get(existing.id));
+      return res.json(withNysSource((db as any).$client, (db as any).$client.prepare("SELECT * FROM staff_labs WHERE id = ?").get(existing.id)));
     }
     const result = (db as any).$client.prepare(
       "INSERT INTO staff_labs (user_id, tier2_lab_id, lab_name, clia_number, lab_address_street, lab_address_city, lab_address_state, lab_address_zip, lab_phone, certificate_type, accreditation_body, accreditation_body_other, includes_nys, complexity, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
     ).run(ownerUserId, tier2LabId, labName.trim(), String(cliaNumber ?? "").trim(), street || '', city || '', state || '', zip || '', phone || '', certificateType || 'compliance', accreditationBody || 'CLIA_ONLY', accreditationBodyOther || '', includesNys ? 1 : 0, complexity || 'high', now, now);
-    res.json((db as any).$client.prepare("SELECT * FROM staff_labs WHERE id = ?").get(result.lastInsertRowid));
+    res.json(withNysSource((db as any).$client, (db as any).$client.prepare("SELECT * FROM staff_labs WHERE id = ?").get(result.lastInsertRowid)));
   });
 
   // GET single employee in the active lab
@@ -28518,7 +28519,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // inline hire-anchored block + the ensureCompetencyScheduleMilestones back-fill,
         // which seeded a 6-month for everyone (over-applied it to waived-only staff).
         const seed = competencySeedAtCreate({
-          accreditor: lab.accreditation_body, nys: lab.includes_nys === 1,
+          accreditor: lab.accreditation_body, nys: staffLabIsNys((db as any).$client, lab),
           highestComplexity: highestComplexity || 'H', hireDate: hireDate || null, annualMonth: lab.competency_annual_month ?? null,
         });
         sqlite.prepare(
@@ -28583,9 +28584,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (effectivePerformsTesting) {
         const hasRow = sqlite.prepare("SELECT id FROM staff_competency_schedules WHERE employee_id = ?").get(req.params.id);
         if (!hasRow) {
-          const slab = sqlite.prepare("SELECT accreditation_body, includes_nys, competency_annual_month FROM staff_labs WHERE id = ?").get(emp.lab_id) as any;
+          const slab = sqlite.prepare("SELECT accreditation_body, includes_nys, competency_annual_month, tier2_lab_id FROM staff_labs WHERE id = ?").get(emp.lab_id) as any;
           const seed = competencySeedAtCreate({
-            accreditor: slab?.accreditation_body, nys: slab?.includes_nys === 1, annualMonth: slab?.competency_annual_month ?? null,
+            accreditor: slab?.accreditation_body, nys: staffLabIsNys(sqlite, slab), annualMonth: slab?.competency_annual_month ?? null,
             highestComplexity: highestComplexity || emp.highest_complexity || 'H',
             hireDate: (hireDate !== undefined ? hireDate : emp.hire_date) || null,
           });
@@ -30400,7 +30401,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // who may sign it. Due dates come from the same engine VeritaStaff uses (server/competencySchedule.ts), run per
     // method from that method's own sign-offs.
     const schedCtx = sqlite.prepare(
-      "SELECT e.hire_date, sl.accreditation_body, sl.includes_nys, sl.competency_annual_month FROM staff_employees e LEFT JOIN staff_labs sl ON sl.id = e.lab_id WHERE e.id = ?"
+      "SELECT e.hire_date, sl.accreditation_body, sl.includes_nys, sl.tier2_lab_id, sl.competency_annual_month FROM staff_employees e LEFT JOIN staff_labs sl ON sl.id = e.lab_id WHERE e.id = ?"
     ).get(empId) as any;
     const signoffStmt = sqlite.prepare(
       `SELECT * FROM competency_method_signoffs WHERE lab_id = ? AND staff_employee_id = ? AND instrument_id = ? AND revoked_at IS NULL
@@ -30536,7 +30537,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // (BUG-069), so the register, reminders, roster status and dashboard read the same answer as this view.
       const { last, lastPass, nextMilestone, nextDue, overdue, needsRemediation } = methodClock(signoffs, complexity, {
         hireDate: schedCtx?.hire_date || null, accreditor: schedCtx?.accreditation_body || null,
-        nys: schedCtx?.includes_nys === 1, annualMonth: Number(schedCtx?.competency_annual_month) || null,
+        nys: staffLabIsNys(sqlite, schedCtx), annualMonth: Number(schedCtx?.competency_annual_month) || null,
       }, today);
       const qualified = methodSignerOptions(signerCandidates, complexity, inst.category || null, empId);
       // B20: the assessors assigned for this method, each with their standing today (an assigned assessor who left the lab or whose
@@ -33106,7 +33107,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // for everyone. server/competencySchedule.ts.
         const computeSchedule = (hireDate: string | null, highestComplexity: string | null) =>
           competencySeedAtCreate({
-            accreditor: lab.accreditation_body, nys: lab.includes_nys === 1,
+            accreditor: lab.accreditation_body, nys: staffLabIsNys((db as any).$client, lab),
             highestComplexity: highestComplexity || 'H', hireDate: hireDate || null, annualMonth: lab.competency_annual_month ?? null,
           });
 
@@ -33273,7 +33274,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // keyed off the recorded completion dates, the lab's accreditor + NYS regime, and the
     // employee's highest complexity.
     const due = competencyDueColumns(
-      { accreditor: lab.accreditation_body, nys: lab.includes_nys === 1, highestComplexity: emp.highest_complexity, hireDate: emp.hire_date, annualMonth: lab.competency_annual_month ?? null },
+      { accreditor: lab.accreditation_body, nys: staffLabIsNys((db as any).$client, lab), highestComplexity: emp.highest_complexity, hireDate: emp.hire_date, annualMonth: lab.competency_annual_month ?? null },
       { initialCompletedAt, sixMonthCompletedAt, firstAnnualCompletedAt, lastAnnualCompletedAt },
     );
     const vals = [
@@ -33415,7 +33416,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }));
     const today = new Date(labToday() + "T00:00:00Z"); // lab calendar day at 00:00 (parking lot #97)
     const methods = labMethodClocks(client, labId); // BUG-069: per-method clocks for status and the By Method sheet
-    const rows = buildCompetencyRegisterRows({ employees, testSystems, events, nys: staffLab?.includes_nys === 1, methods }, today);
+    const rows = buildCompetencyRegisterRows({ employees, testSystems, events, nys: staffLabIsNys(client, staffLab), methods }, today);
     const labName = req.scope.lab?.lab_name || staffLab?.lab_name || "Laboratory";
     const cliaNumber = req.scope.lab?.clia_number || staffLab?.clia_number || "";
     try {

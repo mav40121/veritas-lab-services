@@ -19,6 +19,7 @@
 
 import { competencyDueColumns } from "./competencySchedule";
 import { logAudit } from "./audit";
+import { staffLabIsNys } from "./nysRegime";
 
 export type ClearanceOutcome = "cleared" | "already_cleared" | "existing_staff" | "has_other_dates" | "before_hire" | "no_staff_record";
 
@@ -51,7 +52,7 @@ export function syncInitialToStaffSchedule(
   if (hire && date < hire) return { staffEmployeeId, name, outcome: "before_hire", initialDate: date };
   const lab = sqlite.prepare("SELECT * FROM staff_labs WHERE id = ?").get(emp.lab_id) as any;
   const due = competencyDueColumns(
-    { accreditor: lab?.accreditation_body, nys: lab?.includes_nys === 1, highestComplexity: emp.highest_complexity, hireDate: emp.hire_date, annualMonth: lab?.competency_annual_month ?? null },
+    { accreditor: lab?.accreditation_body, nys: staffLabIsNys(sqlite, lab), highestComplexity: emp.highest_complexity, hireDate: emp.hire_date, annualMonth: lab?.competency_annual_month ?? null },
     { initialCompletedAt: date },
   );
   const cols: Record<string, any> = {
