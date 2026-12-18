@@ -976,6 +976,7 @@ import { registerScanItemFileRoutes } from "./veritascanItemFiles";
 import { registerVeritaScanItemChangeRoutes } from "./veritascanItemChanges";
 import { ownTrainingOrEdit, registerOutsideTrainingRoutes } from "./outsideTraining";
 import { registerNysCqRoutes } from "./nysCq";
+import { registerNysFpfRoutes } from "./nysFpf";
 import { detectPhi } from "../shared/phiPatterns";
 import { registerPtEventRoutes } from "./ptEvents";
 import { ptUngradedColumns, registerPtEvaluationRoutes } from "./ptEvaluations";
@@ -29089,6 +29090,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
   // NYS CLEP PR 3: certificates of qualification (10 NYCRR Subpart 58-6) on a NYS-CLEP lab's roster (server/nysCq.ts). 404 on a CLIA lab.
   registerNysCqRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasStaffAccess });
+  // NYS CLEP PR 4: New York's Facility Personnel Form (DOH 709), filled in place from VeritaStaff (server/nysFpf.ts). 404 on a CLIA lab.
+  registerNysFpfRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasStaffAccess });
 
   // ── EMPLOYEE INSTRUMENT ASSIGNMENT (PR D, 2026-06-05) ──────────────────
   //
@@ -38063,6 +38066,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM outside_training_files WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM outside_training_imports WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM outside_training_import_mappings WHERE lab_id = ?").run(id);
+      // NYS CLEP PR 3 and PR 4: certificates of qualification and the Facility Personnel Form entries (no foreign key to labs).
+      sqlite.prepare("DELETE FROM nys_cq_certificates WHERE lab_id = ?").run(id);
+      sqlite.prepare("DELETE FROM staff_nys_fpf WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM intacct_export_config WHERE lab_id = ?").run(id);
       sqlite.prepare("DELETE FROM organization_billing_line_items WHERE lab_id = ?").run(id);
       // Roll-up groups (server/rollupGroups.ts): the lab leaves every grouping; the groups themselves stay.

@@ -168,6 +168,8 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   outside_training_import_mappings: lab("VeritaStaff"),
   // NYS CLEP PR 3: a NYS lab's certificates of qualification (server/nysCq.ts); lab_id is labs.id.
   nys_cq_certificates: lab("VeritaStaff"),
+  // NYS CLEP PR 4: what a NYS lab entered for New York's Facility Personnel Form (server/nysFpf.ts); lab_id is labs.id.
+  staff_nys_fpf: lab("VeritaStaff"),
 
   // VeritaPolicy
   policy_manuals: lab("VeritaDC"),
