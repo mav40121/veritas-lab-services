@@ -20,6 +20,7 @@ import { studyLotRows } from "@shared/studyLotRows";
 import { fileImportLines } from "@shared/studyFileImport";
 import { changeHistoryIntro } from "@shared/studyChangeHistoryText";
 import { BEING_VERIFIED, displayRef, displayRefList, unverifiedRefNote, SCAN_ITEM_REFS } from "@shared/accreditorRefs";
+import { CLEP_PENDING, CLEP_REFS_SIGNED_OFF } from "@shared/clepRefs";
 import { PT_CHECKLIST, parseTypeDetails, ptScorePercent, PATIENT_IMPACT, FDA_DISPOSITIONS, QC_CAUSES, saferPlacement, validateTjcEscFields } from "@shared/findingTypes";
 import { rootCauseLabel } from "@shared/ptFailure";
 import { assessmentTypeLabel, evaluationDueDate } from "@shared/competencyEvaluation";
@@ -5197,6 +5198,8 @@ interface VeritaScanPDFItem {
   // is wired now so a future PDF-side accreditor gating change has the data.
   aabb?: string;
   cola?: string;
+  /** NYS PR 1: Wadsworth CLEP standard ID(s); printed only when clepColumn is set. */
+  clep?: string;
   status: string;
   notes?: string;
   owner?: string;
@@ -5224,6 +5227,8 @@ interface VeritaScanPDFData {
   labName?: string;
   preferredStandards?: AccreditationBody[] | null;
   customItems?: VeritaScanPDFCustomItem[];
+  /** NYS PR 1: a NYS-CLEP laboratory with CLEP references on file gets a CLEP column (shared/clepRefs.ts clepShownFor). */
+  clepColumn?: boolean;
 }
 
 const SCAN_STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
@@ -5392,12 +5397,14 @@ function buildVeritaScanFullHTML(data: VeritaScanPDFData): string {
   // CFR is always rendered (every CLIA lab is bound by it). Accreditor columns
   // (TJC, CAP, AABB, COLA) render only when the lab's accreditation_choice
   // includes that body. CLIA-only labs see CFR alone.
-  const selectedAccreditors: Array<{ key: "tjc" | "cap" | "aabb" | "cola"; label: "TJC" | "CAP" | "AABB" | "COLA" }> = [];
+  const selectedAccreditors: Array<{ key: "tjc" | "cap" | "aabb" | "cola" | "clep"; label: "TJC" | "CAP" | "AABB" | "COLA" | "CLEP" }> = [];
   const ps = data.preferredStandards || [];
   if (ps.includes("TJC" as AccreditationBody)) selectedAccreditors.push({ key: "tjc", label: "TJC" });
   if (ps.includes("CAP" as AccreditationBody)) selectedAccreditors.push({ key: "cap", label: "CAP" });
   if (ps.includes("AABB" as AccreditationBody)) selectedAccreditors.push({ key: "aabb", label: "AABB" });
   if (ps.includes("COLA" as AccreditationBody)) selectedAccreditors.push({ key: "cola", label: "COLA" });
+  // NYS PR 1: the laboratory's NYS jurisdiction adds a CLEP column; the note under the header says it is pending review.
+  if (data.clepColumn) selectedAccreditors.push({ key: "clep", label: "CLEP" });
 
   // Domain detail sections - natural flow, no forced page breaks
   let domainSections = "";
@@ -5483,6 +5490,7 @@ function buildVeritaScanFullHTML(data: VeritaScanPDFData): string {
         ${data.labName ? `<div style="font-size:8.5pt;font-weight:600;color:#28251D;margin-top:1px;">${data.labName}</div>` : ""}
         <div style="font-size:8pt;color:${data.cliaNumber ? '#555' : '#999'};margin-top:2px;">CLIA: ${data.cliaNumber || 'Not on file - enter your CLIA number in account settings'}</div>
         ${scanStandardsBadgesHTML(data.preferredStandards)}
+        ${data.clepColumn ? `<div data-clep-note="1" style="font-size:7pt;color:#555;margin-top:3px;">Jurisdiction: New York State (NYS DOH / CLEP). The CLEP column names the Wadsworth Center CLEP standard(s) for each item${CLEP_REFS_SIGNED_OFF ? "." : `, ${CLEP_PENDING} by Veritas Lab Services and subject to change.`}</div>` : ""}
       </div>
       <div class="header-right">Generated ${today()}</div>
     </div>
