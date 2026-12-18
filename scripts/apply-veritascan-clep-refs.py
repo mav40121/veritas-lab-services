@@ -19,6 +19,8 @@ Run:  python scripts/apply-veritascan-clep-refs.py "<path to the workbook>" [--d
       --json   {"<item id>": "<IDs>"} instead of a workbook: for a local test build only, never committed as data
       --data   the data file to rewrite (default: client/src/lib/veritaScanData.ts beside this script's repo)
       --check  change nothing; exit 1 if the file differs from what the input gives
+      --levels High,Medium (default) or High: the confidence levels written. Michael 2026-12-18 (Q82 = 2) had the High rows
+               loaded before his review, still labeled pending review; Medium waits for it.
 Needs openpyxl to read a workbook (read-only; the workbook is never saved).
 """
 import argparse
@@ -40,6 +42,17 @@ ID_RE = re.compile(r"^[A-Z]{1,6} (?:S\d{1,3}[a-z]?|FS)$")
 # One item line: { id: N, ... cola: "..." [, clep: "..."] },
 ITEM_RE = re.compile(r'^(\s*\{\s*id:\s*(\d+),.*\bcola:\s*"(?:[^"\\]|\\.)*")((?:,\s*clep:\s*"(?:[^"\\]|\\.)*")?)(\s*\}.*)$', re.S)
 CLEP_IN = re.compile(r'clep:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def set_levels(levels):
+    """Which confidence levels are written ("High,Medium" by default; "High" writes High rows only). Only High and Medium
+    can be chosen: a Low row or one with no standard is never written."""
+    global SHOWN
+    chosen = tuple(dict.fromkeys(l.strip() for l in str(levels or "").split(",") if l.strip()))
+    bad = [l for l in chosen if l not in ("High", "Medium")]
+    if not chosen or bad:
+        raise SystemExit(f"--levels takes High and/or Medium, got {levels!r}")
+    SHOWN = chosen
 
 
 def clep_value(item_id, confidence, proposed):
@@ -131,9 +144,13 @@ def main(argv=None):
     ap.add_argument("--json")
     ap.add_argument("--data", default=str(DATA))
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--levels", default=",".join(SHOWN),
+                    help="confidence levels written, from High,Medium (default both). "
+                         "Michael 2026-12-18, Q82 = 2: High only, ahead of his review.")
     args = ap.parse_args(argv)
     if bool(args.workbook) == bool(args.json):
         raise SystemExit("give a workbook or --json, not both")
+    set_levels(args.levels)
 
     values = read_workbook(args.workbook) if args.workbook else read_json(args.json)
     data = Path(args.data)
