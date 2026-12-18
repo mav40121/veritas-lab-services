@@ -117,6 +117,8 @@ export const LAB_SEGMENT_MODULE: Record<string, SeatModuleKey> = {
   veritaops: "veritaops",
   equipment: "veritamaintain", "equipment-settings": "veritamaintain", "stain-log": "veritamaintain", "maintain-reviews": "veritamaintain", "temp-logs": "veritamaintain",
   qc: "veritaqc",
+  // NYS CLEP PR 4: New York's Facility Personnel Form, on VeritaStaff (server/nysFpf.ts); the workbook download is its own segment.
+  "nys-fpf": "veritastaff", "nys-fpf.xlsx": "veritastaff",
 };
 
 /** Lab routes that belong to no one module: the lab's people and settings, and the views across modules. Never hidden. */

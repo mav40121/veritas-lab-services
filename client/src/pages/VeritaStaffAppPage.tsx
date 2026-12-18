@@ -15,6 +15,7 @@ import { downloadPdfToken } from "@/lib/utils";
 import VeritaCeuAppPage from "@/pages/VeritaCeuAppPage";
 import { LettersOfDelegation } from "@/components/LettersOfDelegation";
 import { NysCqPanel } from "@/components/NysCqPanel";
+import { NysFpfPanel, NysFpfDownloadButton } from "@/components/NysFpfPanel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -201,8 +202,9 @@ const isWebLink = (v: string) => /^https?:\/\/\S+$/i.test(v.trim());
 // Top-level switcher between the staff roster and the embedded VeritaCEU
 // (Continuing Education) dashboard. CE lives as a tab in VeritaStaff, not a
 // separate module.
-type StaffTab = "roster" | "instruments" | "ce" | "delegations" | "nyscq";
-// nys: the lab's jurisdiction is New York State (primary_regime NYS-CLEP); only then is the NYS certificates tab shown.
+type StaffTab = "roster" | "instruments" | "ce" | "delegations" | "nyscq" | "nysfpf";
+// nys: the lab's jurisdiction is New York State (primary_regime NYS-CLEP); only then are the NYS certificates and NYS personnel
+// form tabs shown.
 function StaffTabs({ active, onChange, nys }: { active: StaffTab; onChange: (t: StaffTab) => void; nys?: boolean }) {
   const cls = (on: boolean) =>
     `px-3 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${on ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`;
@@ -213,6 +215,7 @@ function StaffTabs({ active, onChange, nys }: { active: StaffTab; onChange: (t: 
       <button onClick={() => onChange("ce")} className={cls(active === "ce")}>Continuing Education</button>
       <button onClick={() => onChange("delegations")} className={cls(active === "delegations")}>Delegations</button>
       {nys && <button onClick={() => onChange("nyscq")} className={cls(active === "nyscq")} data-testid="staff-tab-nyscq">NYS certificates</button>}
+      {nys && <button onClick={() => onChange("nysfpf")} className={cls(active === "nysfpf")} data-testid="staff-tab-nysfpf">NYS personnel form</button>}
     </div>
   );
 }
@@ -243,7 +246,7 @@ export default function VeritaStaffAppPage() {
   // medical director to sign" link on a draft letter).
   const [staffTab, setStaffTab] = useState<StaffTab>(() => {
     const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    return t === "delegations" || t === "ce" || t === "instruments" || t === "nyscq" ? t : "roster";
+    return t === "delegations" || t === "ce" || t === "instruments" || t === "nyscq" || t === "nysfpf" ? t : "roster";
   });
 
   // Auth + plan check
@@ -427,6 +430,21 @@ export default function VeritaStaffAppPage() {
     );
   }
 
+  // NYS personnel form tab (NYS CLEP PR 4): New York's Facility Personnel Form (DOH 709), filled in from VeritaStaff. NYS-CLEP labs
+  // only; a deep link (?tab=nysfpf) on any other lab falls back to the roster.
+  if (staffTab === "nysfpf" && isNysLab) {
+    return (
+      <div className="container-default py-8">
+        <h1 className="font-serif text-3xl font-bold flex items-center gap-2 mb-4">
+          <Building2 size={28} className="text-primary" />
+          VeritaStaff{"™"}
+        </h1>
+        <StaffTabs active="nysfpf" onChange={setStaffTab} nys={isNysLab} />
+        <NysFpfPanel activeLabId={activeLabId} readOnly={readOnly} />
+      </div>
+    );
+  }
+
   // Instruments tab: who runs what, assigned from the instrument side, one instrument or several at once.
   if (staffTab === "instruments") {
     return (
@@ -503,6 +521,9 @@ export default function VeritaStaffAppPage() {
               <Button size="sm" className="bg-primary hover:bg-primary/90" onClick={handleGenerate209} disabled={generating209 || readOnly} data-fn="export">
                 <FileDown size={14} className="mr-1.5" /> {generating209 ? "Generating..." : "Generate CMS 209"}
               </Button>
+              {/* NYS CLEP PR 4: a New York lab files the Facility Personnel Form beside the CMS 209. NYS-CLEP only; not shown to a
+                  Staff login limited to their own record (the server refuses it, since it lists the whole lab). */}
+              {isNysLab && activeLabId && cms209Readiness && !cms209Readiness.ownOnly && <NysFpfDownloadButton labId={activeLabId} />}
               {/* Wave G PR G5 (2026-06-06): one-click Day-1 survey packet.
                   Surveyor walks in, lab director clicks once, downloads
                   appear: CMS-209 personnel report + locked competency

@@ -81,6 +81,8 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
   competency_assessor_assignments: del(`lab_id ${IN("labs")}`),
   // NYS CLEP PR 3: the certificates of qualification a NYS lab recorded for its people, removed ones too, go with the lab (lab_id is never empty).
   nys_cq_certificates: del(`lab_id ${IN("labs")}`),
+  // NYS CLEP PR 4: what a NYS lab entered for each person on New York's Facility Personnel Form goes with the lab (lab_id is never empty).
+  staff_nys_fpf: del(`lab_id ${IN("labs")}`),
   // B16a: each method's training checklist (every version and its items) and the lab's people's trainings on it, with their marks
   // and signatures, go with the lab (lab_id is never empty).
   competency_training_checklist_versions: del(`lab_id ${IN("labs")}`),

@@ -1908,6 +1908,60 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS nys_cq_certificates (
   nysCqGuard("removed_reason", "removed_reason TEXT");
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_nys_cq_lab ON nys_cq_certificates(lab_id, staff_employee_id)"); } catch {}
 }
+// NYS CLEP PR 4 (Michael 2026-12-18, Q78 = 1): what a NYS-CLEP lab enters for each person on New York's Facility Personnel Form
+// (DOH 709), beyond what VeritaStaff already holds. One row per roster person (staff_employee_id). Coded values are NYS's own
+// codes (shared/nysFpf.ts). supervisory and department NULL mean "use the default" (CLIA roles; assigned analyzers' categories).
+// The six shifts are 0/1. server/nysFpf.ts writes it; the form is filled in place by server/nysFpfWorkbook.ts.
+sqlite.exec(`CREATE TABLE IF NOT EXISTS staff_nys_fpf (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  staff_employee_id INTEGER NOT NULL,
+  degree TEXT,
+  major TEXT,
+  degree_year INTEGER,
+  education_location TEXT,
+  years_experience TEXT,
+  fpf_job_title TEXT,
+  supervisory TEXT,
+  department TEXT,
+  shift_wd_day INTEGER NOT NULL DEFAULT 0,
+  shift_wd_evening INTEGER NOT NULL DEFAULT 0,
+  shift_wd_night INTEGER NOT NULL DEFAULT 0,
+  shift_we_day INTEGER NOT NULL DEFAULT 0,
+  shift_we_evening INTEGER NOT NULL DEFAULT 0,
+  shift_we_night INTEGER NOT NULL DEFAULT 0,
+  employment_hours TEXT,
+  nys_license_type TEXT,
+  nys_license_number TEXT,
+  updated_by_user_id INTEGER,
+  updated_at TEXT
+)`);
+{
+  // Columns added after the table's first version join here, guarded, so a database made before them gains them.
+  const fpfCols = (sqlite.prepare("PRAGMA table_info(staff_nys_fpf)").all() as any[]).map((c: any) => c.name);
+  const fpfGuard = (name: string, decl: string) => { if (!fpfCols.includes(name)) { try { sqlite.exec(`ALTER TABLE staff_nys_fpf ADD COLUMN ${decl}`); } catch { /* already there */ } } };
+  fpfGuard("degree", "degree TEXT");
+  fpfGuard("major", "major TEXT");
+  fpfGuard("degree_year", "degree_year INTEGER");
+  fpfGuard("education_location", "education_location TEXT");
+  fpfGuard("years_experience", "years_experience TEXT");
+  fpfGuard("fpf_job_title", "fpf_job_title TEXT");
+  fpfGuard("supervisory", "supervisory TEXT");
+  fpfGuard("department", "department TEXT");
+  fpfGuard("shift_wd_day", "shift_wd_day INTEGER NOT NULL DEFAULT 0");
+  fpfGuard("shift_wd_evening", "shift_wd_evening INTEGER NOT NULL DEFAULT 0");
+  fpfGuard("shift_wd_night", "shift_wd_night INTEGER NOT NULL DEFAULT 0");
+  fpfGuard("shift_we_day", "shift_we_day INTEGER NOT NULL DEFAULT 0");
+  fpfGuard("shift_we_evening", "shift_we_evening INTEGER NOT NULL DEFAULT 0");
+  fpfGuard("shift_we_night", "shift_we_night INTEGER NOT NULL DEFAULT 0");
+  fpfGuard("employment_hours", "employment_hours TEXT");
+  fpfGuard("nys_license_type", "nys_license_type TEXT");
+  fpfGuard("nys_license_number", "nys_license_number TEXT");
+  fpfGuard("updated_by_user_id", "updated_by_user_id INTEGER");
+  fpfGuard("updated_at", "updated_at TEXT");
+  try { sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_nys_fpf_emp ON staff_nys_fpf(staff_employee_id)"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_staff_nys_fpf_lab ON staff_nys_fpf(lab_id)"); } catch {}
+}
 // Past competency dates loaded from a lab's own records (Michael 2026-11-04, Q164 = 1): a person, a method, a date and who evaluated it.
 // Read as imported history (loadImportedHistory): a live per-method sign-off always wins. One row per analyzer in a method group; the others
 // point at the first through group_history_id. Removed rows are kept and marked, so the record of what was loaded stays.
