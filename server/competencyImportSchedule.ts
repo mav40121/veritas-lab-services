@@ -26,6 +26,7 @@
 // (they are only marked Existing staff when they have no initial and no marking).
 
 import { competencyDueColumns, isWaivedComplexity } from "./competencySchedule";
+import { staffLabIsNys } from "./nysRegime";
 
 export interface ImportedCompetency {
   assessmentType: string;
@@ -137,7 +138,7 @@ export function applyImportedSchedules(
     }
 
     const due = competencyDueColumns(
-      { accreditor: lab?.accreditation_body, nys: lab?.includes_nys === 1, highestComplexity: emp.highest_complexity, hireDate: emp.hire_date, annualMonth: lab?.competency_annual_month ?? null },
+      { accreditor: lab?.accreditation_body, nys: staffLabIsNys(sqlite, lab), highestComplexity: emp.highest_complexity, hireDate: emp.hire_date, annualMonth: lab?.competency_annual_month ?? null },
       { initialCompletedAt: fill.initialCompletedAt, sixMonthCompletedAt: fill.sixMonthCompletedAt, firstAnnualCompletedAt: null, lastAnnualCompletedAt: fill.lastAnnualCompletedAt },
     );
     const cols: Record<string, any> = {
