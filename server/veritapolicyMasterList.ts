@@ -15,6 +15,10 @@ export interface VeritaPolicyMasterRow {
   cola_citations: string;
   aabb_citations: string;
   notes: string;
+  /** NYS PR 2 (2026-12-17): Wadsworth CLEP standard ID(s) the policy addresses, shown only to a NYS-CLEP laboratory and
+   *  labeled pending review until Michael signs the set off (shared/clepRefs.ts). Written by
+   *  scripts/apply-veritapolicy-clep-refs.py from the owner-reviewed workbook; absent on a policy until then. */
+  clep_citations?: string;
 }
 
 export const VERITAPOLICY_MASTER_LIST: VeritaPolicyMasterRow[] = [
