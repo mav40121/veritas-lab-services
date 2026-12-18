@@ -1870,6 +1870,44 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS competency_assessor_assignments (
   caaGuard("assigned_by_user_id", "assigned_by_user_id INTEGER");
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_caa_lab_emp ON competency_assessor_assignments(lab_id, staff_employee_id)"); } catch {}
 }
+// NYS CLEP PR 3 (Michael 2026-12-17, Q59 = 1): New York certificates of qualification (10 NYCRR Subpart 58-6) held by people on a
+// NYS-CLEP lab's VeritaStaff roster. One row per certificate: LD (laboratory director, 58-6.2) or TD (technical director, 58-6.4,
+// with its categories as a JSON array of 58-6.4(f) paragraph numbers). Dates are the certificate's own, typed by the lab. A row is
+// never deleted: removing one keeps it with who, when and why (removed_*). Status is worked out when read (shared/nysCq.ts).
+sqlite.exec(`CREATE TABLE IF NOT EXISTS nys_cq_certificates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lab_id INTEGER NOT NULL,
+  staff_employee_id INTEGER NOT NULL,
+  cq_type TEXT NOT NULL,
+  certificate_number TEXT,
+  issued_date TEXT,
+  expiration_date TEXT NOT NULL,
+  categories_json TEXT NOT NULL DEFAULT '[]',
+  notes TEXT,
+  created_by_user_id INTEGER,
+  created_at TEXT NOT NULL,
+  updated_by_user_id INTEGER,
+  updated_at TEXT,
+  removed_at TEXT,
+  removed_by_user_id INTEGER,
+  removed_reason TEXT
+)`);
+{
+  // Columns added after the table's first version join here, guarded, so a database made before them gains them.
+  const nysCqCols = (sqlite.prepare("PRAGMA table_info(nys_cq_certificates)").all() as any[]).map((c: any) => c.name);
+  const nysCqGuard = (name: string, decl: string) => { if (!nysCqCols.includes(name)) { try { sqlite.exec(`ALTER TABLE nys_cq_certificates ADD COLUMN ${decl}`); } catch { /* already there */ } } };
+  nysCqGuard("certificate_number", "certificate_number TEXT");
+  nysCqGuard("issued_date", "issued_date TEXT");
+  nysCqGuard("categories_json", "categories_json TEXT NOT NULL DEFAULT '[]'");
+  nysCqGuard("notes", "notes TEXT");
+  nysCqGuard("created_by_user_id", "created_by_user_id INTEGER");
+  nysCqGuard("updated_by_user_id", "updated_by_user_id INTEGER");
+  nysCqGuard("updated_at", "updated_at TEXT");
+  nysCqGuard("removed_at", "removed_at TEXT");
+  nysCqGuard("removed_by_user_id", "removed_by_user_id INTEGER");
+  nysCqGuard("removed_reason", "removed_reason TEXT");
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_nys_cq_lab ON nys_cq_certificates(lab_id, staff_employee_id)"); } catch {}
+}
 // Past competency dates loaded from a lab's own records (Michael 2026-11-04, Q164 = 1): a person, a method, a date and who evaluated it.
 // Read as imported history (loadImportedHistory): a live per-method sign-off always wins. One row per analyzer in a method group; the others
 // point at the first through group_history_id. Removed rows are kept and marked, so the record of what was loaded stays.
@@ -2780,6 +2818,9 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_lab_members_token ON la
   ensure("nys_permit_type",  "ALTER TABLE labs ADD COLUMN nys_permit_type TEXT NOT NULL DEFAULT 'none'");  // none | in-state | out-of-state
   ensure("nys_confirmed_by", "ALTER TABLE labs ADD COLUMN nys_confirmed_by INTEGER");
   ensure("nys_confirmed_at", "ALTER TABLE labs ADD COLUMN nys_confirmed_at TEXT");
+  // NYS CLEP PR 3 (2026-12-17): the technical director permit categories on the lab's NYS permit, as the lab enters them
+  // (JSON array of 10 NYCRR 58-6.4(f) paragraph numbers, shared/nysCq.ts). Blank until entered; never defaulted.
+  ensure("nys_permit_categories", "ALTER TABLE labs ADD COLUMN nys_permit_categories TEXT");
   // 2026-09-30 — Inventory kiosk (CLIA+PIN) RETIRED. Its login/session endpoints
   // and the InventoryKioskPage are gone; the shared-PIN columns are dead. Drop
   // them (guarded: existence-checked, try/catch so a failure logs instead of

@@ -106,6 +106,7 @@ export const LAB_SEGMENT_MODULE: Record<string, SeatModuleKey> = {
   veritascan: "veritascan",
   competency: "veritacomp", veritacomp: "veritacomp",
   staff: "veritastaff", veritaceu: "veritastaff",
+  "nys-cq": "veritastaff", // NYS CLEP certificates of qualification: VeritaStaff's NYS certificates tab (server/nysCq.ts)
   pt: "veritapt",
   veritapolicy: "veritapolicy", iqcp: "veritapolicy", repository: "veritapolicy",
   veritalab: "veritalab",

@@ -14,6 +14,7 @@ import { useMemberships, allowedAccreditorsForMembership } from "@/hooks/useMemb
 import { downloadPdfToken } from "@/lib/utils";
 import VeritaCeuAppPage from "@/pages/VeritaCeuAppPage";
 import { LettersOfDelegation } from "@/components/LettersOfDelegation";
+import { NysCqPanel } from "@/components/NysCqPanel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -200,8 +201,9 @@ const isWebLink = (v: string) => /^https?:\/\/\S+$/i.test(v.trim());
 // Top-level switcher between the staff roster and the embedded VeritaCEU
 // (Continuing Education) dashboard. CE lives as a tab in VeritaStaff, not a
 // separate module.
-type StaffTab = "roster" | "instruments" | "ce" | "delegations";
-function StaffTabs({ active, onChange }: { active: StaffTab; onChange: (t: StaffTab) => void }) {
+type StaffTab = "roster" | "instruments" | "ce" | "delegations" | "nyscq";
+// nys: the lab's jurisdiction is New York State (primary_regime NYS-CLEP); only then is the NYS certificates tab shown.
+function StaffTabs({ active, onChange, nys }: { active: StaffTab; onChange: (t: StaffTab) => void; nys?: boolean }) {
   const cls = (on: boolean) =>
     `px-3 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${on ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`;
   return (
@@ -210,6 +212,7 @@ function StaffTabs({ active, onChange }: { active: StaffTab; onChange: (t: Staff
       <button onClick={() => onChange("instruments")} className={cls(active === "instruments")} data-testid="staff-tab-instruments">Instruments</button>
       <button onClick={() => onChange("ce")} className={cls(active === "ce")}>Continuing Education</button>
       <button onClick={() => onChange("delegations")} className={cls(active === "delegations")}>Delegations</button>
+      {nys && <button onClick={() => onChange("nyscq")} className={cls(active === "nyscq")} data-testid="staff-tab-nyscq">NYS certificates</button>}
     </div>
   );
 }
@@ -240,7 +243,7 @@ export default function VeritaStaffAppPage() {
   // medical director to sign" link on a draft letter).
   const [staffTab, setStaffTab] = useState<StaffTab>(() => {
     const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    return t === "delegations" || t === "ce" || t === "instruments" ? t : "roster";
+    return t === "delegations" || t === "ce" || t === "instruments" || t === "nyscq" ? t : "roster";
   });
 
   // Auth + plan check
@@ -262,6 +265,7 @@ export default function VeritaStaffAppPage() {
   // from the flag set is simply ignored here.
   const { data: memberships } = useMemberships();
   const activeMembership = memberships?.find(m => m.labId === activeLabId) ?? null;
+  const isNysLab = activeMembership?.primaryRegime === "NYS-CLEP";
   const labFlagAllowed = allowedAccreditorsForMembership(activeMembership);
   const isStaffAccreditorAllowed = (value: string): boolean => {
     if (value === 'CLIA_ONLY' || value === 'OTHER') return true;
@@ -398,8 +402,27 @@ export default function VeritaStaffAppPage() {
           <Building2 size={28} className="text-primary" />
           VeritaStaff{"™"}
         </h1>
-        <StaffTabs active="delegations" onChange={setStaffTab} />
+        <StaffTabs active="delegations" onChange={setStaffTab} nys={isNysLab} />
         <LettersOfDelegation activeLabId={activeLabId} />
+      </div>
+    );
+  }
+
+  // NYS certificates tab (NYS CLEP PR 3): certificates of qualification under 10 NYCRR Subpart 58-6. NYS-CLEP labs only; a
+  // deep link (?tab=nyscq) on any other lab falls back to the roster.
+  if (staffTab === "nyscq" && isNysLab) {
+    return (
+      <div className="container-default py-8">
+        <h1 className="font-serif text-3xl font-bold flex items-center gap-2 mb-4">
+          <Building2 size={28} className="text-primary" />
+          VeritaStaff{"™"}
+        </h1>
+        <StaffTabs active="nyscq" onChange={setStaffTab} nys={isNysLab} />
+        <NysCqPanel
+          activeLabId={activeLabId}
+          readOnly={readOnly}
+          people={employees.map((e) => ({ id: e.id, name: [e.first_name, e.last_name].filter(Boolean).join(" "), active: !e.terminated_at && e.status !== "inactive" }))}
+        />
       </div>
     );
   }
@@ -412,7 +435,7 @@ export default function VeritaStaffAppPage() {
           <Building2 size={28} className="text-primary" />
           VeritaStaff{"™"}
         </h1>
-        <StaffTabs active="instruments" onChange={setStaffTab} />
+        <StaffTabs active="instruments" onChange={setStaffTab} nys={isNysLab} />
         <InstrumentStaffPanel labId={activeLabId} readOnly={readOnly} />
       </div>
     );
@@ -426,7 +449,7 @@ export default function VeritaStaffAppPage() {
           <Building2 size={28} className="text-primary" />
           VeritaStaff{"™"}
         </h1>
-        <StaffTabs active="ce" onChange={setStaffTab} />
+        <StaffTabs active="ce" onChange={setStaffTab} nys={isNysLab} />
         <VeritaCeuAppPage embedded />
       </div>
     );
@@ -434,7 +457,7 @@ export default function VeritaStaffAppPage() {
 
   return (
     <div className="container-default py-8">
-      <StaffTabs active="roster" onChange={setStaffTab} />
+      <StaffTabs active="roster" onChange={setStaffTab} nys={isNysLab} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>

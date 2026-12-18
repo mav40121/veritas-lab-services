@@ -975,6 +975,7 @@ import { registerInspectionLinkRoutes } from "./inspectionLinks";
 import { registerScanItemFileRoutes } from "./veritascanItemFiles";
 import { registerVeritaScanItemChangeRoutes } from "./veritascanItemChanges";
 import { ownTrainingOrEdit, registerOutsideTrainingRoutes } from "./outsideTraining";
+import { registerNysCqRoutes } from "./nysCq";
 import { detectPhi } from "../shared/phiPatterns";
 import { registerPtEventRoutes } from "./ptEvents";
 import { ptUngradedColumns, registerPtEvaluationRoutes } from "./ptEvaluations";
@@ -29085,6 +29086,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
   // B16b: outside training records' certificate files and the bulk import from a learning system (server/outsideTraining.ts).
   registerOutsideTrainingRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, hasStaffAccess });
+
+  // NYS CLEP PR 3: certificates of qualification (10 NYCRR Subpart 58-6) on a NYS-CLEP lab's roster (server/nysCq.ts). 404 on a CLIA lab.
+  registerNysCqRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasStaffAccess });
 
   // ── EMPLOYEE INSTRUMENT ASSIGNMENT (PR D, 2026-06-05) ──────────────────
   //
