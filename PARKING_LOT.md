@@ -591,6 +591,18 @@ _(item #98 closed 2026-11-22; see C122 below)_
 
 ---
 
+### 123. VeritaComp: make it easy to match a quiz, and each question, to the right competency
+
+**Effort:** M (1-2 weeks), to be confirmed once the design is settled
+**Importance:** High. The owner finds it hard himself, and Redington has asked about the same screens (REQ-131, REQ-188).
+
+**What:** Michael, 2026-12-21: "even I find it difficult to attribute quizzes/quiz questiosn to the appropriate competency. This is something we need to improve." Today a quiz belongs to one VeritaComp program and carries a "Tests knowledge of" label naming one or more of that program's method groups. Each question can also carry its own optional tag for one method group. So there are two places to say what a quiz covers, and neither is obvious to the person building it. The groups on the quiz form and the groups on the Method groups tab are two lists joined when read, which may be part of why the right choice is hard to see. Next step: walk the quiz form, the quiz card and the Element 6 picker with Michael, name where he gets stuck, then mock the fix before building.
+
+**Source:** Michael, in chat, 2026-12-21; code read on origin/main 2b48c7af.
+**Status:** Open. Waiting on the walkthrough with Michael.
+
+---
+
 ## CLOSED (audit trail)
 
 ### C122. VeritaStaff employee form keeps saving an empty TC/TS placeholder row (was #98)
