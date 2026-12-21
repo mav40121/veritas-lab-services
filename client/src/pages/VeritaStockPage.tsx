@@ -34,6 +34,7 @@ import {
   Search, X,
 } from "lucide-react";
 import { stockSearchMatcher } from "@/lib/stockSearch";
+import { ADD_DEPARTMENT, DEPARTMENT_MAX, departmentChoices, resolveDepartment } from "@/lib/stockDepartments";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import InventoryCountWorkflow, { type CountItem } from "@/components/InventoryCountWorkflow";
 import { useToast } from "@/hooks/use-toast";
@@ -340,6 +341,9 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
   const depts = onStock ? STOCK_DEPARTMENTS : DEPARTMENTS;
   const defaultCategory = onStock ? "Supply" : "Reagent";
   const defaultDepartment = onStock ? "Materials Management" : "Core Lab";
+  // REQ-198 (Heywood 2026-12-21): the department being typed after "Add a department"; null while picking from the list.
+  const [newDepartment, setNewDepartment] = useState<string | null>(null);
+  const deptChoices = useMemo(() => departmentChoices(depts, inventory, form.department), [depts, inventory, form.department]);
 
   // The Vendor field picks from the lab's vendor directory (Heywood, Victor 2026-11-09, REQ-137), as the recall
   // form's vendor field already does. Typing stays allowed, so an item whose vendor isn't in the directory, or
@@ -357,6 +361,7 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
   }, [open, activeLabId]);
 
   useEffect(() => {
+    setNewDepartment(null);
     setLevelText({ min: editItem?.min_level != null ? String(editItem.min_level) : "", max: editItem?.max_level != null ? String(editItem.max_level) : "" });
     if (editItem) {
       setForm({ ...editItem });
@@ -407,9 +412,11 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
   );
 
   const levelsCheck = parseStockLevels(levelText.min, levelText.max);
+  const departmentMissing = newDepartment !== null && !newDepartment.trim();
   const handleSubmit = () => {
-    if (!form.item_name?.trim() || !levelsCheck.ok || (gtinCheck && !gtinCheck.ok)) return;
-    onSave({ ...form, min_level: levelsCheck.min, max_level: levelsCheck.max, gtin: gtinCheck?.ok ? gtinCheck.gtin : null });
+    if (!form.item_name?.trim() || !levelsCheck.ok || (gtinCheck && !gtinCheck.ok) || departmentMissing) return;
+    const department = newDepartment === null ? form.department : resolveDepartment(newDepartment, deptChoices);
+    onSave({ ...form, department, min_level: levelsCheck.min, max_level: levelsCheck.max, gtin: gtinCheck?.ok ? gtinCheck.gtin : null });
   };
 
   // Calculated preview (shared/stockLevels.ts, the function the server uses)
@@ -468,11 +475,32 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Department</Label>
-                <Select value={form.department ?? defaultDepartment} onValueChange={(v) => setForm({ ...form, department: v })}>
-                  <SelectTrigger data-testid="item-department-select"><SelectValue /></SelectTrigger>
-                  <SelectContent>{(form.department && !depts.includes(form.department) ? [...depts, form.department] : depts).map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
-                </Select>
+                <Label htmlFor={newDepartment === null ? undefined : "item-new-department"}>Department</Label>
+                {newDepartment === null ? (
+                  <Select value={form.department ?? defaultDepartment} onValueChange={(v) => (v === ADD_DEPARTMENT ? setNewDepartment("") : setForm({ ...form, department: v }))}>
+                    <SelectTrigger data-testid="item-department-select"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {deptChoices.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                      <SelectItem value={ADD_DEPARTMENT} data-testid="item-department-add">Add a department...</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <>
+                    <Input
+                      id="item-new-department"
+                      value={newDepartment}
+                      onChange={(e) => setNewDepartment(e.target.value)}
+                      maxLength={DEPARTMENT_MAX}
+                      placeholder="Example: Outpatient Draw Room"
+                      autoFocus
+                      data-testid="item-new-department"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Saving this item adds the department for everyone in your lab.{" "}
+                      <button type="button" className="underline hover:text-foreground" onClick={() => setNewDepartment(null)} data-testid="item-department-back">Pick from the list</button>
+                    </p>
+                  </>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label>Catalog #</Label>
@@ -863,7 +891,7 @@ function ItemFormDialog({ open, onClose, onSave, editItem, inventory, consumptio
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button disabled={!form.item_name?.trim() || !levelsCheck.ok || (gtinCheck != null && !gtinCheck.ok)} onClick={handleSubmit} style={{ backgroundColor: "#01696F" }}>
+            <Button disabled={!form.item_name?.trim() || !levelsCheck.ok || (gtinCheck != null && !gtinCheck.ok) || departmentMissing} onClick={handleSubmit} style={{ backgroundColor: "#01696F" }}>
               {editItem ? "Save Changes" : "Add Item"}
             </Button>
           </div>
@@ -1024,7 +1052,9 @@ export default function VeritaStockInventoryPage() {
           ? prefs.veritastock_scope
           : "lab-wide";
         setScope(savedScope);
-        if (savedScope !== "lab-wide" && DEPARTMENTS.includes(savedScope)) {
+        // A saved department can be one the lab added (REQ-198). The stock deployment has no "Working in" list, so
+        // there only a built-in name counts, as before.
+        if (savedScope !== "lab-wide" && (DEPARTMENTS.includes(savedScope) || (savedScope.trim() !== "" && !isStockHost()))) {
           setFilterDept(savedScope);
         }
       })
@@ -1960,6 +1990,12 @@ export default function VeritaStockInventoryPage() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [items, filterDept]);
 
+  // "Working in" offers the built-in departments and the lab's own (REQ-198), and always the saved one.
+  const scopeDepartments = useMemo(
+    () => departmentChoices(DEPARTMENTS, items, scope === "lab-wide" ? null : scope),
+    [items, scope],
+  );
+
   const handleSort = (field: SortField) => {
     if (sortField === field) {
       setSortDir(sortDir === "asc" ? "desc" : "asc");
@@ -2219,7 +2255,7 @@ export default function VeritaStockInventoryPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="lab-wide">All departments</SelectItem>
-                {DEPARTMENTS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                {scopeDepartments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
