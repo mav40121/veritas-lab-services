@@ -238,7 +238,7 @@ A clean grep is a required step in the QC checklist, not optional. Visual inspec
 ### Competency (VeritaComp)
 
 - Timeline (Michael 2026-10-11): orientation/training documented first; Initial before patient testing (no deadline from hire); 6-month at initial + 6; 1st Annual at initial + 12 (closes the first year of patient testing, whatever day the 6-month was done); Annual thereafter. 42 CFR 493.1451(b)(9) / 493.1413(b)(9); 493.1235 sets no interval.
-- Element 1 and 4: Observer initials field (not evaluator); observer must be LD, TC, or TS.
+- Element 1 and 4: Observer initials field (not evaluator); observer must be LD, TC, or TS, or on a HIGH complexity method a general supervisor whose active Letter of Delegation covers competency (42 CFR 493.1463(b)(4); REQ-201, Michael Q97 = 1, 2026-12-21), the same test the method sign-off uses (server/competencyObserver.ts gsCompetencyDelegatedIds, highMethodTest, observersForMethod). The list carries that person as `delegatedGs`, last; a reader narrows it to the method with observersForMethod. The program form has no method complexity and keeps LD/TC/TS.
 - Element 3: Date the tech RAN QC, not date reviewed.
 - Evaluator signs the completed document; can be the same person as the observer; both fields required.
 - Technical competency = any test producing a reportable result, including manual methods (Gram Stain, Manual Diff, Urine Micro).

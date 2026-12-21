@@ -10,6 +10,9 @@
 //      person who has left, and first + last initials of someone with a middle initial all save; N/A skips the check
 //   3. an unmatched value saved before the check re-saves unchanged, and changing it to another unmatched value is refused
 //   4. the program-assessment routes (lab-scoped POST / PUT and the legacy POST / PUT) follow the same rule
+//   5. REQ-201 (Redington, Michael Q97 = 1, 2026-12-21): a GS whose active Letter of Delegation covers competency is an
+//      observer on a high complexity method and signs there; never on a moderate one, on the program form, with a draft or
+//      other-duty delegation, or once it is revoked (a signature already made stays)
 // Run: npm run test:competency-observer-role
 
 import http from "node:http";
@@ -17,7 +20,8 @@ import express from "express";
 import { createRequire } from "node:module";
 import { registerRoutes } from "../../server/routes";
 import { db } from "../../server/db";
-import { observerProblem } from "../../server/competencyObserver";
+import { observerProblem, observersForMethod } from "../../server/competencyObserver";
+import { matchObserver } from "../../shared/competencyObserver";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -141,6 +145,59 @@ async function main() {
     check("4g. legacy PUT: changing an observer to an unmatched value is refused", r4g.s === 400 && /"YY"/.test(r4g.j.error || ""), `${r4g.s} ${r4g.j.error}`);
     const r4h = await call("PUT", `/api/competency/assessments/${lid}`, { items: item("MC", "TB") }, tk);
     check("4h. legacy PUT: qualified observers save", r4h.s === 200, `${r4h.s} ${r4h.j.error || ""}`);
+
+    // 5. a general supervisor delegated for competency
+    await call("POST", `/api/admin/veritamap/seed-map?secret=${ADMIN}`, { mapId, defaultActive: 1, instruments: [
+      { name: "XN-1000", category: "Hematology", tests: [{ analyte: "Hemoglobin", specialty: "Hematology", complexity: "MODERATE", active: 1 }, { analyte: "Manual Smear Review", specialty: "Hematology", complexity: "HIGH", active: 1 }] },
+    ] });
+    const XN = Number((sqlite.prepare("SELECT id FROM veritamap_instruments WHERE instrument_name = 'XN-1000' AND map_id = ?").get(mapId) as any)?.id);
+    sqlite.prepare("INSERT INTO staff_employee_instruments (employee_id, instrument_id, created_at) VALUES (?, ?, ?)").run(tech, XN, now);
+    const putXn = (elements: any[]) => call("PUT", `${L}/competency/employee/${tech}/test-system/${XN}`, { elements }, tk, labId);
+    const r5a = await putXn(els("JE", "CT"));
+    check("5a. no delegation: a GS is refused on a high complexity method, and the message says what would allow it",
+      r5a.s === 400 && /Element 1 observer "JE" is not a Laboratory Director/.test(r5a.j.error || "") && /signed Letter of Delegation/.test(r5a.j.error || ""), `${r5a.s} ${r5a.j.error}`);
+    const delegate = (status: string, duties: any) => Number(sqlite.prepare(
+      "INSERT INTO director_delegations (lab_id, delegate_staff_employee_id, delegate_name, position, complexity_scope, responsibilities_json, status, created_at, updated_at) VALUES (?, ?, 'Jordan Ellis', 'general_supervisor', 'high', ?, ?, ?, ?)"
+    ).run(labId, gs, JSON.stringify(duties), status, now, now).lastInsertRowid);
+    delegate("draft", { gs_orientation_training: true });
+    delegate("active", { gs_orientation_training: false });
+    const r5b = await putXn(els("JE", "CT"));
+    check("5b. a draft letter, or an active one without competency, doesn't count", r5b.s === 400, `${r5b.s} ${r5b.j.error || ""}`);
+    const letter = delegate("active", { gs_orientation_training: true });
+    const list5 = (await call("GET", `${L}/staff/qualified-observers`, undefined, tk, labId)).j as any[];
+    check("5c. with the letter the GS is listed last and marked; the others aren't marked",
+      list5.map((o) => `${o.initials}${o.active ? "" : "*"}${o.delegatedGs ? "+gs" : ""}`).join(",") === "MQC,CT,TB*,JE+gs", JSON.stringify(list5.map((o) => [o.initials, o.roles, o.delegatedGs])));
+    const r5d = await put(els("JE", "CT"));
+    check("5d. a moderate method still refuses them, and says why", r5d.s === 400 && /covers high complexity methods only/.test(r5d.j.error || "") && /isn't high complexity/.test(r5d.j.error || ""), `${r5d.s} ${r5d.j.error}`);
+    const r5e = await call("POST", `${L}/competency/assessments`, { programId, staffEmployeeId: tech, assessmentType: "initial", assessmentDate: today, items: item("CT", "JE") }, tk, labId);
+    check("5e. the program form still takes LD, TC or TS only", r5e.s === 400 && /This form takes a Laboratory Director/.test(r5e.j.error || ""), `${r5e.s} ${r5e.j.error}`);
+    const r5f = await putXn(els("JE", "je"));
+    check("5f. the high complexity method saves with the GS on Elements 1 and 4", r5f.s === 200, `${r5f.s} ${r5f.j.error || ""}`);
+    const seen = async (inst: number, n: number) => ((((await call("GET", `${L}/competency/employee/${tech}`, undefined, tk, labId)).j.testSystems || []) as any[]).find((t) => t.instrumentId === inst)?.elements || []).find((e: any) => e.num === n);
+    check("5g. the record names the GS as the observer still to sign", (await seen(XN, 1))?.observer?.observerName === "Jordan Ellis" && !(await seen(XN, 1))?.observer?.signed);
+
+    // The GS signs as themselves: the test's own sign-in is linked to their VeritaStaff entry.
+    const ownerId = Number((sqlite.prepare("SELECT id FROM users WHERE email = ?").get(email) as any).id);
+    sqlite.prepare("UPDATE staff_employees SET login_user_id = ? WHERE id = ?").run(ownerId, gs);
+    // A moderate entry carrying their initials from before (never saved by these routes) isn't theirs to sign.
+    sqlite.prepare("UPDATE competency_assessment_items SET el1_observer_initials = 'JE' WHERE instrument_id = ? AND element_number = 1 AND signoff_id IS NULL").run(SED);
+    const toSign = (await call("GET", `${L}/competency/to-sign`, undefined, tk, labId)).j;
+    const mine = (toSign.observations || []) as any[];
+    check("5h. their list holds the two high complexity observations and not the moderate one", toSign.me?.observer === true && mine.length === 2 && mine.every((o) => o.instrumentId === XN), JSON.stringify(mine.map((o) => [o.instrumentId, o.element])));
+    const sign = (items: any[]) => call("POST", `${L}/competency/observations/sign`, { typedName: "Jordan Ellis", password: ["Zq", "obs", "7x!"].join("-"), items }, tk, labId);
+    const sedItem = Number((sqlite.prepare("SELECT id FROM competency_assessment_items WHERE instrument_id = ? AND element_number = 1 AND signoff_id IS NULL ORDER BY id DESC").get(SED) as any).id);
+    const r5i = await sign([{ itemId: mine.find((o) => o.element === 1)?.itemId, dateObserved: today, result: "pass" }, { itemId: sedItem, dateObserved: today, result: "pass" }]);
+    const sigRow = sqlite.prepare("SELECT observer_role, observer_name, typed_name FROM competency_observation_signatures WHERE staff_employee_id = ? AND instrument_id = ?").all(tech, XN) as any[];
+    check("5i. they sign the high complexity one as GS; the moderate one is refused with the reason",
+      r5i.s === 200 && r5i.j.signed === 1 && r5i.j.results?.[1]?.code === "NOT_HIGH_COMPLEXITY" && sigRow.length === 1 && sigRow[0].observer_role === "GS", `${r5i.s} ${JSON.stringify(r5i.j)} ${JSON.stringify(sigRow)}`);
+    sqlite.prepare("UPDATE director_delegations SET status = 'revoked', revoked_at = ? WHERE id = ?").run(now, letter);
+    const r5j = await sign([{ itemId: mine.find((o) => o.element === 4)?.itemId, dateObserved: today, result: "pass" }]);
+    const after = await seen(XN, 1);
+    check("5j. once the letter is revoked they can't sign; the signature they made stays", r5j.s === 403 && r5j.j.code === "NOT_AN_OBSERVER" && after?.observer?.signed?.name === "Jordan Ellis" && after?.observer?.signed?.role === "GS", `${r5j.s} ${r5j.j.code} ${JSON.stringify(after?.observer)}`);
+
+    // Same initials: the LD/TC/TS is still the one matched, on every method.
+    const two = [{ employeeId: 1, name: "Ekman, Jo", firstName: "Jo", lastName: "Ekman", initials: "JE", roles: ["TC"], active: true }, { employeeId: 2, name: "Ellis, Jordan", firstName: "Jordan", lastName: "Ellis", initials: "JE", roles: ["GS"], active: true, delegatedGs: true }];
+    check("5k. a TC and a delegated GS with the same initials: the TC is matched", matchObserver(observersForMethod(two, true), "JE")?.employeeId === 1 && matchObserver(observersForMethod(two, false), "JE")?.employeeId === 1);
   } finally {
     server.close();
   }
