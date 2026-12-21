@@ -128,7 +128,9 @@ async function main() {
 
   // ── 7. The apply script, on a copy of the data file ──────────────────────────────────────────────────────────────────
   const copy = path.join(work, "veritaScanData.ts");
-  fs.copyFileSync(DATA_FILE, copy);
+  // The script is tested on a copy with every clep taken off, so these checks hold whatever references are loaded (the High
+  // rows went in 2026-12-18, Q82 = 2).
+  fs.writeFileSync(copy, fs.readFileSync(DATA_FILE, "utf-8").replace(/,\s*clep:\s*"(?:[^"\\]|\\.)*"/g, ""));
   const json = (name: string, v: any) => { const f = path.join(work, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
   const run = (...args: string[]) => spawnSync("python", [SCRIPT, ...args, "--data", copy], { encoding: "utf-8" });
   const before = fs.readFileSync(copy, "utf-8");

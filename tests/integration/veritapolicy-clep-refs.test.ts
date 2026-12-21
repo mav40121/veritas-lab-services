@@ -118,7 +118,9 @@ async function main() {
 
   // ── 6. The apply script, on a copy of the data file ──────────────────────────────────────────────────────────────────
   const copy = path.join(work, "veritapolicyMasterList.ts");
-  fs.copyFileSync(DATA_FILE, copy);
+  // The script is tested on a copy with every clep_citations line taken off, so these checks hold whatever citations are
+  // loaded (the High rows went in 2026-12-18, Q82 = 2).
+  fs.writeFileSync(copy, fs.readFileSync(DATA_FILE, "utf-8").replace(/^[ \t]*"clep_citations": [^\r\n]*\r?\n/gm, ""));
   const json = (name: string, v: any) => { const f = path.join(work, name); fs.writeFileSync(f, JSON.stringify(v)); return f; };
   const run = (...args: string[]) => spawnSync("python", [SCRIPT, ...args, "--data", copy], { encoding: "utf-8" });
   const before = fs.readFileSync(copy, "utf-8");

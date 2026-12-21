@@ -14,6 +14,7 @@ Run:  python scripts/apply-veritapolicy-clep-refs.py "<path to the workbook>" [-
       --json   {"<policy id>": "<IDs>"} instead of a workbook: for a local test build only, never committed as data
       --data   the data file to rewrite (default: server/veritapolicyMasterList.ts beside this script's repo)
       --check  change nothing; exit 1 if the file differs from what the input gives
+      --levels High,Medium (default) or High: the confidence levels written (VeritaScan's script, Q82 = 2 on 2026-12-18)
 Needs openpyxl to read a workbook (read-only; the workbook is never saved).
 """
 import argparse
@@ -125,9 +126,13 @@ def main(argv=None):
     ap.add_argument("--json")
     ap.add_argument("--data", default=str(DATA))
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--levels", default=",".join(_scan.SHOWN),
+                    help="confidence levels written, from High,Medium (default both). "
+                         "Michael 2026-12-18, Q82 = 2: High only, ahead of his review.")
     args = ap.parse_args(argv)
     if bool(args.workbook) == bool(args.json):
         raise SystemExit("give a workbook or --json, not both")
+    _scan.set_levels(args.levels)  # clep_value reads the levels from the VeritaScan script, the one rule for a row
 
     values = read_workbook(args.workbook) if args.workbook else read_json(args.json)
     data = Path(args.data)
