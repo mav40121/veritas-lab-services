@@ -165,7 +165,8 @@ export default function VeritaCompEmployeePage() {
     },
     enabled: !!url,
   });
-  // Element 1 / 4 observer pick list: the lab's LD/TC/TS people in VeritaStaff, people who have left listed last.
+  // Element 1 / 4 observer pick list: the lab's LD/TC/TS people in VeritaStaff, people who have left listed last, and on a
+  // high complexity method the general supervisors delegated for competency (REQ-201).
   const observersUrl = activeLabId ? `/api/labs/${activeLabId}/staff/qualified-observers` : null;
   const { data: observers, isLoading: observersLoading } = useQuery<QualifiedObserver[]>({
     queryKey: [observersUrl ?? "no-observers"],
@@ -546,10 +547,10 @@ export default function VeritaCompEmployeePage() {
                                 <div className="flex flex-wrap gap-2">
                                   {fields.map((fld) => (
                                     <div key={fld.key} className="flex-1 min-w-[120px]">
-                                      <label className="text-[10px] text-muted-foreground">{fld.label}</label>
+                                      <label className="text-[10px] text-muted-foreground">{(el.num === 1 || el.num === 4) && fld.type === "observer" && current.complexity === "HIGH" ? "Observer (LD / TC / TS / GS)" : fld.label}</label>
                                       {fld.type === "observer" ? (
                                         <ObserverInitialsField value={f[fld.key] ?? ""} onChange={(v) => setField(el.num, fld.key, v)}
-                                          observers={observers || []} isLoading={observersLoading} disabled={evaluatorLocked} hideEmptyNote={ownOnly}
+                                          observers={observers || []} highComplexity={current.complexity === "HIGH"} isLoading={observersLoading} disabled={evaluatorLocked} hideEmptyNote={ownOnly}
                                           triggerClassName="text-xs h-8" data-testid={`element-${el.num}-${fld.key}`} />
                                       ) : fld.type === "bool" ? (
                                         <label className="flex items-center gap-1 text-xs h-8">

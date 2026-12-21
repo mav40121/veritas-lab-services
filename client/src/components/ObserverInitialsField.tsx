@@ -18,6 +18,11 @@
 // before this check that matches nobody stays on the record and is shown as
 // saved earlier; changing it means picking someone from the list.
 //
+// REQ-201 (Michael Q97 = 1, 2026-12-21): on a high complexity method
+// (highComplexity) the list also holds a general supervisor whose Letter of
+// Delegation covers competency (42 CFR 493.1463(b)(4)), marked "GS,
+// delegated". Everywhere else that person is left out.
+//
 // allowTyped keeps the earlier typed entry (with its warning) for an
 // observer field outside the CLIA LD/TC/TS rule (the NYS Element 7 safe
 // work practices observer).
@@ -39,6 +44,8 @@ export interface QualifiedObserver {
   roles: string[];
   /** false for someone who has left the lab (still a valid observer for past entries). */
   active?: boolean;
+  /** A general supervisor delegated for competency: an observer on high complexity methods only. */
+  delegatedGs?: boolean;
 }
 
 interface Props {
@@ -51,6 +58,8 @@ interface Props {
   allowTyped?: boolean;
   /** A Staff login gets only the observers on their own record, so an empty list says nothing about the lab. */
   hideEmptyNote?: boolean;
+  /** The method is high complexity, so a general supervisor delegated for competency may observe it. */
+  highComplexity?: boolean;
   /** Optional override for the surrounding wrapper class. */
   className?: string;
   /** Size of the trigger: the program dialog uses h-7, the person page h-8. */
@@ -60,8 +69,9 @@ interface Props {
 
 const SAVED = "__saved";
 
-export function ObserverInitialsField({ value, onChange, observers, isLoading, disabled, allowTyped, hideEmptyNote, className, triggerClassName = "text-xs h-7", ...rest }: Props) {
+export function ObserverInitialsField({ value, onChange, observers: everyone, highComplexity, isLoading, disabled, allowTyped, hideEmptyNote, className, triggerClassName = "text-xs h-7", ...rest }: Props) {
   const testId = rest["data-testid"];
+  const observers = highComplexity ? everyone : everyone.filter((o) => !o.delegatedGs);
   const matchedObserver = matchObserver(observers, value);
   const savedUnmatched = !!(value && value.trim()) && !matchedObserver;
   const [mode, setMode] = useState<"select" | "input">(() => (allowTyped && savedUnmatched ? "input" : "select"));
@@ -114,7 +124,7 @@ export function ObserverInitialsField({ value, onChange, observers, isLoading, d
   const current = observers.filter((o) => o.active !== false);
   const former = observers.filter((o) => o.active === false);
   const selectValue = matchedObserver ? matchedObserver.initials : savedUnmatched ? SAVED : "__none";
-  const label = (o: QualifiedObserver) => `${o.initials} : ${o.name} (${o.roles.join("/")})`;
+  const label = (o: QualifiedObserver) => `${o.initials} : ${o.name} (${o.roles.join("/")}${o.delegatedGs ? ", delegated" : ""})`;
 
   return (
     <div className={className}>
@@ -148,7 +158,7 @@ export function ObserverInitialsField({ value, onChange, observers, isLoading, d
       {savedUnmatched && (
         <div className="mt-1 flex items-start gap-1 text-[10px] text-amber-700" data-testid={testId ? `${testId}-saved-note` : undefined}>
           <AlertTriangle size={10} className="shrink-0 mt-0.5" />
-          <span>Saved before observers were checked; not an LD/TC/TS in VeritaStaff. To change it, pick someone from the list.</span>
+          <span>Saved earlier; not on this method's observer list now. To change it, pick someone from the list.</span>
         </div>
       )}
     </div>

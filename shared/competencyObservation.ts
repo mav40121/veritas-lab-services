@@ -39,7 +39,7 @@ export function observationContent(row: any, el: number): string {
 export interface ObserverSignature {
   id: number;
   name: string;          // the observer's VeritaStaff name
-  role: string | null;   // LD, TC or TS
+  role: string | null;   // LD, TC or TS, or GS for a delegated general supervisor on a high complexity method
   typedName: string;
   signedAt: string;      // ISO instant
   signedAtText: string;  // "11/24/2026 9:41 AM EST", in the lab's time zone

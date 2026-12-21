@@ -281,7 +281,7 @@ function headerRowHeight(headers: string[], colWidths: number[]): number {
 import { logAudit } from "./audit";
 import { syncInitialToStaffSchedule, earliestSignedInitials } from "./competencyClearanceSync";
 import { programCanClearForTesting } from "@shared/competencyClearance";
-import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver } from "./competencyObserver";
+import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver, observersForMethod, highMethodTest, gsCompetencyDelegatedIds } from "./competencyObserver";
 import { summarizeCspReport, cspHeaderName } from "./securityHeaders";
 import { normalizeChecklistItems } from "@shared/competencyChecklist";
 import { checklistImageIdProblem, checklistItemImageIds, checklistForAudit, checklistImageMap, withChecklistImages, snapshotChecklistItemImages } from "./competencyChecklistImages";
@@ -30291,14 +30291,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
        FROM staff_roles r JOIN staff_employees e ON e.id = r.employee_id
        WHERE e.tier2_lab_id = ? AND e.status = 'active' AND r.role IN ('LD','TC','TS','GS')`
     ).all(labId) as any[];
-    const gsDelegated = new Set<number>();
-    for (const d of sqlite.prepare(
-      "SELECT delegate_staff_employee_id, responsibilities_json FROM director_delegations WHERE lab_id = ? AND status = 'active' AND position = 'general_supervisor' AND delegate_staff_employee_id IS NOT NULL"
-    ).all(labId) as any[]) {
-      let resp: any = {};
-      try { resp = JSON.parse(d.responsibilities_json || "{}"); } catch { /* ignore */ }
-      if (resp.gs_orientation_training === true) gsDelegated.add(Number(d.delegate_staff_employee_id));
-    }
+    const gsDelegated = gsCompetencyDelegatedIds(sqlite, labId);
     const lab = sqlite.prepare("SELECT medical_director_name FROM labs WHERE id = ?").get(labId) as any;
     const mdName = String(lab?.medical_director_name || "").trim();
     const byId = new Map<number, SignerCandidate>();
@@ -30426,9 +30419,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }));
     // Element 1 / 4 observers resolved to the VeritaStaff person, so a signed set reads "MV (Veri, Michael)".
     const qualifiedObservers = loadQualifiedObservers(sqlite, labId);
-    const observerName = (v: unknown): string | null => { const o = matchObserver(qualifiedObservers, v); return o ? o.name : null; };
+    const isHighMethod = highMethodTest(sqlite, labId);
+    const observerName = (v: unknown, instrumentId: unknown): string | null => { const o = matchObserver(observersForMethod(qualifiedObservers, isHighMethod(instrumentId as any)), v); return o ? o.name : null; };
     // B5 (mock 2): the observer's own signature on Elements 1 and 4, read with the row it signed (server/competencySignatures.ts).
-    const observerCtx = { sigById: loadObservationSignatures(sqlite, labId, empId), observers: qualifiedObservers, tz: labTimeZoneById(sqlite, labId) };
+    const observerCtx = { sigById: loadObservationSignatures(sqlite, labId, empId), observers: qualifiedObservers, isHigh: isHighMethod, tz: labTimeZoneById(sqlite, labId) };
     const signedByName = (userId: unknown): string | null => {
       if (userId == null) return null;
       const u = sqlite.prepare("SELECT name, email FROM users WHERE id = ?").get(Number(userId)) as any;
@@ -30454,7 +30448,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const signedElements = (rows: any[]) => Array.from({ length: elementCount }, (_, i) => {
       const n = i + 1;
       const d = elementData(rows, n);
-      if (n === 1 || n === 4) d.observerName = d.observerInitials ? observerName(d.observerInitials) : null;
+      if (n === 1 || n === 4) d.observerName = d.observerInitials ? observerName(d.observerInitials, (rows.find((it: any) => Number(it.element_number ?? it.method_number) === n) || {}).instrument_id) : null;
       return { num: n, status: compAggregateElementStatus(rows, n), ...d };
     });
     const signerCandidates = loadCompetencySignerCandidates(sqlite, labId);
@@ -31053,7 +31047,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
 
     const elements: any[] = Array.isArray(req.body?.elements) ? req.body.elements : [];
-    // BUG-075: a new or changed Element 1 / 4 observer must be one of the lab's LD/TC/TS people in VeritaStaff. An
+    // BUG-075: a new or changed Element 1 / 4 observer must be one of the lab's LD/TC/TS people in VeritaStaff, or on a
+    // high complexity method a general supervisor delegated for competency (REQ-201). An
     // observer already saved on this method's working (not yet signed) items is left alone.
     {
       const keptRows = sqlite.prepare(
@@ -31067,7 +31062,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const entries = elements
         .filter((el) => (Number(el?.num) === 1 || Number(el?.num) === 4) && !el?.na)
         .map((el) => ({ element: Number(el.num), value: el.observerInitials }));
-      const obsProblem = observerProblem(loadQualifiedObservers(sqlite, labId), entries, storedObserverValues(keptRows));
+      const obsProblem = observerProblem(loadQualifiedObservers(sqlite, labId), entries, storedObserverValues(keptRows), highMethodTest(sqlite, labId)(storeId) ? "high" : "other");
       if (obsProblem) return res.status(400).json({ error: obsProblem });
     }
     // Mirror the form rule: an N/A element needs a justification.
@@ -31440,6 +31435,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (req.query?.part === "me" || !me) return res.json({ me, canRecordPaper, observations: [], methods: [] });
 
     const observations: any[] = [];
+    const isHighMethod = highMethodTest(sqlite, labId);
     // B20: whose methods have assessors assigned, and whether this person is one of them for the method (the "Assigned to me" filter).
     const labAssessors = loadLabAssessorRows(sqlite, labId);
     const groupsForAssessors = loadInstrumentGroups(sqlite, labId);
@@ -31451,7 +31447,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       for (const r of workingObservationRows(sqlite, labId)) {
         const el = Number(r.element_number ?? r.method_number);
         if (Number(r.emp_id) === meId || r[`el${el}_na`]) continue;
-        const named = matchObserver(observers, el === 1 ? r.el1_observer_initials : r.el4_observer_initials);
+        const named = matchObserver(observersForMethod(observers, isHighMethod(r.instrument_id)), el === 1 ? r.el1_observer_initials : r.el4_observer_initials);
         if (!named || named.employeeId !== meId) continue;
         const sig = r.observer_signature_id != null ? sigs.get(Number(r.observer_signature_id)) : null;
         if (sig && sig.signed_content === observationContent(r, el)) continue;
@@ -31513,7 +31509,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!meId) return res.status(403).json({ error: "Your sign-in isn't linked to a person in VeritaStaff™ in this lab, so it can't sign. Ask your lab owner to link it (VeritaStaff™, Link to existing entry).", code: "NOT_ON_ROSTER" });
     const observers = loadQualifiedObservers(sqlite, labId);
     const me = observers.find((o) => o.employeeId === meId && o.active);
-    if (!me) return res.status(403).json({ error: "The observer on Elements 1 and 4 is a laboratory director, technical consultant or technical supervisor in VeritaStaff™, and your record has none of those roles.", code: "NOT_AN_OBSERVER" });
+    if (!me) return res.status(403).json({ error: "The observer on Elements 1 and 4 is a laboratory director, technical consultant or technical supervisor in VeritaStaff™, or a general supervisor with a signed Letter of Delegation for competency on a high complexity method. Your record has none of these.", code: "NOT_AN_OBSERVER" });
     const verdict = await verifySigner(sqlite, req.userId, { typedName: b.typedName, password: b.password, ssoProof: b.ssoProof, purpose: "competency_observation" }, { ip: req.ip });
     if (!verdict.ok) return res.status(verdict.status).json(verdict.body);
     const [signedWith, provider] = signedWithValues(verdict.signedWith);
@@ -31527,6 +31523,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const labAssessors = loadLabAssessorRows(sqlite, labId);
     const groupsForAssessors = loadInstrumentGroups(sqlite, labId);
     const meDirector = labAssessors.size > 0 && directorOrDesigneeIds(sqlite, labId, loadCompetencySignerCandidates(sqlite, labId)).has(meId);
+    const isHighMethod = highMethodTest(sqlite, labId);
     const results = picked.map((p) => {
       const refuse = (message: string, code: string) => ({ itemId: p.itemId, ok: false, code, message, signatureId: null as number | null });
       const row = rows.get(p.itemId);
@@ -31534,7 +31531,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const el = Number(row.element_number ?? row.method_number);
       if (Number(row.emp_id) === meId) return refuse("Not signed. Nobody signs their own competency.", "OWN_COMPETENCY");
       if (row[`el${el}_na`]) return refuse(`Not signed. Element ${el} is marked N/A.`, "NOT_APPLICABLE");
-      const named = matchObserver(observers, el === 1 ? row.el1_observer_initials : row.el4_observer_initials);
+      const high = isHighMethod(row.instrument_id);
+      if (me.delegatedGs && !high) return refuse("Not signed. Your delegation as a general supervisor covers high complexity methods only, and this one isn't. It needs a laboratory director, technical consultant or technical supervisor.", "NOT_HIGH_COMPLEXITY");
+      const named = matchObserver(observersForMethod(observers, high), el === 1 ? row.el1_observer_initials : row.el4_observer_initials);
       if (!named) return refuse("Not signed. No observer is named on this element yet.", "NO_OBSERVER");
       if (named.employeeId !== meId) return refuse(`Not signed. ${observerDisplayName(named)} is the observer named on this element.`, "NOT_NAMED_OBSERVER");
       const assessorRows: AssessorRow[] = labAssessors.get(Number(row.emp_id)) || [];
@@ -32917,7 +32916,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // list. Per TJC HR.01.06.01 EP 18 and 42 CFR §493.1235, the direct
   // observation steps of competency assessment must be performed by a Lab
   // Director or designee, a Technical Consultant (moderate complexity), or
-  // a Technical Supervisor (high complexity).
+  // a Technical Supervisor (high complexity). A general supervisor with an
+  // active Letter of Delegation for competency is listed with delegatedGs
+  // true, for high complexity methods only (REQ-201, 42 CFR 493.1463(b)(4)).
   //
   // Initials are computed from first_name / middle_initial / last_name so
   // the lab does not have to maintain a parallel "official initials" field.
