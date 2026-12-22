@@ -14,6 +14,8 @@
 // qc_program, who may lock the lab's QC rules and change them while locked: "Establish and maintain the QA and QC programs".
 // The rest are documented delegations with no software gate yet.
 
+import { delegationComplexityLabel } from "@shared/delegationComplexityLabel";
+
 export type DelegationPosition =
   | "clinical_consultant"
   | "technical_consultant"
@@ -89,8 +91,9 @@ export function positionLabel(p: DelegationPosition): string {
     case "general_supervisor": return "General Supervisor (high complexity)";
   }
 }
-export function complexityLabel(c: DelegationComplexity): string {
-  return c === "high" ? "High complexity (covers moderate)" : "Moderate complexity";
+// The scope's wording, by position: a general supervisor's high letter reads "High complexity" (shared/delegationComplexityLabel.ts).
+export function complexityLabel(c: DelegationComplexity, position?: DelegationPosition | string | null): string {
+  return delegationComplexityLabel(c, position);
 }
 
 // The catalog items a given position may be delegated.

@@ -14,6 +14,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { useToast } from "@/hooks/use-toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Plus, Download, Trash2, CheckCircle, Pencil, ShieldCheck } from "lucide-react";
+import { delegationComplexityLabel } from "@shared/delegationComplexityLabel";
 
 type CatalogItem = { key: string; label: string; group: string; positions: string[]; gate?: string };
 type Catalog = {
@@ -33,10 +34,7 @@ const POSITION_LABEL: Record<string, string> = {
   technical_supervisor: "Technical Supervisor (high)",
   general_supervisor: "General Supervisor (high)",
 };
-const COMPLEXITY_LABEL: Record<string, string> = {
-  moderate: "Moderate complexity",
-  high: "High complexity (covers moderate)",
-};
+// A general supervisor's high letter reads "High complexity"; the rest as before (shared/delegationComplexityLabel.ts).
 
 function groupItems(items: CatalogItem[]): [string, CatalogItem[]][] {
   const order: string[] = [];
@@ -183,7 +181,7 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
                 <TableRow key={l.id}>
                   <TableCell className="font-medium">{l.delegate_name}</TableCell>
                   <TableCell className="text-sm">{POSITION_LABEL[l.position] || l.position}</TableCell>
-                  <TableCell className="text-sm">{COMPLEXITY_LABEL[l.complexity_scope] || l.complexity_scope}</TableCell>
+                  <TableCell className="text-sm">{delegationComplexityLabel(l.complexity_scope, l.position)}</TableCell>
                   <TableCell className="text-center">{onCount}</TableCell>
                   <TableCell>
                     {statusBadge(l.status)}
@@ -237,8 +235,8 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
                 <Select value={fComp} onValueChange={setFComp}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="moderate">Moderate complexity</SelectItem>
-                    <SelectItem value="high">High complexity (covers moderate)</SelectItem>
+                    <SelectItem value="moderate">{delegationComplexityLabel("moderate", fPos)}</SelectItem>
+                    <SelectItem value="high">{delegationComplexityLabel("high", fPos)}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

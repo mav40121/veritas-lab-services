@@ -4934,7 +4934,7 @@ export async function generateLetterOfDelegationPDF(
   const position = String(letter?.position || "");
   const posLabel = isDelegationPosition(position) ? positionLabel(position as DelegationPosition) : escHtml(position);
   const complexity = String(letter?.complexity_scope || "high") as DelegationComplexity;
-  const compLabel = complexityLabel(complexity === "moderate" ? "moderate" : "high");
+  const compLabel = complexityLabel(complexity === "moderate" ? "moderate" : "high", position);
   const delegateName = escHtml(letter?.delegate_name || "");
 
   let resp: Record<string, boolean> = {};
