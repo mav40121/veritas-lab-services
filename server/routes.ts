@@ -282,7 +282,7 @@ import { logAudit } from "./audit";
 import { syncInitialToStaffSchedule, earliestSignedInitials } from "./competencyClearanceSync";
 import { programCanClearForTesting } from "@shared/competencyClearance";
 import { registerDelegationPaperSignatureRoutes, paperNoteFor, paperScanIds } from "./delegationPaperSignature";
-import { isPracticeLab, practiceContext, PRACTICE_NO_INVITES } from "./practiceLab";
+import { isPracticeLab, practiceContext, PRACTICE_NO_INVITES, syncPracticeMemberships } from "./practiceLab";
 import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver, observersForMethod, methodObserverKind, MIXED_METHOD_OBSERVER, gsCompetencyDelegatedIds } from "./competencyObserver";
 import { summarizeCspReport, cspHeaderName } from "./securityHeaders";
 import { normalizeChecklistItems } from "@shared/competencyChecklist";
@@ -8084,6 +8084,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // ordered by is_primary_lab DESC, then membership id ASC, so the user's
   // primary lab is always first.
   app.get("/api/labs/me", authMiddleware, (req: any, res) => {
+    // A system's practice lab reaches everyone in the system's real labs (server/practiceLab.ts syncPracticeMemberships).
+    try { syncPracticeMemberships((db as any).$client, Number(req.userId)); } catch (err: any) { console.error("[practice-lab] membership sync:", err?.message || err); }
     // Wave A6: surface CLIA cert active-through date per lab so the
     // NavBar / LabSwitcher can render "CLIA active through YYYY-MM-DD"
     // and a soft 30-day warning chip. Informational only — never gates

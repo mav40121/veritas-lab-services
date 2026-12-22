@@ -179,7 +179,7 @@ export function adminsWithoutSeatIn(
 
 /** Across an owner's labs in one organization: each admin without a seat row once (user id -> is a Veritas login). */
 export function pooledAdminsWithoutSeat(sqlite: any, ownerUserId: number, organizationId: number): Map<number, boolean> {
-  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email FROM labs WHERE owner_user_id = ? AND organization_id = ?").all(ownerUserId, organizationId) as any[];
+  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email FROM labs WHERE owner_user_id = ? AND organization_id = ? AND COALESCE(is_practice, 0) = 0").all(ownerUserId, organizationId) as any[];
   const out = new Map<number, boolean>();
   for (const l of labs) for (const p of adminsWithoutSeatIn(sqlite, l)) out.set(p.u, p.veritas);
   return out;
@@ -218,7 +218,7 @@ export function isVeritasLogin(email: string | null | undefined): boolean {
 }
 
 export function seatCountGaps(sqlite: any): { totals: Record<string, number>; labs: SeatCountGapRow[] } {
-  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email, COALESCE(is_demo, 0) AS is_demo FROM labs ORDER BY id").all() as any[];
+  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email, COALESCE(is_demo, 0) AS is_demo FROM labs WHERE COALESCE(is_practice, 0) = 0 ORDER BY id").all() as any[];
   // Q282 = 1: the same rule labSeatSummary counts with (adminsWithoutSeatIn), so the report and the gate can't drift.
   const uncountedIn = (l: any): AdminWithoutSeat[] => adminsWithoutSeatIn(sqlite, l);
 
