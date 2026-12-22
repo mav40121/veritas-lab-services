@@ -55,7 +55,11 @@ check("Kentucky reads Limited: see notes, with the hospital exemption", /Limited
 await page.screenshot({ path: path.join(OUT, "state-registry-kentucky.png") });
 await search.fill("");
 const limitedBadge = (await page.locator('[data-testid="registry-summary-limited"]').innerText()).trim();
-check("the summary counts the limited states", limitedBadge === "6 limited", limitedBadge);
+check("the summary counts the limited states", limitedBadge === "8 limited", limitedBadge);
+const ma = await rowText("Massachusetts");
+check("Massachusetts reads Limited, hospital laboratories not required", /Limited: see notes/.test(ma) && /Hospital laboratories: not required\. Massachusetts licenses a clinical laboratory maintained apart from a hospital/.test(ma));
+await page.screenshot({ path: path.join(OUT, "state-registry-massachusetts.png") });
+await search.fill("");
 await page.locator('button[role="combobox"]').first().click();
 check("the filter offers Some labs or a narrower requirement", (await page.getByRole("option", { name: "Some labs or a narrower requirement" }).count()) === 1);
 await page.keyboard.press("Escape");
