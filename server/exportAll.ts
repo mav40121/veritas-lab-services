@@ -117,6 +117,30 @@ function scrubJsonText(v: any): any {
 
 export interface TableRecords { table: string; module: string; columns: string[]; rows: any[] }
 
+/**
+ * How many rows "Download all records" would hand back for a lab, per table, split in two (Michael 2026-12-22, after
+ * Lifepoint's labs showed his account's VeritaQA indicators): `own`, rows tied to this lab by its own id (and its own paired
+ * VeritaStaff lab), and `fromOwner`, rows it gets only through its owner's account (rows with no lab, account-level rows,
+ * and the owner's only VeritaStaff lab when the lab has none paired). Counts only; reads nothing else and writes nothing.
+ * Tables with no rows either way are left out. null when the lab doesn't exist.
+ */
+export function exportRowCounts(sqlite: any, labId: number): { labId: number; ownerUserId: number; own: number; fromOwner: number; tables: { table: string; module: string; own: number; fromOwner: number }[] } | null {
+  const ctx = exportContext(sqlite, labId);
+  if (!ctx) return null;
+  const paired = sqlite.prepare("SELECT id FROM staff_labs WHERE tier2_lab_id = ?").get(labId) as any;
+  const ownCtx: ExportCtx = { ...ctx, ownerUserId: -1, staffLabId: paired ? Number(paired.id) : -1 };
+  const tables: { table: string; module: string; own: number; fromOwner: number }[] = [];
+  for (const [table, spec] of Object.entries(EXPORT_TABLES)) {
+    if (spec.scope.kind === "exclude") continue;
+    if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)) continue;
+    const sql = `SELECT COUNT(*) AS n FROM "${table}" WHERE ${whereFor(table)}`;
+    const all = Number((sqlite.prepare(sql).get(paramsFor(sql, ctx)) as any).n);
+    const own = Number((sqlite.prepare(sql).get(paramsFor(sql, ownCtx)) as any).n);
+    if (all || own) tables.push({ table, module: spec.module, own, fromOwner: Math.max(0, all - own) });
+  }
+  return { labId, ownerUserId: ctx.ownerUserId, own: tables.reduce((n, t) => n + t.own, 0), fromOwner: tables.reduce((n, t) => n + t.fromOwner, 0), tables };
+}
+
 /** Every row of one table that belongs to the lab, with secret columns dropped. null for excluded tables. */
 export function selectRecords(sqlite: any, table: string, ctx: ExportCtx): TableRecords | null {
   const spec = EXPORT_TABLES[table];
