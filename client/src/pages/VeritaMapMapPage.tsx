@@ -1,4 +1,5 @@
 import { normalizeSpecimen, SPECIMEN_SUGGESTIONS, SPECIMEN_MAX_LENGTH, specimenLabel } from "@shared/veritamapSpecimen";
+import { normalizeCondition, CONDITION_SUGGESTIONS, CONDITION_MAX_LENGTH } from "@shared/veritamapCondition";
 import { refRangeEntered, bandAttestCounts } from "@shared/refRangeEntered";
 import { labTodayIso, labDayOf } from "@/lib/labDate";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -188,25 +189,31 @@ interface AnalyteValues {
   sex?: string;
   // Specimen type (2026-10-19, REQ-079): the third part of the band. "" = all specimen types.
   specimen_type?: string;
+  // Collection condition (2026-12-22, Q115 = 1): the fourth part of the band ("AM", "PM", "Luteal phase"). "" = none.
+  condition_label?: string;
   band_label?: string | null;
 }
 
 // Mirrors ALL_AGES_BAND in server/routes.ts. age_max_days is an UNBOUNDED
 // sentinel rather than null because SQLite treats NULLs as DISTINCT inside a
 // UNIQUE index (see server/db.ts).
-const ALL_AGES = { age_min_days: 0, age_max_days: 999999, sex: "A", specimen_type: "", band_label: "All ages" };
+const ALL_AGES = { age_min_days: 0, age_max_days: 999999, sex: "A", specimen_type: "", condition_label: "", band_label: "All ages" };
 const isAllAgesBand = (b?: AnalyteValues) =>
-  !b || ((b.age_min_days ?? 0) === ALL_AGES.age_min_days && (b.age_max_days ?? ALL_AGES.age_max_days) === ALL_AGES.age_max_days && (b.sex ?? "A") === ALL_AGES.sex && (b.specimen_type ?? "") === "");
+  !b || ((b.age_min_days ?? 0) === ALL_AGES.age_min_days && (b.age_max_days ?? ALL_AGES.age_max_days) === ALL_AGES.age_max_days && (b.sex ?? "A") === ALL_AGES.sex && (b.specimen_type ?? "") === "" && (b.condition_label ?? "") === "");
 const sameBand = (a: AnalyteValues, b: AnalyteValues) =>
   (a.age_min_days ?? 0) === (b.age_min_days ?? 0) &&
   (a.age_max_days ?? ALL_AGES.age_max_days) === (b.age_max_days ?? ALL_AGES.age_max_days) &&
   (a.sex ?? "A") === (b.sex ?? "A") &&
-  (a.specimen_type ?? "") === (b.specimen_type ?? "");
+  (a.specimen_type ?? "") === (b.specimen_type ?? "") &&
+  (a.condition_label ?? "") === (b.condition_label ?? "");
 // Display name for a band. Falls back to deriving one so a row written by an
 // older client (band_label null) still reads sensibly.
 function bandName(b: AnalyteValues): string {
   const specimen = b.specimen_type ? ` · ${b.specimen_type}` : "";
-  return ageSexName(b) + specimen;
+  const base = ageSexName(b);
+  // A band saved with a condition carries it in its label already ("18 y and older, AM"); one without a label gets it added.
+  const condition = b.condition_label && !base.includes(b.condition_label) ? ` · ${b.condition_label}` : "";
+  return base + specimen + condition;
 }
 function ageSexName(b: AnalyteValues): string {
   if (b.band_label) return b.band_label;
@@ -1471,7 +1478,7 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
     [analyteBands],
   );
   const [activeBandKey, setActiveBandKey] = React.useState<string>("");
-  const bandKey = (b: AnalyteValues) => `${b.age_min_days ?? 0}:${b.age_max_days ?? ALL_AGES.age_max_days}:${b.sex ?? "A"}:${b.specimen_type ?? ""}`;
+  const bandKey = (b: AnalyteValues) => `${b.age_min_days ?? 0}:${b.age_max_days ?? ALL_AGES.age_max_days}:${b.sex ?? "A"}:${b.specimen_type ?? ""}:${b.condition_label ?? ""}`;
   const activeBand = React.useMemo(
     () => bands.find(b => bandKey(b) === activeBandKey) ?? bands[0],
     [bands, activeBandKey],
@@ -1485,6 +1492,7 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
     age_max_days: String(activeBand?.age_max_days ?? ALL_AGES.age_max_days),
     sex: String(activeBand?.sex ?? ALL_AGES.sex),
     specimen_type: String(activeBand?.specimen_type ?? ""),
+    condition_label: String(activeBand?.condition_label ?? ""),
   }), [activeBand]);
   // The AMR and reportable range shown below belong to the active band's specimen type ("" = all specimen types).
   const activeSpecimen = activeBand?.specimen_type ?? "";
@@ -1501,6 +1509,7 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
   const [newBandMaxY, setNewBandMaxY] = React.useState("18");
   const [newBandSex, setNewBandSex] = React.useState("A");
   const [newBandSpecimen, setNewBandSpecimen] = React.useState("");
+  const [newBandCondition, setNewBandCondition] = React.useState("");
   const [bandBusy, setBandBusy] = React.useState(false);
   // TestRow validates the add-band form locally and needs to tell the user why a
   // band was refused, so it needs its own toast; the page-level one is not in scope here.
@@ -2057,7 +2066,7 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
               )}
               {!readOnly && onSaveAnalyteValues && !addingBand && (
                 <button type="button" className="text-[11px] text-primary hover:underline px-1" onClick={() => setAddingBand(true)}>
-                  + Add band (age, sex or specimen)
+                  + Add band (age, sex, specimen or condition)
                 </button>
               )}
               {!readOnly && onDeleteAnalyteBand && bands.length > 1 && !isAllAgesBand(activeBand) && !activeBand.ref_locked && (
@@ -2115,6 +2124,21 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
                   {SPECIMEN_SUGGESTIONS.map(sp => <option key={sp} value={sp} />)}
                 </datalist>
               </div>
+              <div>
+                <label className="text-[10px] text-muted-foreground font-medium block mb-1">Condition (optional)</label>
+                <Input
+                  className="h-7 text-xs w-44"
+                  list={`condition-suggestions-${test.analyte}`}
+                  value={newBandCondition}
+                  maxLength={CONDITION_MAX_LENGTH}
+                  onChange={e => setNewBandCondition(e.target.value)}
+                  placeholder="e.g. AM, PM, Luteal phase"
+                  data-testid="new-band-condition"
+                />
+                <datalist id={`condition-suggestions-${test.analyte}`}>
+                  {CONDITION_SUGGESTIONS.map(c => <option key={c} value={c} />)}
+                </datalist>
+              </div>
               <Button
                 size="sm"
                 className="h-7 text-xs"
@@ -2133,7 +2157,12 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
                     toast({ title: "Check the specimen type", description: sp.error, variant: "destructive" });
                     return;
                   }
-                  const candidate: AnalyteValues = { age_min_days: minD, age_max_days: maxD, sex: newBandSex, specimen_type: sp.specimen };
+                  const cond = normalizeCondition(newBandCondition);
+                  if ("error" in cond) {
+                    toast({ title: "Check the condition", description: cond.error, variant: "destructive" });
+                    return;
+                  }
+                  const candidate: AnalyteValues = { age_min_days: minD, age_max_days: maxD, sex: newBandSex, specimen_type: sp.specimen, condition_label: cond.condition };
                   if (bands.some(b => sameBand(b, candidate))) {
                     toast({ title: "That band already exists", description: `${test.analyte} already has ${bandName(candidate)}.`, variant: "destructive" });
                     return;
@@ -2146,6 +2175,7 @@ function TestRow({ test, onChange, onChangeMany, onRowMount, analyteBands, amrVa
                     setActiveBandKey(bandKey(candidate));
                     setAddingBand(false);
                     setNewBandSpecimen("");
+                    setNewBandCondition("");
                   } catch { /* handler toasts */ }
                   finally { setBandBusy(false); }
                 }}
@@ -2821,7 +2851,7 @@ export default function VeritaMapMapPage() {
     const res = await fetch(`${API_BASE}${mapApiBase}/analyte-values/${encodeURIComponent(analyte)}/band`, {
       method: "DELETE",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ age_min_days: band.age_min_days ?? 0, age_max_days: band.age_max_days ?? ALL_AGES.age_max_days, sex: band.sex ?? "A", specimen_type: band.specimen_type ?? "" }),
+      body: JSON.stringify({ age_min_days: band.age_min_days ?? 0, age_max_days: band.age_max_days ?? ALL_AGES.age_max_days, sex: band.sex ?? "A", specimen_type: band.specimen_type ?? "", condition_label: band.condition_label ?? "" }),
     });
     if (!res.ok) {
       const msg = await res.json().then((d: any) => d?.error).catch(() => null);

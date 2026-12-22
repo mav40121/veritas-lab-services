@@ -4406,6 +4406,7 @@ sqlite.exec(`
     age_max_days INTEGER NOT NULL DEFAULT 999999,
     sex TEXT NOT NULL DEFAULT 'A',
     specimen_type TEXT NOT NULL DEFAULT '',
+    condition_label TEXT NOT NULL DEFAULT '',
     band_label TEXT,
     ref_range_low TEXT,
     ref_range_high TEXT,
@@ -4419,7 +4420,7 @@ sqlite.exec(`
     ref_attested_by TEXT,
     ref_attested_title TEXT,
     ref_locked INTEGER NOT NULL DEFAULT 0,
-    UNIQUE(map_id, analyte, age_min_days, age_max_days, sex, specimen_type)
+    UNIQUE(map_id, analyte, age_min_days, age_max_days, sex, specimen_type, condition_label)
   );
 `);
 
@@ -4610,6 +4611,64 @@ sqlite.exec(`
       console.log(`[db] veritamap_analyte_values rebuilt with specimen_type: ${b} -> ${a} rows`);
     } catch (err: any) {
       console.error("[db] veritamap_analyte_values specimen_type rebuild FAILED:", err.message);
+      throw err;
+    }
+  }
+
+  // 2026-12-22 (Michael Q115 = 1, Heywood: AM and PM cortisol; female hormone ranges by phase): condition_label joins the
+  // band key, so one analyte holds bands that differ only by time of collection or phase ('' = no condition, NOT NULL for
+  // the same reason as age_max_days and specimen_type). Same create-copy-drop-rename rebuild as specimen_type above: runs
+  // once (guarded on condition_label), every existing row becomes the no-condition band it always was, every attestation,
+  // MEC review and lock column is carried, and a short copy rolls back and stops the server.
+  const avCols2 = (sqlite.prepare("PRAGMA table_info(veritamap_analyte_values)").all() as { name: string }[]).map(c => c.name);
+  if (avCols2.length > 0 && avCols2.includes("specimen_type") && !avCols2.includes("condition_label")) {
+    const rebuild = sqlite.transaction(() => {
+      const before = (sqlite.prepare("SELECT COUNT(*) as n FROM veritamap_analyte_values").get() as { n: number }).n;
+      sqlite.exec("DROP TABLE IF EXISTS veritamap_analyte_values_rebuild");
+      sqlite.exec(`
+        CREATE TABLE veritamap_analyte_values_rebuild (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          map_id INTEGER NOT NULL,
+          analyte TEXT NOT NULL,
+          age_min_days INTEGER NOT NULL DEFAULT 0,
+          age_max_days INTEGER NOT NULL DEFAULT 999999,
+          sex TEXT NOT NULL DEFAULT 'A',
+          specimen_type TEXT NOT NULL DEFAULT '',
+          condition_label TEXT NOT NULL DEFAULT '',
+          band_label TEXT,
+          ref_range_low TEXT,
+          ref_range_high TEXT,
+          critical_low TEXT,
+          critical_high TEXT,
+          units TEXT,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          mec_reviewed_at TEXT,
+          mec_reviewed_by TEXT,
+          ref_attested_at TEXT,
+          ref_attested_by TEXT,
+          ref_attested_title TEXT,
+          ref_locked INTEGER NOT NULL DEFAULT 0,
+          UNIQUE(map_id, analyte, age_min_days, age_max_days, sex, specimen_type, condition_label)
+        )
+      `);
+      // Carry every column the old table has, whatever its order, so a column added since (by ALTER) is never dropped.
+      const keep = avCols2.filter((c) => c !== "condition_label");
+      const rebuiltCols = (sqlite.prepare("PRAGMA table_info(veritamap_analyte_values_rebuild)").all() as { name: string }[]).map(c => c.name);
+      const missing = keep.filter((c) => !rebuiltCols.includes(c));
+      for (const c of missing) sqlite.exec(`ALTER TABLE veritamap_analyte_values_rebuild ADD COLUMN "${c}"`);
+      const cols = keep.map((c) => `"${c}"`).join(", ");
+      sqlite.exec(`INSERT INTO veritamap_analyte_values_rebuild (${cols}, condition_label) SELECT ${cols}, '' FROM veritamap_analyte_values`);
+      sqlite.exec("DROP TABLE veritamap_analyte_values");
+      sqlite.exec("ALTER TABLE veritamap_analyte_values_rebuild RENAME TO veritamap_analyte_values");
+      const after = (sqlite.prepare("SELECT COUNT(*) as n FROM veritamap_analyte_values").get() as { n: number }).n;
+      if (after !== before) throw new Error(`row count changed ${before} -> ${after}`);
+      return [before, after];
+    });
+    try {
+      const [b, a] = rebuild();
+      console.log(`[db] veritamap_analyte_values rebuilt with condition_label: ${b} -> ${a} rows`);
+    } catch (err: any) {
+      console.error("[db] veritamap_analyte_values condition_label rebuild FAILED:", err.message);
       throw err;
     }
   }
