@@ -218,7 +218,7 @@ export function isVeritasLogin(email: string | null | undefined): boolean {
 }
 
 export function seatCountGaps(sqlite: any): { totals: Record<string, number>; labs: SeatCountGapRow[] } {
-  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email, COALESCE(is_demo, 0) AS is_demo FROM labs ORDER BY id").all() as any[];
+  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email, COALESCE(is_demo, 0) AS is_demo FROM labs WHERE COALESCE(is_practice, 0) = 0 ORDER BY id").all() as any[];
   // Q282 = 1: the same rule labSeatSummary counts with (adminsWithoutSeatIn), so the report and the gate can't drift.
   const uncountedIn = (l: any): AdminWithoutSeat[] => adminsWithoutSeatIn(sqlite, l);
 

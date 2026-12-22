@@ -26,7 +26,7 @@ import { db } from "../../server/db";
 import { practiceContext, practiceEmailsHeld } from "../../server/practiceLab";
 import { organizationApiLabs } from "../../server/apiKeys";
 import { runCertificateReminders } from "../../server/certificateReminders";
-import { pooledAdminsWithoutSeat } from "../../server/labSeats";
+import { pooledAdminsWithoutSeat, seatCountGaps } from "../../server/labSeats";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -173,6 +173,8 @@ async function main() {
     addMember(P, G.id, "admin");
     const counted = pooledAdminsWithoutSeat(sqlite, ownerId, orgId);
     check("7f. an admin only in the practice lab isn't counted for a seat", !counted.has(G.id) && counted.has(E.id) === false, `${JSON.stringify(Array.from(counted.keys()))}`);
+    const gaps = seatCountGaps(sqlite);
+    check("7g. the seat-gap report leaves the practice lab out", !gaps.labs.some((r) => r.labId === P), `${JSON.stringify(gaps.labs.map((r) => r.labId))}`);
   } finally {
     server.close();
   }
