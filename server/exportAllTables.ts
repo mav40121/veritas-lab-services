@@ -147,6 +147,7 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   competency_instrument_group_members: lab("VeritaComp"),
   competency_group_dismissals: lab("VeritaComp"),
   director_delegations: lab("VeritaComp"),
+  director_delegation_paper_scans: lab("VeritaComp"), // the scan of a letter the director signed on paper, bytes in the row (server/delegationPaperSignature.ts)
 
   // VeritaStaff
   staff_labs: { module: "VeritaStaff", scope: { kind: "sql", where: "id = @staffLabId" } },
