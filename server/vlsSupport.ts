@@ -92,6 +92,7 @@ const ALWAYS: Record<string, string> = {
   "PUT /api/labs/:labId/director-delegations/:id": "edit a medical director delegation",
   "DELETE /api/labs/:labId/director-delegations/:id": "discard a medical director delegation draft",
   "POST /api/labs/:labId/director-delegations/:id/sign": "sign a medical director delegation",
+  "POST /api/labs/:labId/director-delegations/:id/paper-signature": "record a medical director's paper signature on a delegation",
   "POST /api/labs/:labId/director-delegations/:id/revoke": "revoke a medical director delegation",
   "PATCH /api/labs/:labId/members/:memberId": "change a member role",
   "PATCH /api/labs/:labId/members/:memberId/email": "change a member login email",

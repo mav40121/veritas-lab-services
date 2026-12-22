@@ -281,6 +281,7 @@ function headerRowHeight(headers: string[], colWidths: number[]): number {
 import { logAudit } from "./audit";
 import { syncInitialToStaffSchedule, earliestSignedInitials } from "./competencyClearanceSync";
 import { programCanClearForTesting } from "@shared/competencyClearance";
+import { registerDelegationPaperSignatureRoutes, paperNoteFor, paperScanIds } from "./delegationPaperSignature";
 import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver, observersForMethod, methodObserverKind, MIXED_METHOD_OBSERVER, gsCompetencyDelegatedIds } from "./competencyObserver";
 import { summarizeCspReport, cspHeaderName } from "./securityHeaders";
 import { normalizeChecklistItems } from "@shared/competencyChecklist";
@@ -15801,6 +15802,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       canPrepare: canPrepareDelegation(req),
       medicalDirectorEmail: mdEmail,
       medicalDirectorIsMember: mdMember,
+      medicalDirectorName: (((db as any).$client.prepare("SELECT medical_director_name FROM labs WHERE id = ?").get(req.scope.labId) as any)?.medical_director_name || null),
     });
   });
 
@@ -15808,7 +15810,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const rows = (db as any).$client.prepare(
       "SELECT * FROM director_delegations WHERE lab_id = ? ORDER BY (status='active') DESC, id DESC"
     ).all(req.scope.labId) as any[];
-    res.json(rows.map((r) => ({ ...r, responsibilities: ddSafeParse(r.responsibilities_json) })));
+    // A letter recorded from the director's paper signature carries its sentence and its scan (server/delegationPaperSignature.ts).
+    const scans = paperScanIds((db as any).$client, req.scope.labId);
+    res.json(rows.map((r) => ({ ...r, responsibilities: ddSafeParse(r.responsibilities_json), paper_note: paperNoteFor((db as any).$client, r), paper_scan_id: scans.get(Number(r.id)) ?? null })));
   });
 
   app.post("/api/labs/:labId/director-delegations", authMiddleware, labScopeMiddleware, (req: any, res) => {
@@ -15874,7 +15878,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!signerName) { const u = storage.getUserById(req.userId) as any; signerName = (u && (u.name || u.email)) ? String(u.name || u.email) : "Medical Director"; }
     const now = new Date().toISOString();
     (db as any).$client.prepare(
-      "UPDATE director_delegations SET status='active', signed_by_user_id=?, signed_name=?, signed_at=?, updated_at=? WHERE id=? AND lab_id=?"
+      "UPDATE director_delegations SET status='active', signed_by_user_id=?, signed_name=?, signed_at=?, signed_with='electronic', updated_at=? WHERE id=? AND lab_id=?"
     ).run(req.userId, signerName, now, now, row.id, req.scope.labId);
     ddAudit(req.scope.labId, req.userId, "sign", `signed letter #${row.id} for ${row.delegate_name}`);
     res.json({ ok: true, signed_at: now, signed_name: signerName });
@@ -15899,7 +15903,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!row) return res.status(404).json({ error: "Letter not found." });
       const lab = req.scope.lab || {};
       const { generateLetterOfDelegationPDF } = await import("./pdfReport");
-      const buf = await generateLetterOfDelegationPDF(row, { lab_name: lab.lab_name, clia_number: lab.clia_number }, licenseCtxFromReq(req));
+      const buf = await generateLetterOfDelegationPDF({ ...row, paper_note: paperNoteFor((db as any).$client, row) }, { lab_name: lab.lab_name, clia_number: lab.clia_number }, licenseCtxFromReq(req));
       const safe = String(row.delegate_name || "delegate").replace(/[^a-z0-9]+/gi, "-").slice(0, 40);
       res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="Letter-of-Delegation-${safe}.pdf"` });
       res.send(buf);
@@ -15908,6 +15912,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       res.status(500).json({ error: err.message });
     }
   });
+  // A medical director who signs on paper: the owner or an admin records the paper signature (REQ-201, Michael Q106 = 1).
+  registerDelegationPaperSignatureRoutes(app, db, { authMiddleware, labScopeMiddleware, keepVlsContext, canPrepare: canPrepareDelegation, audit: ddAudit });
 
   // List maps
   app.get("/api/veritamap/maps", authMiddleware, (req: any, res) => {

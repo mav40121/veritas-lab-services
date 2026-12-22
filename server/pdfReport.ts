@@ -4951,9 +4951,12 @@ export async function generateLetterOfDelegationPDF(
   }).join("") : `<div class="note">No delegable responsibilities are defined for this position.</div>`;
 
   const signed = letter?.status === "active" && !!letter?.signed_at;
+  // Recorded from the director's paper signature (server/delegationPaperSignature.ts): the letter says so, and where the original is.
+  const onPaper = signed && letter?.signed_with === "paper";
+  const paperNote = onPaper && letter?.paper_note ? escHtml(String(letter.paper_note)) : "";
   const signerName = letter?.signed_name ? escHtml(letter.signed_name) : "";
   const signedDate = fmt(letter?.signed_at);
-  const statusLine = signed ? `Signed ${signedDate}` : "Draft - awaiting medical director signature";
+  const statusLine = signed ? (onPaper ? `Signed on paper ${signedDate}` : `Signed ${signedDate}`) : "Draft - awaiting medical director signature";
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -5002,13 +5005,14 @@ export async function generateLetterOfDelegationPDF(
   <div class="sig">
     <h3>MEDICAL DIRECTOR DELEGATION</h3>
     <div class="row">
-      <div class="fld">Medical director signature${signed ? ` <span class="v">${signerName} (electronically signed)</span>` : ""}</div>
+      <div class="fld">Medical director signature${signed ? ` <span class="v">${signerName} (${onPaper ? "signed on paper" : "electronically signed"})</span>` : ""}</div>
       <div class="fld">Print name${signerName ? ` <span class="v">${signerName}</span>` : ""}</div>
     </div>
     <div class="row">
       <div class="fld">Title: Laboratory / Medical Director</div>
       <div class="fld">Date${signedDate ? ` <span class="v">${signedDate}</span>` : ""}</div>
     </div>
+    ${paperNote ? `<div class="paperNote" style="margin-top:8px;font-size:8.5pt;">${paperNote}</div>` : ""}
   </div>
   <div class="note">This delegation remains in effect until it is revoked or superseded, and should be reviewed at least annually and whenever the delegate or the process changes. A new delegation is required when the laboratory director changes.</div>
   </body></html>`;
