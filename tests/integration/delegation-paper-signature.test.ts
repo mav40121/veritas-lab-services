@@ -13,6 +13,9 @@
 //   4. a second recording is refused (409 NOT_DRAFT)
 //   5. the GS letter now counts: VeritaComp's delegated GS list includes the person
 //   6. the director's own electronic signature records signed_with electronic
+//   7. the competency attestation (Michael Q111 = 1): electronic signing without it is refused and nothing changes; with it the
+//      sentence and the moment are kept; a paper entry without the box keeps none, with the box keeps the sentence as of the
+//      paper's date; the list carries both
 // Run: npx tsx tests/integration/delegation-paper-signature.test.ts (scratch DB_PATH)
 
 import http from "node:http";
@@ -21,6 +24,7 @@ import { createRequire } from "node:module";
 import { registerRoutes } from "../../server/routes";
 import { db } from "../../server/db";
 import { gsCompetencyDelegatedIds } from "../../server/competencyObserver";
+import { competencyAttestationText } from "../../shared/delegationCompetencyAttestation";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -129,9 +133,32 @@ async function main() {
     const second = (await call("POST", `${L}/director-delegations`, { delegate_name: "Ana Reyes", position: "technical_supervisor", complexity_scope: "high", responsibilities: {} }, tk, labId)).j;
     const id2 = Number(second.id ?? second.letter?.id);
     sqlite.prepare("UPDATE labs SET medical_director_email = ? WHERE id = ?").run(email, labId);
-    const r6 = await call("POST", `${L}/director-delegations/${id2}/sign`, { signed_name: "Morgan Chen" }, tk, labId);
-    const row2 = sqlite.prepare("SELECT status, signed_with FROM director_delegations WHERE id = ?").get(id2) as any;
+    const r6no = await call("POST", `${L}/director-delegations/${id2}/sign`, { signed_name: "Morgan Chen" }, tk, labId);
+    const r6false = await call("POST", `${L}/director-delegations/${id2}/sign`, { signed_name: "Morgan Chen", competency_attested: false }, tk, labId);
+    const still = sqlite.prepare("SELECT status, competency_attested_at FROM director_delegations WHERE id = ?").get(id2) as any;
+    check("7a. signing without the competency attestation is refused, and the letter stays a draft",
+      r6no.s === 400 && r6no.j.code === "ATTESTATION_REQUIRED" && r6false.s === 400 && still.status === "draft" && still.competency_attested_at == null, `${r6no.s} ${r6no.j.code} ${r6false.s} ${JSON.stringify(still)}`);
+    const r6 = await call("POST", `${L}/director-delegations/${id2}/sign`, { signed_name: "Morgan Chen", competency_attested: true }, tk, labId);
+    const row2 = sqlite.prepare("SELECT status, signed_with, signed_at, competency_attested_at, competency_attestation FROM director_delegations WHERE id = ?").get(id2) as any;
     check("6. the director's electronic signature records signed_with electronic", r6.s === 200 && row2.status === "active" && row2.signed_with === "electronic", `${r6.s} ${r6.j.error || ""} ${JSON.stringify(row2)}`);
+    check("7b. with it, the sentence as attested and the moment are kept",
+      row2.competency_attestation === competencyAttestationText("Ana Reyes") && row2.competency_attested_at === row2.signed_at
+      && /^I attest that I have assessed Ana Reyes and found this individual competent to perform the responsibilities delegated in this letter\.$/.test(row2.competency_attestation),
+      JSON.stringify(row2));
+
+    // 7. paper, with and without the box
+    const paperRow = sqlite.prepare("SELECT competency_attested_at, competency_attestation FROM director_delegations WHERE id = ?").get(id) as any;
+    check("7c. a paper entry without the box keeps no attestation", paperRow.competency_attested_at == null && paperRow.competency_attestation == null, JSON.stringify(paperRow));
+    const third = (await call("POST", `${L}/director-delegations`, { delegate_name: "Riley Park", position: "technical_supervisor", complexity_scope: "high", responsibilities: {} }, tk, labId)).j;
+    const id3 = Number(third.id ?? third.letter?.id);
+    const r7 = await paper(id3, { ...ok, competencyAttested: "true" }, tk, labId);
+    const row3 = sqlite.prepare("SELECT status, signed_with, competency_attested_at, competency_attestation FROM director_delegations WHERE id = ?").get(id3) as any;
+    check("7d. a paper entry with the box keeps the sentence as of the paper's date",
+      r7.s === 200 && row3.status === "active" && row3.signed_with === "paper" && row3.competency_attested_at === "2026-12-18" && row3.competency_attestation === competencyAttestationText("Riley Park"),
+      `${r7.s} ${JSON.stringify(row3)}`);
+    const list7 = (await call("GET", `${L}/director-delegations`, undefined, tk, labId)).j as any[];
+    const att = (lid: number) => list7.find((l) => Number(l.id) === lid);
+    check("7e. the list carries each letter's attestation", !!att(id2)?.competency_attested_at && !!att(id3)?.competency_attested_at && att(id)?.competency_attested_at == null);
   } finally {
     server.close();
   }

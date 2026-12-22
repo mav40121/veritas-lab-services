@@ -10930,6 +10930,10 @@ try {
   ddGuard("paper_entered_by_user_id", "paper_entered_by_user_id INTEGER");
   ddGuard("paper_entered_by_name", "paper_entered_by_name TEXT");
   ddGuard("paper_entered_at", "paper_entered_at TEXT");
+  // The medical director's competency attestation (Michael Q111 = 1, 2026-12-22; shared/delegationCompetencyAttestation.ts): when,
+  // and the sentence as attested. Empty on letters signed before it existed, and on a paper letter whose director didn't check it.
+  ddGuard("competency_attested_at", "competency_attested_at TEXT");
+  ddGuard("competency_attestation", "competency_attestation TEXT");
   // The scan of a paper-signed letter, bytes in the row (the equipment_files pattern). NEW DB TABLE RULE: guards below.
   sqlite.exec(`CREATE TABLE IF NOT EXISTS director_delegation_paper_scans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

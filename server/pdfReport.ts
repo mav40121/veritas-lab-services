@@ -8,6 +8,7 @@
 
 import puppeteer from "puppeteer";
 import { itemsForPosition, positionLabel, complexityLabel, isDelegationPosition, type DelegationPosition, type DelegationComplexity } from "./directorDelegation";
+import { competencyAttestationText } from "@shared/delegationCompetencyAttestation";
 import { stampPdfAuthor } from "./pdfMeta";
 import { labLocalDate, labToday } from "./dateLocal";
 import type { Study } from "@shared/schema";
@@ -4957,6 +4958,14 @@ export async function generateLetterOfDelegationPDF(
   const signerName = letter?.signed_name ? escHtml(letter.signed_name) : "";
   const signedDate = fmt(letter?.signed_at);
   const statusLine = signed ? (onPaper ? `Signed on paper ${signedDate}` : `Signed ${signedDate}`) : "Draft - awaiting medical director signature";
+  // The medical director's competency attestation (Michael Q111 = 1; shared/delegationCompetencyAttestation.ts): ticked with the
+  // sentence as attested; an empty box on a draft, for a director signing on paper; nothing on a letter signed without it.
+  const attestedText = letter?.competency_attestation ? escHtml(String(letter.competency_attestation)) : "";
+  const attestHtml = attestedText
+    ? `<div class="attest"><span class="box">X</span><span>${attestedText}${onPaper ? " (checked on the paper letter)" : ""}</span></div>`
+    : letter?.status === "draft"
+      ? `<div class="attest"><span class="box"></span><span>${escHtml(competencyAttestationText(String(letter?.delegate_name || "")))}</span></div>`
+      : "";
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -4979,6 +4988,8 @@ export async function generateLetterOfDelegationPDF(
   .item .lbl { flex:1; }
   .sig { border:1.5px solid ${DK}; border-radius:5px; margin-top:14px; padding:10px 12px; page-break-inside:avoid; }
   .sig h3 { font-size:9.5pt; letter-spacing:.4px; margin-bottom:6px; }
+  .attest { display:flex; align-items:flex-start; gap:7px; margin:2px 0 8px; font-size:8.8pt; }
+  .attest .box { flex:0 0 auto; width:12px; height:12px; border:1.5px solid ${DK}; text-align:center; line-height:10px; font-size:9pt; font-weight:700; }
   .sig .row { display:flex; gap:26px; margin:9px 0; }
   .sig .fld { flex:1; border-bottom:1px solid #999; font-size:8pt; color:${GRY}; padding-bottom:1px; }
   .sig .fld .v { color:${DK}; font-size:9pt; font-weight:600; }
@@ -5004,6 +5015,7 @@ export async function generateLetterOfDelegationPDF(
   </div>
   <div class="sig">
     <h3>MEDICAL DIRECTOR DELEGATION</h3>
+    ${attestHtml}
     <div class="row">
       <div class="fld">Medical director signature${signed ? ` <span class="v">${signerName} (${onPaper ? "signed on paper" : "electronically signed"})</span>` : ""}</div>
       <div class="fld">Print name${signerName ? ` <span class="v">${signerName}</span>` : ""}</div>

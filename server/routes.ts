@@ -282,6 +282,7 @@ import { logAudit } from "./audit";
 import { syncInitialToStaffSchedule, earliestSignedInitials } from "./competencyClearanceSync";
 import { programCanClearForTesting } from "@shared/competencyClearance";
 import { registerDelegationPaperSignatureRoutes, paperNoteFor, paperScanIds } from "./delegationPaperSignature";
+import { competencyAttestationText, attestedFlag } from "@shared/delegationCompetencyAttestation";
 import { isPracticeLab, practiceContext, PRACTICE_NO_INVITES, syncPracticeMemberships } from "./practiceLab";
 import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver, observersForMethod, methodObserverKind, MIXED_METHOD_OBSERVER, gsCompetencyDelegatedIds } from "./competencyObserver";
 import { summarizeCspReport, cspHeaderName } from "./securityHeaders";
@@ -15907,14 +15908,19 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const row = (db as any).$client.prepare("SELECT * FROM director_delegations WHERE id = ? AND lab_id = ?").get(req.params.id, req.scope.labId) as any;
     if (!row) return res.status(404).json({ error: "Letter not found." });
     if (row.status !== "draft") return res.status(409).json({ error: "Letter is not a draft." });
+    // Q111 = 1: the director attests to the delegate's competency to sign (shared/delegationCompetencyAttestation.ts).
+    if (!attestedFlag(req.body?.competency_attested)) {
+      return res.status(400).json({ code: "ATTESTATION_REQUIRED", error: "To sign, attest that you have assessed the delegate and found this individual competent to perform the delegated responsibilities." });
+    }
+    const attestation = competencyAttestationText(String(row.delegate_name || ""));
     const typed = String(req.body?.signed_name || "").trim();
     let signerName = typed;
     if (!signerName) { const u = storage.getUserById(req.userId) as any; signerName = (u && (u.name || u.email)) ? String(u.name || u.email) : "Medical Director"; }
     const now = new Date().toISOString();
     (db as any).$client.prepare(
-      "UPDATE director_delegations SET status='active', signed_by_user_id=?, signed_name=?, signed_at=?, signed_with='electronic', updated_at=? WHERE id=? AND lab_id=?"
-    ).run(req.userId, signerName, now, now, row.id, req.scope.labId);
-    ddAudit(req.scope.labId, req.userId, "sign", `signed letter #${row.id} for ${row.delegate_name}`);
+      "UPDATE director_delegations SET status='active', signed_by_user_id=?, signed_name=?, signed_at=?, signed_with='electronic', competency_attested_at=?, competency_attestation=?, updated_at=? WHERE id=? AND lab_id=?"
+    ).run(req.userId, signerName, now, now, attestation, now, row.id, req.scope.labId);
+    ddAudit(req.scope.labId, req.userId, "sign", `signed letter #${row.id} for ${row.delegate_name}, attesting to the delegate's competency`);
     res.json({ ok: true, signed_at: now, signed_name: signerName });
   });
 
