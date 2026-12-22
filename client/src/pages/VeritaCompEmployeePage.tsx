@@ -62,6 +62,9 @@ const samplesOf = (f: any): El5Sample[] =>
 interface WaivedMethod { num: number; name: string; evidence: string; date: string; initials: string; passed: boolean; status: string; specimens?: WaivedSpecimen[]; }
 interface TestSystem extends MethodSignState {
   department: string | null; analyteCount: number; covered: boolean; elements: ElementData[];
+  // REQ-201 (server/competencyObserver.ts methodObserverKind): "high" when a delegated general supervisor may observe it,
+  // "mixed" when it also runs moderate tests. Optional for deploy skew.
+  observerKind?: "high" | "mixed" | "other";
   waived?: boolean; waivedRequired?: number; waivedPassed?: number; waivedMethods?: WaivedMethod[];
 }
 interface EmployeeView {
@@ -180,6 +183,10 @@ export default function VeritaCompEmployeePage() {
 
   const testSystems = data?.testSystems || [];
   const current = (activeTs != null ? testSystems.find((t) => t.instrumentId === activeTs) : undefined) ?? testSystems[0];
+  // REQ-201: a delegated general supervisor observes a method whose tests are all high complexity; a server from before
+  // observerKind read the method's highest test.
+  const gsObserves = !!current && (current.observerKind ? current.observerKind === "high" : current.complexity === "HIGH");
+  const gsMixedNote = !!current && current.observerKind === "mixed" && (observers || []).some((o: any) => o.delegatedGs);
   const signedCount = testSystems.filter((t) => t.signedCurrent).length;
   const readyCount = testSystems.filter((t) => t.readyToSign).length;
   const reviewCount = testSystems.filter((t) => t.needsReview).length;
@@ -547,11 +554,18 @@ export default function VeritaCompEmployeePage() {
                                 <div className="flex flex-wrap gap-2">
                                   {fields.map((fld) => (
                                     <div key={fld.key} className="flex-1 min-w-[120px]">
-                                      <label className="text-[10px] text-muted-foreground">{(el.num === 1 || el.num === 4) && fld.type === "observer" && current.complexity === "HIGH" ? "Observer (LD / TC / TS / GS)" : fld.label}</label>
+                                      <label className="text-[10px] text-muted-foreground">{(el.num === 1 || el.num === 4) && fld.type === "observer" && gsObserves ? "Observer (LD / TC / TS / GS)" : fld.label}</label>
                                       {fld.type === "observer" ? (
-                                        <ObserverInitialsField value={f[fld.key] ?? ""} onChange={(v) => setField(el.num, fld.key, v)}
-                                          observers={observers || []} highComplexity={current.complexity === "HIGH"} isLoading={observersLoading} disabled={evaluatorLocked} hideEmptyNote={ownOnly}
-                                          triggerClassName="text-xs h-8" data-testid={`element-${el.num}-${fld.key}`} />
+                                        <>
+                                          <ObserverInitialsField value={f[fld.key] ?? ""} onChange={(v) => setField(el.num, fld.key, v)}
+                                            observers={observers || []} delegatedGsAllowed={gsObserves} isLoading={observersLoading} disabled={evaluatorLocked} hideEmptyNote={ownOnly}
+                                            triggerClassName="text-xs h-8" data-testid={`element-${el.num}-${fld.key}`} />
+                                          {gsMixedNote && (el.num === 1 || el.num === 4) && (
+                                            <p className="text-[10px] text-muted-foreground mt-0.5" data-testid={`element-${el.num}-gs-mixed-note`}>
+                                              This method also runs moderate complexity tests, so a general supervisor delegated for competency isn't offered here.
+                                            </p>
+                                          )}
+                                        </>
                                       ) : fld.type === "bool" ? (
                                         <label className="flex items-center gap-1 text-xs h-8">
                                           <input type="checkbox" className="w-3.5 h-3.5" disabled={evaluatorLocked} checked={!!f[fld.key]} onChange={(e) => setField(el.num, fld.key, e.target.checked)} /> Yes
