@@ -2,7 +2,8 @@
 // Browser receipt for REQ-201 (Redington, Michael Q97 = 1, 2026-12-21): a general supervisor whose active Letter of
 // Delegation covers competency is offered as the Element 1 and 4 observer on a high complexity method, marked "GS,
 // delegated", is not offered on a moderate one, saves, and signs what they watched as themselves. A general supervisor
-// with no letter is offered nowhere. Runs against a LOCAL production build on a scratch DB with made-up people. Usage:
+// with no letter is offered nowhere. A method that also runs a moderate test (Michael Q98 = 1) doesn't offer them, and says
+// why under the field. Runs against a LOCAL production build on a scratch DB with made-up people. Usage:
 //   PW_BASE=http://localhost:5198 SCRATCH_DB=<scratch db> OUT=<dir> node scripts/verify-delegated-gs-observer-ui.mjs
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -27,6 +28,7 @@ const mapId = (await call("POST", `${L}/veritamap/maps`, { name: "Core" }, owner
 await call("POST", `/api/admin/veritamap/seed-map?secret=${ADMIN}`, { mapId, defaultActive: 1, instruments: [
   { name: "XN-1000", category: "Hematology", tests: [{ analyte: "Manual Smear Review", specialty: "Hematology", complexity: "HIGH", active: 1 }] },
   { name: "Mini i-Sed", category: "Hematology", tests: [{ analyte: "Sed Rate", specialty: "Hematology", complexity: "MODERATE", active: 1 }] },
+  { name: "DxH 900", category: "Hematology", tests: [{ analyte: "Hemoglobin", specialty: "Hematology", complexity: "MODERATE", active: 1 }, { analyte: "Body Fluid Differential", specialty: "Hematology", complexity: "HIGH", active: 1 }] },
 ] });
 const mk = async (body) => (await call("POST", `${L}/staff/employees`, body, owner.token)).id;
 const tech = await mk({ lastName: "Reyes", firstName: "Ana", highestComplexity: "H", performsTesting: true, hireDate: "2020-01-06" });
@@ -35,8 +37,9 @@ const gs = await mk({ lastName: "Ellis", firstName: "Jordan", highestComplexity:
 await mk({ lastName: "Moss", firstName: "Riley", highestComplexity: "H", roles: [{ role: "GS" }] });
 const sdb = new Database(process.env.SCRATCH_DB);
 const idOf = (name) => sdb.prepare("SELECT id FROM veritamap_instruments WHERE map_id = ? AND instrument_name = ?").get(mapId, name).id;
-const XN = idOf("XN-1000"), SED = idOf("Mini i-Sed"), now = new Date().toISOString(), today = now.slice(0, 10);
-for (const i of [XN, SED]) sdb.prepare("INSERT INTO staff_employee_instruments (employee_id, instrument_id, created_at) VALUES (?, ?, ?)").run(tech, i, now);
+// The lab's own day (its CLIA, 11D, is in Georgia: Eastern): the UTC date is already tomorrow after about 7 PM Eastern.
+const XN = idOf("XN-1000"), SED = idOf("Mini i-Sed"), DXH = idOf("DxH 900"), now = new Date().toISOString(), today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+for (const i of [XN, SED, DXH]) sdb.prepare("INSERT INTO staff_employee_instruments (employee_id, instrument_id, created_at) VALUES (?, ?, ?)").run(tech, i, now);
 sdb.prepare("INSERT INTO director_delegations (lab_id, delegate_staff_employee_id, delegate_name, position, complexity_scope, responsibilities_json, status, created_at, updated_at) VALUES (?, ?, 'Jordan Ellis', 'general_supervisor', 'high', ?, 'active', ?, ?)")
   .run(labId, gs, JSON.stringify({ gs_orientation_training: true }), now, now);
 const uid = sdb.prepare("SELECT id FROM users WHERE email = ?").get(email).id;
@@ -71,12 +74,24 @@ check("moderate method: the label names LD, TC and TS", (await page.getByText("O
 check("moderate method: the technical supervisor only", /CT : Tate, Casey \(TS\)/.test(moderate) && !/Ellis|Moss/.test(moderate), moderate);
 await page.keyboard.press("Escape");
 
+// 1b. A method that also runs moderate tests: no delegated general supervisor, and the note says why.
+await pickMethod("DxH 900");
+const mixed = await optionsOf(1);
+check("mixed method: the label names LD, TC and TS", (await page.getByText("Observer (LD / TC / TS)", { exact: true }).count()) === 2);
+check("mixed method: the technical supervisor only", /CT : Tate, Casey \(TS\)/.test(mixed) && !/Ellis|Moss/.test(mixed), mixed);
+await page.keyboard.press("Escape");
+const note = page.locator('[data-testid="element-1-gs-mixed-note"]');
+check("mixed method: the note under Elements 1 and 4 says it also runs moderate tests",
+  (await page.locator('[data-testid$="-gs-mixed-note"]').count()) === 2 && /also runs moderate complexity tests/.test(await note.innerText()), await note.innerText().catch(() => ""));
+await note.scrollIntoViewIfNeeded();
+await page.screenshot({ path: path.join(OUT, "delegated-gs-mixed.png") });
+
 // 2. The high complexity method: the delegated general supervisor, marked, and not the one with no letter.
 await pickMethod("XN-1000");
 const high = await optionsOf(1);
 await page.screenshot({ path: path.join(OUT, "delegated-gs-picklist.png") });
 check("high complexity method: the delegated general supervisor is offered and marked", /JE : Ellis, Jordan \(GS, delegated\)/.test(high) && /CT : Tate, Casey \(TS\)/.test(high), high);
-check("high complexity method: the label adds GS", (await page.getByText("Observer (LD / TC / TS / GS)", { exact: true }).count()) === 2);
+check("high complexity method: the label adds GS, and no mixed-method note", (await page.getByText("Observer (LD / TC / TS / GS)", { exact: true }).count()) === 2 && (await page.locator('[data-testid$="-gs-mixed-note"]').count()) === 0);
 check("a general supervisor with no letter isn't offered", !/Moss/.test(high), high);
 await page.getByRole("option", { name: /JE : Ellis, Jordan/ }).click();
 await page.locator('[data-testid="element-1-specimenId"]').fill("S-100");

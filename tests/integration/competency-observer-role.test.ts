@@ -13,6 +13,9 @@
 //   5. REQ-201 (Redington, Michael Q97 = 1, 2026-12-21): a GS whose active Letter of Delegation covers competency is an
 //      observer on a high complexity method and signs there; never on a moderate one, on the program form, with a draft or
 //      other-duty delegation, or once it is revoked (a signature already made stays)
+//   6. REQ-201 mixed methods (Michael Q98 = 1, 2026-12-21): on a method that also runs a moderate test, or a test with no
+//      complexity set, the delegated GS is not an observer (save, person page, to-sign list, signature); a waived test on
+//      an all-high method doesn't change it; a group reads as one method
 // Run: npm run test:competency-observer-role
 
 import http from "node:http";
@@ -20,8 +23,9 @@ import express from "express";
 import { createRequire } from "node:module";
 import { registerRoutes } from "../../server/routes";
 import { db } from "../../server/db";
-import { observerProblem, observersForMethod } from "../../server/competencyObserver";
+import { observerProblem, observersForMethod, methodObserverKind } from "../../server/competencyObserver";
 import { matchObserver } from "../../shared/competencyObserver";
+import { labLocalDate, labTimeZoneById } from "../../server/dateLocal";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -68,7 +72,8 @@ async function main() {
       { name: "Mini i-Sed", category: "Hematology", tests: [{ analyte: "Sed Rate", specialty: "Hematology", complexity: "MODERATE", active: 1 }] },
     ] });
     const SED = Number((sqlite.prepare("SELECT id FROM veritamap_instruments WHERE instrument_name = 'Mini i-Sed' AND map_id = ?").get(mapId) as any)?.id);
-    const now = new Date().toISOString(); const today = now.slice(0, 10);
+    // The lab's own day: the UTC date is already tomorrow after about 7 PM Eastern, and an observation dated then is refused.
+    const now = new Date().toISOString(); const today = labLocalDate(now, false, labTimeZoneById(sqlite, labId));
     const mk = async (body: any) => Number((await call("POST", `${L}/staff/employees`, body, tk, labId)).j.id);
     const tech = await mk({ lastName: "Reyes", firstName: "Ana", highestComplexity: "M", performsTesting: true, hireDate: "2020-01-06" });
     sqlite.prepare("INSERT INTO staff_employee_instruments (employee_id, instrument_id, created_at) VALUES (?, ?, ?)").run(tech, SED, now);
@@ -146,13 +151,16 @@ async function main() {
     const r4h = await call("PUT", `/api/competency/assessments/${lid}`, { items: item("MC", "TB") }, tk);
     check("4h. legacy PUT: qualified observers save", r4h.s === 200, `${r4h.s} ${r4h.j.error || ""}`);
 
-    // 5. a general supervisor delegated for competency
+    // 5. a general supervisor delegated for competency, on a method whose tests are all high complexity (and one waived)
     await call("POST", `/api/admin/veritamap/seed-map?secret=${ADMIN}`, { mapId, defaultActive: 1, instruments: [
+      { name: "Smear Bench", category: "Hematology", tests: [{ analyte: "Manual Smear Review", specialty: "Hematology", complexity: "HIGH", active: 1 }, { analyte: "Body Fluid Cell Count", specialty: "Hematology", complexity: "HIGH", active: 1 }, { analyte: "Fecal Occult Blood", specialty: "General Chemistry", complexity: "WAIVED", active: 1 }] },
       { name: "XN-1000", category: "Hematology", tests: [{ analyte: "Hemoglobin", specialty: "Hematology", complexity: "MODERATE", active: 1 }, { analyte: "Manual Smear Review", specialty: "Hematology", complexity: "HIGH", active: 1 }] },
     ] });
+    const BENCH = Number((sqlite.prepare("SELECT id FROM veritamap_instruments WHERE instrument_name = 'Smear Bench' AND map_id = ?").get(mapId) as any)?.id);
     const XN = Number((sqlite.prepare("SELECT id FROM veritamap_instruments WHERE instrument_name = 'XN-1000' AND map_id = ?").get(mapId) as any)?.id);
-    sqlite.prepare("INSERT INTO staff_employee_instruments (employee_id, instrument_id, created_at) VALUES (?, ?, ?)").run(tech, XN, now);
-    const putXn = (elements: any[]) => call("PUT", `${L}/competency/employee/${tech}/test-system/${XN}`, { elements }, tk, labId);
+    for (const inst of [BENCH, XN]) sqlite.prepare("INSERT INTO staff_employee_instruments (employee_id, instrument_id, created_at) VALUES (?, ?, ?)").run(tech, inst, now);
+    const putXn = (elements: any[]) => call("PUT", `${L}/competency/employee/${tech}/test-system/${BENCH}`, { elements }, tk, labId);
+    const putMixed = (elements: any[]) => call("PUT", `${L}/competency/employee/${tech}/test-system/${XN}`, { elements }, tk, labId);
     const r5a = await putXn(els("JE", "CT"));
     check("5a. no delegation: a GS is refused on a high complexity method, and the message says what would allow it",
       r5a.s === 400 && /Element 1 observer "JE" is not a Laboratory Director/.test(r5a.j.error || "") && /signed Letter of Delegation/.test(r5a.j.error || ""), `${r5a.s} ${r5a.j.error}`);
@@ -174,7 +182,7 @@ async function main() {
     const r5f = await putXn(els("JE", "je"));
     check("5f. the high complexity method saves with the GS on Elements 1 and 4", r5f.s === 200, `${r5f.s} ${r5f.j.error || ""}`);
     const seen = async (inst: number, n: number) => ((((await call("GET", `${L}/competency/employee/${tech}`, undefined, tk, labId)).j.testSystems || []) as any[]).find((t) => t.instrumentId === inst)?.elements || []).find((e: any) => e.num === n);
-    check("5g. the record names the GS as the observer still to sign", (await seen(XN, 1))?.observer?.observerName === "Jordan Ellis" && !(await seen(XN, 1))?.observer?.signed);
+    check("5g. the record names the GS as the observer still to sign", (await seen(BENCH, 1))?.observer?.observerName === "Jordan Ellis" && !(await seen(BENCH, 1))?.observer?.signed);
 
     // The GS signs as themselves: the test's own sign-in is linked to their VeritaStaff entry.
     const ownerId = Number((sqlite.prepare("SELECT id FROM users WHERE email = ?").get(email) as any).id);
@@ -183,21 +191,68 @@ async function main() {
     sqlite.prepare("UPDATE competency_assessment_items SET el1_observer_initials = 'JE' WHERE instrument_id = ? AND element_number = 1 AND signoff_id IS NULL").run(SED);
     const toSign = (await call("GET", `${L}/competency/to-sign`, undefined, tk, labId)).j;
     const mine = (toSign.observations || []) as any[];
-    check("5h. their list holds the two high complexity observations and not the moderate one", toSign.me?.observer === true && mine.length === 2 && mine.every((o) => o.instrumentId === XN), JSON.stringify(mine.map((o) => [o.instrumentId, o.element])));
+    check("5h. their list holds the two high complexity observations and not the moderate one", toSign.me?.observer === true && mine.length === 2 && mine.every((o) => o.instrumentId === BENCH), JSON.stringify(mine.map((o) => [o.instrumentId, o.element])));
     const sign = (items: any[]) => call("POST", `${L}/competency/observations/sign`, { typedName: "Jordan Ellis", password: ["Zq", "obs", "7x!"].join("-"), items }, tk, labId);
     const sedItem = Number((sqlite.prepare("SELECT id FROM competency_assessment_items WHERE instrument_id = ? AND element_number = 1 AND signoff_id IS NULL ORDER BY id DESC").get(SED) as any).id);
     const r5i = await sign([{ itemId: mine.find((o) => o.element === 1)?.itemId, dateObserved: today, result: "pass" }, { itemId: sedItem, dateObserved: today, result: "pass" }]);
-    const sigRow = sqlite.prepare("SELECT observer_role, observer_name, typed_name FROM competency_observation_signatures WHERE staff_employee_id = ? AND instrument_id = ?").all(tech, XN) as any[];
+    const sigRow = sqlite.prepare("SELECT observer_role, observer_name, typed_name FROM competency_observation_signatures WHERE staff_employee_id = ? AND instrument_id = ?").all(tech, BENCH) as any[];
     check("5i. they sign the high complexity one as GS; the moderate one is refused with the reason",
       r5i.s === 200 && r5i.j.signed === 1 && r5i.j.results?.[1]?.code === "NOT_HIGH_COMPLEXITY" && sigRow.length === 1 && sigRow[0].observer_role === "GS", `${r5i.s} ${JSON.stringify(r5i.j)} ${JSON.stringify(sigRow)}`);
     sqlite.prepare("UPDATE director_delegations SET status = 'revoked', revoked_at = ? WHERE id = ?").run(now, letter);
     const r5j = await sign([{ itemId: mine.find((o) => o.element === 4)?.itemId, dateObserved: today, result: "pass" }]);
-    const after = await seen(XN, 1);
+    const after = await seen(BENCH, 1);
     check("5j. once the letter is revoked they can't sign; the signature they made stays", r5j.s === 403 && r5j.j.code === "NOT_AN_OBSERVER" && after?.observer?.signed?.name === "Jordan Ellis" && after?.observer?.signed?.role === "GS", `${r5j.s} ${r5j.j.code} ${JSON.stringify(after?.observer)}`);
 
     // Same initials: the LD/TC/TS is still the one matched, on every method.
     const two = [{ employeeId: 1, name: "Ekman, Jo", firstName: "Jo", lastName: "Ekman", initials: "JE", roles: ["TC"], active: true }, { employeeId: 2, name: "Ellis, Jordan", firstName: "Jordan", lastName: "Ellis", initials: "JE", roles: ["GS"], active: true, delegatedGs: true }];
-    check("5k. a TC and a delegated GS with the same initials: the TC is matched", matchObserver(observersForMethod(two, true), "JE")?.employeeId === 1 && matchObserver(observersForMethod(two, false), "JE")?.employeeId === 1);
+    check("5k. a TC and a delegated GS with the same initials: the TC is matched", matchObserver(observersForMethod(two, "high"), "JE")?.employeeId === 1 && matchObserver(observersForMethod(two, "other"), "JE")?.employeeId === 1);
+
+    // 6. a method that also runs moderate tests (Michael Q98 = 1): the delegated GS isn't its observer.
+    delegate("active", { gs_orientation_training: true });
+    const kindOf = methodObserverKind(sqlite, labId);
+    check("6a. the rule: the all-high bench (a waived test too) reads high, XN-1000 (moderate + high) mixed, the Sed Rate analyzer other",
+      kindOf(BENCH) === "high" && kindOf(XN) === "mixed" && kindOf(SED) === "other", `${kindOf(BENCH)} ${kindOf(XN)} ${kindOf(SED)}`);
+    const viewTs = (((await call("GET", `${L}/competency/employee/${tech}`, undefined, tk, labId)).j.testSystems || []) as any[]);
+    const kindSeen = (inst: number) => viewTs.find((t) => t.instrumentId === inst)?.observerKind;
+    check("6b. the person page carries each method's standing (XN-1000 still reads HIGH as its complexity)",
+      kindSeen(BENCH) === "high" && kindSeen(XN) === "mixed" && kindSeen(SED) === "other" && viewTs.find((t) => t.instrumentId === XN)?.complexity === "HIGH",
+      JSON.stringify(viewTs.map((t) => [t.instrumentId, t.complexity, t.observerKind])));
+    const mixedBefore = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM competency_assessment_items WHERE instrument_id = ?").get(XN) as any).n);
+    const r6c = await putMixed(els("JE", "CT"));
+    const mixedAfter = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM competency_assessment_items WHERE instrument_id = ?").get(XN) as any).n);
+    check("6c. saving the delegated GS as the observer on XN-1000 is refused with the reason, nothing written",
+      r6c.s === 400 && /covers high complexity methods only/.test(r6c.j.error || "") && /also runs moderate complexity tests/.test(r6c.j.error || "") && /493\.1413\(b\)\(8\)/.test(r6c.j.error || "") && mixedAfter === mixedBefore,
+      `${r6c.s} ${r6c.j.error} items ${mixedBefore}->${mixedAfter}`);
+    const r6d = await putMixed(els("CT", "MQC"));
+    check("6d. a TC and the LD save on XN-1000", r6d.s === 200, `${r6d.s} ${r6d.j.error || ""}`);
+    // An XN-1000 entry carrying the GS's initials from before (never saved by these routes) isn't theirs to sign.
+    sqlite.prepare("UPDATE competency_assessment_items SET el1_observer_initials = 'JE' WHERE instrument_id = ? AND element_number = 1 AND signoff_id IS NULL").run(XN);
+    const mine6 = (((await call("GET", `${L}/competency/to-sign`, undefined, tk, labId)).j.observations || []) as any[]);
+    const xnItem = Number((sqlite.prepare("SELECT id FROM competency_assessment_items WHERE instrument_id = ? AND element_number = 1 AND signoff_id IS NULL ORDER BY id DESC").get(XN) as any).id);
+    const r6e = await sign([{ itemId: xnItem, dateObserved: today, result: "pass" }]);
+    const xnSigs = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM competency_observation_signatures WHERE instrument_id = ?").get(XN) as any).n);
+    check("6e. it isn't on their to-sign list, and signing it is refused as MIXED_COMPLEXITY with nothing signed",
+      mine6.every((o) => o.instrumentId !== XN) && r6e.s === 200 && r6e.j.signed === 0 && r6e.j.results?.[0]?.code === "MIXED_COMPLEXITY" && /also runs moderate complexity tests/.test(r6e.j.results?.[0]?.message || "") && xnSigs === 0,
+      `${JSON.stringify(mine6.map((o) => o.instrumentId))} ${r6e.s} ${JSON.stringify(r6e.j)} sigs ${xnSigs}`);
+    const xnView = (((await call("GET", `${L}/competency/employee/${tech}`, undefined, tk, labId)).j.testSystems || []) as any[]).find((t) => t.instrumentId === XN);
+    const xnObs = (xnView?.elements || []).find((e: any) => e.num === 1)?.observer;
+    check("6f. the person page doesn't name the GS as XN-1000's observer", !xnObs?.observerName || xnObs.observerName !== "Jordan Ellis", JSON.stringify(xnObs));
+    // A test with no complexity set counts as not high.
+    sqlite.prepare("UPDATE veritamap_instrument_tests SET complexity = '' WHERE instrument_id = ? AND analyte = 'Body Fluid Cell Count'").run(BENCH);
+    const blankKind = methodObserverKind(sqlite, labId)(BENCH);
+    sqlite.prepare("UPDATE veritamap_instrument_tests SET complexity = 'HIGH' WHERE instrument_id = ? AND analyte = 'Body Fluid Cell Count'").run(BENCH);
+    check("6g. a test with no complexity set makes the bench mixed", blankKind === "mixed", blankKind);
+    // A group is one method: the all-high bench grouped with XN-1000 reads mixed through either member.
+    const gid = Number(sqlite.prepare("INSERT INTO competency_instrument_groups (lab_id, name, created_at, updated_at) VALUES (?, 'Hematology bench', ?, ?)").run(labId, now, now).lastInsertRowid);
+    for (const inst of [BENCH, XN]) sqlite.prepare("INSERT INTO competency_instrument_group_members (group_id, lab_id, instrument_id, created_at) VALUES (?, ?, ?, ?)").run(gid, labId, inst, now);
+    const grouped = methodObserverKind(sqlite, labId);
+    check("6h. grouped with XN-1000, the bench reads mixed through either member", grouped(BENCH) === "mixed" && grouped(XN) === "mixed", `${grouped(BENCH)} ${grouped(XN)}`);
+    sqlite.prepare("DELETE FROM competency_instrument_group_members WHERE group_id = ?").run(gid);
+    sqlite.prepare("DELETE FROM competency_instrument_groups WHERE id = ?").run(gid);
+    const gsOnly = [{ employeeId: 9, name: "Ellis, Jordan", firstName: "Jordan", lastName: "Ellis", initials: "JE", roles: ["GS"], active: true, delegatedGs: true }];
+    check("6i. the pure rule refuses the GS on a mixed method with the same words, and takes them on an all-high one",
+      /also runs moderate complexity tests/.test(observerProblem(gsOnly, [{ element: 1, value: "JE" }], [], "mixed") || "")
+      && observerProblem(gsOnly, [{ element: 1, value: "JE" }], [], "high") === null);
   } finally {
     server.close();
   }

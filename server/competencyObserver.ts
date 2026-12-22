@@ -16,6 +16,13 @@
 // "evaluating and documenting the competency of all testing personnel" to a GS (42 CFR 493.1463(b)(4)), and the method
 // sign-off (shared/competencySignoff.ts) already took a delegated GS; the observer rule refused the same person. Moderate
 // methods still need an LD, TC or TS. The program form doesn't carry a method's complexity, so it keeps LD/TC/TS.
+//
+// Mixed methods (REQ-201, Michael Q98 = 1, 2026-12-21). Complexity goes by each test system's FDA category, and high
+// doesn't cover moderate: whoever assesses moderate testing must meet the TC qualifications (493.1413(b)(8)), which a GS
+// may not. An observation covers the whole method, so a delegated GS observes a method only when its active tests are all
+// high complexity (waived tests too, which a GS may assess). A method that also runs a moderate test, or a test with no
+// complexity set, is "mixed" and needs an LD, TC or TS. methodObserverKind is the one test; every save, the person page,
+// the to-sign list and the signature read it.
 
 import { loadInstrumentGroups } from "./competencyMethodClock";
 import { normInitials, observerForms, matchObserver } from "@shared/competencyObserver";
@@ -30,7 +37,7 @@ export type QualifiedObserver = {
   initials: string;
   roles: string[];
   active: boolean;
-  /** A general supervisor delegated for competency and nothing more: an observer on high complexity methods only. */
+  /** A general supervisor delegated for competency and nothing more: an observer on all-high complexity methods only. */
   delegatedGs?: boolean;
 };
 
@@ -47,21 +54,36 @@ export function gsCompetencyDelegatedIds(sqlite: any, labId: number): Set<number
   return out;
 }
 
-/** The observers for one method: everyone on a high complexity method, LD/TC/TS only on any other. */
-export const observersForMethod = (observers: QualifiedObserver[], high: boolean): QualifiedObserver[] =>
-  high ? observers : observers.filter((o) => !o.delegatedGs);
+/**
+ * A method's standing for a delegated general supervisor as observer:
+ *   "high"   it has a high complexity test and every other active test is high or waived: a delegated GS may observe it.
+ *   "mixed"  it has a high complexity test and also a moderate one, or one with no complexity set: LD, TC or TS only.
+ *   "other"  no high complexity test: LD, TC or TS only.
+ */
+export type MethodObserverKind = "high" | "mixed" | "other";
 
-/** Whether an analyzer's method (its group, when it has one) is high complexity: its highest active test, as the sign-off reads it. */
-export function highMethodTest(sqlite: any, labId: number): (instrumentId: number | string | null | undefined) => boolean {
-  const high = new Set((sqlite.prepare(
-    `SELECT DISTINCT i.id FROM veritamap_instrument_tests t JOIN veritamap_instruments i ON i.id = t.instrument_id
-       JOIN veritamap_maps m ON m.id = i.map_id WHERE m.lab_id = ? AND t.active = 1 AND UPPER(TRIM(t.complexity)) LIKE 'H%'`
-  ).all(labId) as any[]).map((r) => Number(r.id)));
+/** The observers for one method: everyone on an all-high method, LD/TC/TS only on any other. */
+export const observersForMethod = (observers: QualifiedObserver[], kind: MethodObserverKind): QualifiedObserver[] =>
+  kind === "high" ? observers : observers.filter((o) => !o.delegatedGs);
+
+/** An analyzer's method (its group, when it has one), read from its active tests: see MethodObserverKind. */
+export function methodObserverKind(sqlite: any, labId: number): (instrumentId: number | string | null | undefined) => MethodObserverKind {
+  const high = new Set<number>(), notHigh = new Set<number>();
+  for (const r of sqlite.prepare(
+    `SELECT DISTINCT i.id, UPPER(TRIM(COALESCE(t.complexity, ''))) AS cx FROM veritamap_instrument_tests t
+       JOIN veritamap_instruments i ON i.id = t.instrument_id
+       JOIN veritamap_maps m ON m.id = i.map_id WHERE m.lab_id = ? AND t.active = 1`
+  ).all(labId) as any[]) {
+    const cx = String(r.cx || "");
+    if (cx.startsWith("H")) high.add(Number(r.id));
+    else if (!cx.startsWith("W")) notHigh.add(Number(r.id)); // moderate, or no complexity set
+  }
   const groups = loadInstrumentGroups(sqlite, labId);
   return (instrumentId) => {
     const id = Number(instrumentId);
-    const g = groups.get(id);
-    return high.has(id) || !!g?.memberIds.some((m) => high.has(Number(m)));
+    const members = groups.get(id)?.memberIds.map(Number) ?? [id];
+    if (!members.some((m) => high.has(m))) return "other";
+    return members.some((m) => notHigh.has(m)) ? "mixed" : "high";
   };
 }
 
@@ -114,16 +136,16 @@ export function loadQualifiedObservers(sqlite: any, labId: number): QualifiedObs
  * The first observer value that may not be saved, as an error message, or null when every value is allowed.
  * entries: the Element 1 / 4 observer values being saved (N/A elements left out by the caller).
  * kept: the observer values already saved on this record; re-saving one of those is not a change.
- * where: "high" for a high complexity method, "other" for any other method, "program" for the program form, which doesn't
- *   carry a method's complexity. A delegated general supervisor is allowed on "high" only.
+ * where: the method's MethodObserverKind, or "program" for the program form, which doesn't carry a method's complexity. A
+ *   delegated general supervisor is allowed on "high" only.
  */
 export function observerProblem(
   observers: QualifiedObserver[],
   entries: Array<{ element: number; value: unknown }>,
   kept: Iterable<unknown> = [],
-  where: "high" | "other" | "program" = "program",
+  where: MethodObserverKind | "program" = "program",
 ): string | null {
-  const allowed = observersForMethod(observers, where === "high");
+  const allowed = observersForMethod(observers, where === "program" ? "other" : where);
   const keptSet = new Set(Array.from(kept, normInitials).filter(Boolean));
   for (const { element, value } of entries) {
     const v = normInitials(value);
@@ -132,12 +154,16 @@ export function observerProblem(
     if (gs) {
       return `Element ${element} observer "${String(value).trim()}" (${gs.name}) is a general supervisor delegated for competency, which covers high complexity methods only (42 CFR 493.1463(b)(4)). ${where === "program"
         ? "This form takes a Laboratory Director, Technical Consultant or Technical Supervisor; name a delegated general supervisor on the person's own page, on the high complexity method."
+        : where === "mixed" ? MIXED_METHOD_OBSERVER
         : "This method isn't high complexity, so pick a Laboratory Director, Technical Consultant or Technical Supervisor."}`;
     }
     return `Element ${element} observer "${String(value).trim()}" is not a Laboratory Director, Technical Consultant or Technical Supervisor in VeritaStaff. Add the observer in VeritaStaff with that role (someone who has left the lab can be added and marked terminated), then pick them from the list.${where === "high" ? " A general supervisor can observe this high complexity method once a signed Letter of Delegation gives them competency evaluation." : ""}`;
   }
   return null;
 }
+
+/** Why a delegated general supervisor isn't the observer on a mixed method: the words every refusal and the person page use. */
+export const MIXED_METHOD_OBSERVER = "This method also runs moderate complexity tests, which need someone who meets the technical consultant qualifications (42 CFR 493.1413(b)(8)), so pick a Laboratory Director, Technical Consultant or Technical Supervisor.";
 
 /** Element 1 / 4 observer values on program-assessment items (camelCase body shape), skipping N/A elements. */
 export function itemObserverEntries(items: any[]): Array<{ element: number; value: unknown }> {

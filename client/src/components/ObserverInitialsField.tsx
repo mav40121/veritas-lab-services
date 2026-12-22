@@ -19,9 +19,11 @@
 // saved earlier; changing it means picking someone from the list.
 //
 // REQ-201 (Michael Q97 = 1, 2026-12-21): on a high complexity method
-// (highComplexity) the list also holds a general supervisor whose Letter of
+// (delegatedGsAllowed) the list also holds a general supervisor whose Letter of
 // Delegation covers competency (42 CFR 493.1463(b)(4)), marked "GS,
-// delegated". Everywhere else that person is left out.
+// delegated". Everywhere else that person is left out, a method that also
+// runs moderate tests included (Michael Q98 = 1; the server's
+// methodObserverKind decides).
 //
 // allowTyped keeps the earlier typed entry (with its warning) for an
 // observer field outside the CLIA LD/TC/TS rule (the NYS Element 7 safe
@@ -58,8 +60,8 @@ interface Props {
   allowTyped?: boolean;
   /** A Staff login gets only the observers on their own record, so an empty list says nothing about the lab. */
   hideEmptyNote?: boolean;
-  /** The method is high complexity, so a general supervisor delegated for competency may observe it. */
-  highComplexity?: boolean;
+  /** The method's tests are all high complexity (or waived), so a general supervisor delegated for competency may observe it. */
+  delegatedGsAllowed?: boolean;
   /** Optional override for the surrounding wrapper class. */
   className?: string;
   /** Size of the trigger: the program dialog uses h-7, the person page h-8. */
@@ -69,9 +71,9 @@ interface Props {
 
 const SAVED = "__saved";
 
-export function ObserverInitialsField({ value, onChange, observers: everyone, highComplexity, isLoading, disabled, allowTyped, hideEmptyNote, className, triggerClassName = "text-xs h-7", ...rest }: Props) {
+export function ObserverInitialsField({ value, onChange, observers: everyone, delegatedGsAllowed, isLoading, disabled, allowTyped, hideEmptyNote, className, triggerClassName = "text-xs h-7", ...rest }: Props) {
   const testId = rest["data-testid"];
-  const observers = highComplexity ? everyone : everyone.filter((o) => !o.delegatedGs);
+  const observers = delegatedGsAllowed ? everyone : everyone.filter((o) => !o.delegatedGs);
   const matchedObserver = matchObserver(observers, value);
   const savedUnmatched = !!(value && value.trim()) && !matchedObserver;
   const [mode, setMode] = useState<"select" | "input">(() => (allowTyped && savedUnmatched ? "input" : "select"));

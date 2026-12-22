@@ -10,7 +10,7 @@
 //     before this went live);
 //   - the record's fingerprint, SHA-256 of the frozen entries, made by the server when a method is signed.
 import crypto from "crypto";
-import { matchObserver, observersForMethod, type QualifiedObserver } from "./competencyObserver";
+import { matchObserver, observersForMethod, type QualifiedObserver, type MethodObserverKind } from "./competencyObserver";
 import { ownRosterRows } from "./ownRoster";
 import { elementHasData } from "@shared/competencyStatus";
 import { isObservedElement, observationContent, type ObserverSignature, type ObserverState } from "@shared/competencyObservation";
@@ -52,11 +52,11 @@ export function toObserverSignature(sig: any, tz: string): ObserverSignature {
   };
 }
 
-/** An Element 1 or 4 row's observer state. A signature holds only while the entry reads as it did when signed. isHigh is
- *  highMethodTest: a delegated general supervisor is an observer on a high complexity method only. */
-export function observerStateFor(row: any, el: number, ctx: { sigById: Map<number, any>; observers: QualifiedObserver[]; isHigh: (instrumentId: any) => boolean; tz: string }): ObserverState {
+/** An Element 1 or 4 row's observer state. A signature holds only while the entry reads as it did when signed. kindOf is
+ *  methodObserverKind: a delegated general supervisor is an observer on an all-high complexity method only. */
+export function observerStateFor(row: any, el: number, ctx: { sigById: Map<number, any>; observers: QualifiedObserver[]; kindOf: (instrumentId: any) => MethodObserverKind; tz: string }): ObserverState {
   const value = el === 1 ? row?.el1_observer_initials : row?.el4_observer_initials;
-  const o = value ? matchObserver(observersForMethod(ctx.observers, ctx.isHigh(row?.instrument_id)), value) : undefined;
+  const o = value ? matchObserver(observersForMethod(ctx.observers, ctx.kindOf(row?.instrument_id)), value) : undefined;
   const sig = row?.observer_signature_id != null ? ctx.sigById.get(Number(row.observer_signature_id)) : null;
   const holds = !!sig && sig.signed_content === observationContent(row, el);
   return {

@@ -281,7 +281,7 @@ function headerRowHeight(headers: string[], colWidths: number[]): number {
 import { logAudit } from "./audit";
 import { syncInitialToStaffSchedule, earliestSignedInitials } from "./competencyClearanceSync";
 import { programCanClearForTesting } from "@shared/competencyClearance";
-import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver, observersForMethod, highMethodTest, gsCompetencyDelegatedIds } from "./competencyObserver";
+import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver, observersForMethod, methodObserverKind, MIXED_METHOD_OBSERVER, gsCompetencyDelegatedIds } from "./competencyObserver";
 import { summarizeCspReport, cspHeaderName } from "./securityHeaders";
 import { normalizeChecklistItems } from "@shared/competencyChecklist";
 import { checklistImageIdProblem, checklistItemImageIds, checklistForAudit, checklistImageMap, withChecklistImages, snapshotChecklistItemImages } from "./competencyChecklistImages";
@@ -30419,10 +30419,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }));
     // Element 1 / 4 observers resolved to the VeritaStaff person, so a signed set reads "MV (Veri, Michael)".
     const qualifiedObservers = loadQualifiedObservers(sqlite, labId);
-    const isHighMethod = highMethodTest(sqlite, labId);
-    const observerName = (v: unknown, instrumentId: unknown): string | null => { const o = matchObserver(observersForMethod(qualifiedObservers, isHighMethod(instrumentId as any)), v); return o ? o.name : null; };
+    const observerKindOf = methodObserverKind(sqlite, labId);
+    const observerName = (v: unknown, instrumentId: unknown): string | null => { const o = matchObserver(observersForMethod(qualifiedObservers, observerKindOf(instrumentId as any)), v); return o ? o.name : null; };
     // B5 (mock 2): the observer's own signature on Elements 1 and 4, read with the row it signed (server/competencySignatures.ts).
-    const observerCtx = { sigById: loadObservationSignatures(sqlite, labId, empId), observers: qualifiedObservers, isHigh: isHighMethod, tz: labTimeZoneById(sqlite, labId) };
+    const observerCtx = { sigById: loadObservationSignatures(sqlite, labId, empId), observers: qualifiedObservers, kindOf: observerKindOf, tz: labTimeZoneById(sqlite, labId) };
     const signedByName = (userId: unknown): string | null => {
       if (userId == null) return null;
       const u = sqlite.prepare("SELECT name, email FROM users WHERE id = ?").get(Number(userId)) as any;
@@ -30659,6 +30659,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         instrumentName: inst.instrument_name,
         department: inst.category || null,
         complexity: cLabel(maxRank),
+        // REQ-201: "high" when a delegated general supervisor may observe it, "mixed" when it also runs moderate tests.
+        observerKind: observerKindOf(inst.id),
         analyteCount: analytesLC.length,
         covered: coveringMg.length > 0 || directItems.length > 0 || signState.signoffs.length > 0,
         hasData: instItems.length > 0,
@@ -31062,7 +31064,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const entries = elements
         .filter((el) => (Number(el?.num) === 1 || Number(el?.num) === 4) && !el?.na)
         .map((el) => ({ element: Number(el.num), value: el.observerInitials }));
-      const obsProblem = observerProblem(loadQualifiedObservers(sqlite, labId), entries, storedObserverValues(keptRows), highMethodTest(sqlite, labId)(storeId) ? "high" : "other");
+      const obsProblem = observerProblem(loadQualifiedObservers(sqlite, labId), entries, storedObserverValues(keptRows), methodObserverKind(sqlite, labId)(storeId));
       if (obsProblem) return res.status(400).json({ error: obsProblem });
     }
     // Mirror the form rule: an N/A element needs a justification.
@@ -31435,7 +31437,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (req.query?.part === "me" || !me) return res.json({ me, canRecordPaper, observations: [], methods: [] });
 
     const observations: any[] = [];
-    const isHighMethod = highMethodTest(sqlite, labId);
+    const observerKindOf = methodObserverKind(sqlite, labId);
     // B20: whose methods have assessors assigned, and whether this person is one of them for the method (the "Assigned to me" filter).
     const labAssessors = loadLabAssessorRows(sqlite, labId);
     const groupsForAssessors = loadInstrumentGroups(sqlite, labId);
@@ -31447,7 +31449,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       for (const r of workingObservationRows(sqlite, labId)) {
         const el = Number(r.element_number ?? r.method_number);
         if (Number(r.emp_id) === meId || r[`el${el}_na`]) continue;
-        const named = matchObserver(observersForMethod(observers, isHighMethod(r.instrument_id)), el === 1 ? r.el1_observer_initials : r.el4_observer_initials);
+        const named = matchObserver(observersForMethod(observers, observerKindOf(r.instrument_id)), el === 1 ? r.el1_observer_initials : r.el4_observer_initials);
         if (!named || named.employeeId !== meId) continue;
         const sig = r.observer_signature_id != null ? sigs.get(Number(r.observer_signature_id)) : null;
         if (sig && sig.signed_content === observationContent(r, el)) continue;
@@ -31523,7 +31525,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const labAssessors = loadLabAssessorRows(sqlite, labId);
     const groupsForAssessors = loadInstrumentGroups(sqlite, labId);
     const meDirector = labAssessors.size > 0 && directorOrDesigneeIds(sqlite, labId, loadCompetencySignerCandidates(sqlite, labId)).has(meId);
-    const isHighMethod = highMethodTest(sqlite, labId);
+    const observerKindOf = methodObserverKind(sqlite, labId);
     const results = picked.map((p) => {
       const refuse = (message: string, code: string) => ({ itemId: p.itemId, ok: false, code, message, signatureId: null as number | null });
       const row = rows.get(p.itemId);
@@ -31531,9 +31533,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const el = Number(row.element_number ?? row.method_number);
       if (Number(row.emp_id) === meId) return refuse("Not signed. Nobody signs their own competency.", "OWN_COMPETENCY");
       if (row[`el${el}_na`]) return refuse(`Not signed. Element ${el} is marked N/A.`, "NOT_APPLICABLE");
-      const high = isHighMethod(row.instrument_id);
-      if (me.delegatedGs && !high) return refuse("Not signed. Your delegation as a general supervisor covers high complexity methods only, and this one isn't. It needs a laboratory director, technical consultant or technical supervisor.", "NOT_HIGH_COMPLEXITY");
-      const named = matchObserver(observersForMethod(observers, high), el === 1 ? row.el1_observer_initials : row.el4_observer_initials);
+      const kind = observerKindOf(row.instrument_id);
+      if (me.delegatedGs && kind === "mixed") return refuse(`Not signed. Your delegation as a general supervisor covers high complexity methods only. ${MIXED_METHOD_OBSERVER}`, "MIXED_COMPLEXITY");
+      if (me.delegatedGs && kind !== "high") return refuse("Not signed. Your delegation as a general supervisor covers high complexity methods only, and this one isn't. It needs a laboratory director, technical consultant or technical supervisor.", "NOT_HIGH_COMPLEXITY");
+      const named = matchObserver(observersForMethod(observers, kind), el === 1 ? row.el1_observer_initials : row.el4_observer_initials);
       if (!named) return refuse("Not signed. No observer is named on this element yet.", "NO_OBSERVER");
       if (named.employeeId !== meId) return refuse(`Not signed. ${observerDisplayName(named)} is the observer named on this element.`, "NOT_NAMED_OBSERVER");
       const assessorRows: AssessorRow[] = labAssessors.get(Number(row.emp_id)) || [];
