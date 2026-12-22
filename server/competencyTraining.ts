@@ -131,7 +131,8 @@ export function registerCompetencyTrainingRoutes(app: any, deps: {
   /** The person view (routes.ts assembleEmployeeCompetencyView): the person's methods, each with its complexity, department and training. */
   employeeView: (sqlite: any, labId: number, empId: number) => any | null;
   /** Who may evaluate this method for this person (shared/competencySignoff.ts methodSignerOptions over the lab's roster roles). */
-  trainerOptions: (sqlite: any, labId: number, empId: number, complexity: string, department: string | null) => SignerOption[];
+  /** mixed: a high method that also runs moderate tests (the view's observerKind "mixed"; shared/competencySignoff.ts). */
+  trainerOptions: (sqlite: any, labId: number, empId: number, complexity: string, department: string | null, mixed: boolean) => SignerOption[];
 }) {
   const labScopeMiddleware = app.locals?.labScopeMiddleware;
   if (!labScopeMiddleware) throw new Error("registerCompetencyTrainingRoutes: labScopeMiddleware not registered");
@@ -361,7 +362,7 @@ export function registerCompetencyTrainingRoutes(app: any, deps: {
     if (role === "trainer") {
       if (ownId === empId) return res.status(403).json({ error: "Nobody signs as trainer on their own training.", code: "OWN_TRAINING" });
       if (row.trainer_signed_at) return res.status(409).json({ error: `The trainer already signed, ${row.trainer_name}.`, code: "ALREADY_SIGNED" });
-      const opt = deps.trainerOptions(db0, labId, empId, ts.complexity, ts.department ?? null).find((o) => o.staffEmployeeId === ownId);
+      const opt = deps.trainerOptions(db0, labId, empId, ts.complexity, ts.department ?? null, ts.observerKind === "mixed").find((o) => o.staffEmployeeId === ownId);
       if (!opt || !opt.eligible) {
         return res.status(403).json({
           error: `You can't sign as trainer for ${method.name}: ${opt?.reason ? `${opt.reason}` : "your VeritaStaff™ record has no laboratory director, technical consultant, technical supervisor or general supervisor role"}. The trainer signs with the role that may evaluate this method.`,

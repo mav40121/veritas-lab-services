@@ -16,6 +16,8 @@
 //   6. REQ-201 mixed methods (Michael Q98 = 1, 2026-12-21): on a method that also runs a moderate test, or a test with no
 //      complexity set, the delegated GS is not an observer (save, person page, to-sign list, signature); a waived test on
 //      an all-high method doesn't change it; a group reads as one method
+//   7. the method sign-off on a mixed method (Michael Q101 = 1, 2026-12-21): a delegated GS signs it only with TC or TS for
+//      its specialty, electronically, from paper and as an assigned assessor; the all-high method still takes them
 // Run: npm run test:competency-observer-role
 
 import http from "node:http";
@@ -26,6 +28,7 @@ import { db } from "../../server/db";
 import { observerProblem, observersForMethod, methodObserverKind } from "../../server/competencyObserver";
 import { matchObserver } from "../../shared/competencyObserver";
 import { labLocalDate, labTimeZoneById } from "../../server/dateLocal";
+import { signerOptionFor, MIXED_METHOD_SIGNER } from "../../shared/competencySignoff";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -253,6 +256,39 @@ async function main() {
     check("6i. the pure rule refuses the GS on a mixed method with the same words, and takes them on an all-high one",
       /also runs moderate complexity tests/.test(observerProblem(gsOnly, [{ element: 1, value: "JE" }], [], "mixed") || "")
       && observerProblem(gsOnly, [{ element: 1, value: "JE" }], [], "high") === null);
+
+    // 7. the method sign-off on a mixed method (Q101 = 1)
+    const cand = (roles: any[], delegated = true) => ({ staffEmployeeId: 9, name: "Ellis, Jordan", roles, gsCompetencyDelegated: delegated });
+    const opt = (roles: any[], mixed: boolean, dept = "Hematology") => signerOptionFor(cand(roles), "HIGH", dept, mixed);
+    const gsOnlyMixed = opt([{ role: "GS" }], true);
+    check("7a. the rule: a delegated GS alone signs an all-high method, not a mixed one, and says why",
+      opt([{ role: "GS" }], false)?.eligible === true && opt([{ role: "GS" }], false)?.role === "GS"
+      && gsOnlyMixed?.eligible === false && gsOnlyMixed?.reason === MIXED_METHOD_SIGNER, JSON.stringify(gsOnlyMixed));
+    check("7b. the rule: with TC for the specialty they sign the mixed method; TC for another specialty doesn't; a TS for it and the LD still sign",
+      opt([{ role: "GS" }, { role: "TC", specialty_number: 8 }], true)?.eligible === true
+      && opt([{ role: "GS" }, { role: "TC", specialty_number: 7 }], true)?.eligible === false
+      && opt([{ role: "TS", specialty_number: 8 }], true)?.eligible === true
+      && signerOptionFor({ staffEmployeeId: 3, name: "Chen, Morgan", roles: [{ role: "LD" }] }, "HIGH", "Hematology", true)?.eligible === true);
+    const view7 = (((await call("GET", `${L}/competency/employee/${tech}`, undefined, tk, labId)).j.testSystems || []) as any[]);
+    const signerOf = (inst: number, name: RegExp) => ((view7.find((t) => t.instrumentId === inst)?.signers || []) as any[]).find((o) => name.test(o.name || ""));
+    const jxn = signerOf(XN, /Ellis/), jbench = signerOf(BENCH, /Ellis/), mxn = signerOf(XN, /Chen/);
+    check("7c. the person page's Signed by list: on XN-1000 the delegated GS is greyed with the reason, the LD signs; on the all-high bench the GS signs",
+      jxn?.eligible === false && /also runs moderate complexity tests/.test(jxn?.reason || "") && mxn?.eligible === true && jbench?.eligible === true && jbench?.role === "GS",
+      JSON.stringify([jxn, mxn, jbench]));
+    const signoffsBefore = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM competency_method_signoffs WHERE instrument_id = ?").get(XN) as any).n);
+    const r7d = await call("POST", `${L}/competency/employee/${tech}/test-system/${XN}/sign`, { typedName: "Jordan Ellis", password: ["Zq", "obs", "7x!"].join("-"), determination: "pass" }, tk, labId);
+    const r7e = await call("POST", `${L}/competency/employee/${tech}/test-system/${XN}/sign`, { fromPaper: true, paperLocation: "Made-up binder", signerStaffEmployeeId: gs, milestone: "initial", signedDate: today, documentation: "Paper record" }, tk, labId);
+    const signoffsAfter = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM competency_method_signoffs WHERE instrument_id = ?").get(XN) as any).n);
+    check("7d. signing XN-1000 as the delegated GS is refused, electronically and from paper, nothing written",
+      r7d.s === 403 && r7d.j.code === "NOT_ELIGIBLE" && /also runs moderate complexity tests/.test(r7d.j.error || "")
+      && r7e.s === 403 && r7e.j.code === "NOT_ELIGIBLE" && signoffsAfter === signoffsBefore,
+      `${r7d.s} ${r7d.j.code} ${r7d.j.error} | ${r7e.s} ${r7e.j.code} | ${signoffsBefore}->${signoffsAfter}`);
+    const assign = (methods: any) => call("PUT", `${L}/competency/employee/${tech}/assessors`, { assessors: [{ staffEmployeeId: gs, methods }] }, tk, labId);
+    const r7f = await assign([XN]);
+    const r7g = await assign([BENCH]);
+    await call("PUT", `${L}/competency/employee/${tech}/assessors`, { assessors: [] }, tk, labId);
+    check("7e. as an assessor the delegated GS can't be assigned to XN-1000, and can be to the all-high bench",
+      r7f.s >= 400 && r7f.j.code === "NOT_QUALIFIED" && r7g.s === 200, `${r7f.s} ${r7f.j.code} ${r7f.j.error} | ${r7g.s} ${r7g.j.error || ""}`);
   } finally {
     server.close();
   }
