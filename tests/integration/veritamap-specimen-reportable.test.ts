@@ -77,7 +77,8 @@ async function main() {
     return idx ? (sqlite.prepare(`PRAGMA index_info(${idx.name})`).all() as any[]).map((c) => c.name).join(",") : "";
   };
   check("1c. the unique keys now include specimen_type",
-    idxCols("veritamap_analyte_values") === "map_id,analyte,age_min_days,age_max_days,sex,specimen_type" && idxCols("veritamap_amr_values") === "map_id,instrument_id,analyte,specimen_type",
+    // condition_label joined the key after specimen_type (2026-12-22, Q115 = 1; veritamap-band-condition.test.ts).
+    idxCols("veritamap_analyte_values") === "map_id,analyte,age_min_days,age_max_days,sex,specimen_type,condition_label" && idxCols("veritamap_amr_values") === "map_id,instrument_id,analyte,specimen_type",
     `${idxCols("veritamap_analyte_values")} | ${idxCols("veritamap_amr_values")}`);
 
   const app = express();

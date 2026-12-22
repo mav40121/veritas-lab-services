@@ -173,7 +173,7 @@ export const INSTRUCTIONS_CONTENT = [
   ["• Analyte identification: test name, instruments, serial numbers, department, specialty, complexity, and instrument count."],
   ["• CFR Section: the applicable 42 CFR Part 493 section for the test specialty."],
   ["• Correlation Required: Yes if a non-waived test is run on 2 or more instruments (42 CFR §493.1281)."],
-  ["• Age / Sex Band and Specimen Type: the patients and the specimen (for example urine or serum/plasma) the values on that row apply to. An analyte has one row per band."],
+  ["• Age / Sex Band, Specimen Type and Collection Condition: the patients, the specimen (for example urine or serum/plasma) and, where the laboratory sets one, the collection condition (for example AM or PM, or a menstrual phase) the values on that row apply to. An analyte has one row per band."],
   ["• Units, Reference Range, AMR, Reportable Range and Maximum Dilution: lab-entered values only."],
   ["• Critical Low / Critical High: your laboratory's MEC-adopted critical value thresholds (lab-entered; blank until you enter them)."],
   ["• Compliance dates and calculated status for Calibration Verification, Correlation / Method Comparison, Precision, and SOP Review."],

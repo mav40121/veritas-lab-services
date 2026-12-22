@@ -55,7 +55,7 @@ const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWi
 {
   const { ctx, page } = await signedIn("light", 1280);
   await openCalcium(page);
-  await page.getByText("+ Add band (age, sex or specimen)").click();
+  await page.getByText(/\+ Add band/).first().click();
   await page.getByPlaceholder("blank = no limit").fill(""); // to-age blank = no upper limit
   await page.getByTestId("new-band-specimen").fill("Urine");
   await page.getByRole("button", { name: "Add band", exact: true }).click();

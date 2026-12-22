@@ -322,6 +322,7 @@ import { LIVE_EVENT } from "./equipment";
 import { approvedReadVersionId, approvedReadVersionSql, revisionInProgress, revisionInProgressSql, reviewOverdueSql, surveyorReadVersionId, surveyorReadVersionSql, surveyorReads, surveyorReadsSql } from "./policyApprovedVersion";
 import { assessmentTypeLabel, assessmentTypeProblem, isEvaluationProgram, normalizeRecordKind } from "@shared/competencyEvaluation";
 import { normalizeSpecimen, normalizeReportableField, specimenLabel } from "@shared/veritamapSpecimen";
+import { normalizeCondition, conditionLabel } from "@shared/veritamapCondition";
 import { buildCompetencyRegisterRows, generateCompetencyRegisterExcel } from "./competencyRegisterExcel";
 import { methodClock, loadInstrumentGroups, labGroupRefs, loadLabMethodClocks, loadImportedHistory, programNamedInstrumentIds, type InstrumentGroup } from "./competencyMethodClock";
 import { methodDocumentsForPerson, registerCompetencyMethodDocumentRoutes } from "./competencyMethodDocuments";
@@ -16682,19 +16683,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   });
 
   // veritamap_analyte_values is keyed (map_id, analyte, age_min_days,
-  // age_max_days, sex). Routes that address a single value per analyte address
+  // age_max_days, sex, specimen_type, condition_label). Routes that address a single value per analyte address
   // the default "All ages / any sex" band, which is what every row meant before
   // bands existed. ageMaxDays is the UNBOUNDED sentinel (see server/db.ts: it is
   // NOT NULL on purpose, because SQLite treats NULLs as DISTINCT in a UNIQUE
   // index and a nullable upper bound would silently allow duplicate rows).
   // specimen "" = all specimen types (2026-10-19, REQ-079): the third part of the band, with age and sex.
-  const ALL_AGES_BAND = { ageMinDays: 0, ageMaxDays: 999999, sex: "A", specimen: "", label: "All ages" } as const;
+  // condition "" = no collection condition (2026-12-22, Michael Q115 = 1, Heywood: AM and PM cortisol; female hormone
+  // ranges by phase; shared/veritamapCondition.ts): the fourth part of the band.
+  const ALL_AGES_BAND = { ageMinDays: 0, ageMaxDays: 999999, sex: "A", specimen: "", condition: "", label: "All ages" } as const;
   const BAND_SEXES = new Set(["A", "F", "M"]); // A = any/all. Allowlist, not blocklist.
 
   // Human label for a band, used when the caller does not supply one. Days are
   // the storage unit because neonatal bands need finer resolution than years
   // (e.g. total bilirubin 0-1 y).
-  function deriveBandLabel(minD: number, maxD: number, sex: string): string {
+  function deriveBandLabel(minD: number, maxD: number, sex: string, condition = ""): string {
     const fmt = (d: number) => (d % 365 === 0 ? `${d / 365} y` : `${d} d`);
     let age: string;
     if (minD === ALL_AGES_BAND.ageMinDays && maxD === ALL_AGES_BAND.ageMaxDays) age = "All ages";
@@ -16702,7 +16705,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     else if (minD === 0) age = `0 to ${fmt(maxD)}`;
     else age = `${fmt(minD)} to ${fmt(maxD)}`;
     const sexPart = sex === "F" ? ", female" : sex === "M" ? ", male" : "";
-    return age + sexPart;
+    return age + sexPart + (condition ? `, ${condition}` : "");
   }
 
   // Resolve the age/sex band a request is addressing. Omitting every band field
@@ -16710,9 +16713,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // exactly as before. Returns an error string instead of guessing on bad input:
   // a reference range or critical value filed against the wrong age band is a
   // clinical error, not a formatting one.
-  function parseBand(body: any): { band: { ageMinDays: number; ageMaxDays: number; sex: string; specimen: string; label: string } } | { error: string } {
+  function parseBand(body: any): { band: { ageMinDays: number; ageMaxDays: number; sex: string; specimen: string; condition: string; label: string } } | { error: string } {
     const hasBand =
-      body?.age_min_days !== undefined || body?.age_max_days !== undefined || body?.sex !== undefined || body?.specimen_type !== undefined;
+      body?.age_min_days !== undefined || body?.age_max_days !== undefined || body?.sex !== undefined || body?.specimen_type !== undefined
+      || body?.condition_label !== undefined;
     if (!hasBand) return { band: { ...ALL_AGES_BAND } };
 
     const minD = body.age_min_days === undefined ? ALL_AGES_BAND.ageMinDays : Number(body.age_min_days);
@@ -16726,17 +16730,19 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!BAND_SEXES.has(sex)) return { error: `sex must be one of ${Array.from(BAND_SEXES).join(", ")} (A = any)` };
     const sp = normalizeSpecimen(body.specimen_type);
     if ("error" in sp) return { error: sp.error };
+    const cond = normalizeCondition(body.condition_label);
+    if ("error" in cond) return { error: cond.error };
 
-    const label = String(body.band_label ?? "").trim() || deriveBandLabel(minD, maxD, sex);
-    return { band: { ageMinDays: minD, ageMaxDays: maxD, sex, specimen: sp.specimen, label } };
+    const label = String(body.band_label ?? "").trim() || deriveBandLabel(minD, maxD, sex, cond.condition);
+    return { band: { ageMinDays: minD, ageMaxDays: maxD, sex, specimen: sp.specimen, condition: cond.condition, label } };
   }
   // Band-keyed row address (#68, 2026-10-07): the provenance actions below
   // (MEC review, 493.1253 attestation, unlock) used to match on (map_id,
   // analyte) alone and therefore stamped or unlocked EVERY age/sex band of the
   // analyte at once. Every read and write of a single band goes through this.
-  const BAND_WHERE = "map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ?";
-  const bandArgs = (mapId: number, analyte: string, band: { ageMinDays: number; ageMaxDays: number; sex: string; specimen: string }) =>
-    [mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen] as const;
+  const BAND_WHERE = "map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ? AND condition_label = ?";
+  const bandArgs = (mapId: number, analyte: string, band: { ageMinDays: number; ageMaxDays: number; sex: string; specimen: string; condition: string }) =>
+    [mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen, band.condition] as const;
 
   // GET analyte-values. Returns EVERY band; a single-band analyte looks exactly
   // like it did before bands existed. Ordered so the response is stable and the
@@ -16744,7 +16750,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   app.get("/api/labs/:labId/veritamap/maps/:id/analyte-values", authMiddleware, labScopeMiddleware, requireMapInActiveLab, (req: any, res) => {
     if (!hasMapAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaMap® subscription required" });
     const values = (db as any).$client.prepare(
-      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? ORDER BY analyte, specimen_type, age_min_days, age_max_days DESC, sex"
+      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? ORDER BY analyte, specimen_type, age_min_days, age_max_days DESC, sex, condition_label"
     ).all(Number(req.params.id));
     res.json(values);
   });
@@ -16759,8 +16765,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // Scoped to the band being written: the lock check must read the same row the
     // PUT writes. Keyed on analyte alone it could read a different band's lock.
     const existing = (db as any).$client.prepare(
-      "SELECT ref_range_low, ref_range_high, ref_locked FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ?"
-    ).get(mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen) as any;
+      `SELECT ref_range_low, ref_range_high, ref_locked FROM veritamap_analyte_values WHERE ${BAND_WHERE}`
+    ).get(...bandArgs(mapId, analyte, band)) as any;
     if (!existing?.ref_locked) return null;
     const refChanged =
       (body?.ref_range_low || null) !== (existing.ref_range_low || null) ||
@@ -16790,10 +16796,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // they now originate from a request body.
     (db as any).$client.prepare(`
       INSERT INTO veritamap_analyte_values
-        (map_id, analyte, age_min_days, age_max_days, sex, specimen_type, band_label,
+        (map_id, analyte, age_min_days, age_max_days, sex, specimen_type, condition_label, band_label,
          ref_range_low, ref_range_high, critical_low, critical_high, units, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(map_id, analyte, age_min_days, age_max_days, sex, specimen_type) DO UPDATE SET
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(map_id, analyte, age_min_days, age_max_days, sex, specimen_type, condition_label) DO UPDATE SET
         band_label = excluded.band_label,
         ref_range_low = excluded.ref_range_low,
         ref_range_high = excluded.ref_range_high,
@@ -16802,12 +16808,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         units = excluded.units,
         updated_at = excluded.updated_at
     `).run(
-      mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen, band.label,
+      mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen, band.condition, band.label,
       ref_range_low || null, ref_range_high || null, critical_low || null, critical_high || null, units || null, now,
     );
-    const row = (db as any).$client.prepare(
-      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ?"
-    ).get(mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen);
+    const row = (db as any).$client.prepare(`SELECT * FROM veritamap_analyte_values WHERE ${BAND_WHERE}`).get(...bandArgs(mapId, analyte, band));
     res.json(row);
   });
 
@@ -16822,10 +16826,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const parsed = parseBand(req.body);
     if ("error" in parsed) return res.status(400).json({ error: parsed.error });
     const band = parsed.band;
-    const existing = (db as any).$client.prepare(
-      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ?"
-    ).get(mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen) as any;
-    if (!existing) return res.status(404).json({ error: "band not found", analyte, band: { age_min_days: band.ageMinDays, age_max_days: band.ageMaxDays, sex: band.sex, specimen_type: band.specimen } });
+    const existing = (db as any).$client.prepare(`SELECT * FROM veritamap_analyte_values WHERE ${BAND_WHERE}`).get(...bandArgs(mapId, analyte, band)) as any;
+    if (!existing) return res.status(404).json({ error: "band not found", analyte, band: { age_min_days: band.ageMinDays, age_max_days: band.ageMaxDays, sex: band.sex, specimen_type: band.specimen, condition_label: band.condition } });
     // An attested band is locked per 493.1253; deleting it would drop the
     // attested values without going through unlock-ref, which is auditable.
     if (existing.ref_locked) {
@@ -16837,9 +16839,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       entityLabel: `${analyte} (${existing.band_label ?? ""})`, before: existing, after: null,
       ipAddress: req.ip,
     });
-    (db as any).$client.prepare(
-      "DELETE FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ?"
-    ).run(mapId, analyte, band.ageMinDays, band.ageMaxDays, band.sex, band.specimen);
+    (db as any).$client.prepare(`DELETE FROM veritamap_analyte_values WHERE ${BAND_WHERE}`).run(...bandArgs(mapId, analyte, band));
     const remaining = (db as any).$client.prepare(
       "SELECT * FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? ORDER BY age_min_days"
     ).all(mapId, analyte);
@@ -18370,7 +18370,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // last, which was nondeterministic and, once a lab had real bands, would have
     // silently dropped values out of a document a surveyor reads.
     const analyteValuesRaw = (db as any).$client.prepare(
-      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? ORDER BY analyte, specimen_type, age_min_days, age_max_days DESC, sex"
+      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? ORDER BY analyte, specimen_type, age_min_days, age_max_days DESC, sex, condition_label"
     ).all(req.params.id);
     const analyteValueBands: Record<string, any[]> = {};
     for (const av of analyteValuesRaw) {
@@ -18579,7 +18579,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const headers = [
         "Analyte", "Instruments", "Serial Number", "Department", "Specialty", "Complexity",
         "Number of Instruments", "CFR Section", "Correlation Required",
-        "Age / Sex Band", "Specimen Type",
+        "Age / Sex Band", "Specimen Type", "Collection Condition",
         "Units of Measure", "Reference Range Low", "Reference Range High",
         "Critical Low", "Critical High",
         "MEC Reviewed/Approved",
@@ -18595,7 +18595,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // Column widths
       const colWidths = [
         22, 55, 20, 18, 20, 14, 22, 14, 20,
-        22, 18,
+        22, 18, 18,
         18, 20, 20, 16, 16, 26, 16, 22, 22, 22, 20, 34, 34,
         30, 28, 36, 36, 18, 18, 18, 18, 30, 50,
       ];
@@ -18671,7 +18671,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           const sp: string = av?.specimen_type || "";
           const bandLabel = !av || av.amr_only
             ? ALL_AGES_BAND.label
-            : (av.band_label || deriveBandLabel(av.age_min_days ?? ALL_AGES_BAND.ageMinDays, av.age_max_days ?? ALL_AGES_BAND.ageMaxDays, av.sex ?? ALL_AGES_BAND.sex));
+            : (av.band_label || deriveBandLabel(av.age_min_days ?? ALL_AGES_BAND.ageMinDays, av.age_max_days ?? ALL_AGES_BAND.ageMaxDays, av.sex ?? ALL_AGES_BAND.sex, av.condition_label ?? ""));
           const units = av?.units || NE;
           const refLow = av?.ref_range_low || NE;
           const refHigh = av?.ref_range_high || NE;
@@ -18700,6 +18700,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
             correlReq,
             bandLabel,
             specimenLabel(sp),
+            conditionLabel(av?.amr_only ? "" : av?.condition_label),
             units,
             refLow,
             refHigh,
@@ -18924,7 +18925,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const mapId = Number(req.params.id);
     if (!userCanAccessMap(mapId, req)) return res.status(404).json({ error: "Map not found" });
     const values = (db as any).$client.prepare(
-      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? ORDER BY analyte"
+      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? ORDER BY analyte, specimen_type, age_min_days, age_max_days DESC, sex, condition_label"
     ).all(mapId);
     res.json(values);
   });
@@ -18952,10 +18953,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // caller-supplied bands.
     (db as any).$client.prepare(`
       INSERT INTO veritamap_analyte_values
-        (map_id, analyte, age_min_days, age_max_days, sex, specimen_type, band_label,
+        (map_id, analyte, age_min_days, age_max_days, sex, specimen_type, condition_label, band_label,
          ref_range_low, ref_range_high, critical_low, critical_high, units, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(map_id, analyte, age_min_days, age_max_days, sex, specimen_type) DO UPDATE SET
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(map_id, analyte, age_min_days, age_max_days, sex, specimen_type, condition_label) DO UPDATE SET
         ref_range_low = excluded.ref_range_low,
         ref_range_high = excluded.ref_range_high,
         critical_low = excluded.critical_low,
@@ -18963,12 +18964,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         units = excluded.units,
         updated_at = excluded.updated_at
     `).run(
-      mapId, analyte, ALL_AGES_BAND.ageMinDays, ALL_AGES_BAND.ageMaxDays, ALL_AGES_BAND.sex, ALL_AGES_BAND.specimen, ALL_AGES_BAND.label,
+      mapId, analyte, ALL_AGES_BAND.ageMinDays, ALL_AGES_BAND.ageMaxDays, ALL_AGES_BAND.sex, ALL_AGES_BAND.specimen, ALL_AGES_BAND.condition, ALL_AGES_BAND.label,
       ref_range_low || null, ref_range_high || null, critical_low || null, critical_high || null, units || null, now,
     );
-    const row = (db as any).$client.prepare(
-      "SELECT * FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ?"
-    ).get(mapId, analyte, ALL_AGES_BAND.ageMinDays, ALL_AGES_BAND.ageMaxDays, ALL_AGES_BAND.sex, ALL_AGES_BAND.specimen);
+    const row = (db as any).$client.prepare(`SELECT * FROM veritamap_analyte_values WHERE ${BAND_WHERE}`).get(...bandArgs(mapId, analyte, ALL_AGES_BAND));
     res.json(row);
   });
 
@@ -38700,8 +38699,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           // 2. Reference / critical bands.
           const fromBands = sqlite.prepare("SELECT * FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ?").all(mapId, from) as any[];
           for (const b of fromBands) {
-            const band = `${b.age_min_days}-${b.age_max_days}d ${b.sex}${b.specimen_type ? ` ${b.specimen_type}` : ""}`;
-            const tgt = sqlite.prepare("SELECT * FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ?").get(mapId, into, b.age_min_days, b.age_max_days, b.sex, b.specimen_type) as any;
+            const band = `${b.age_min_days}-${b.age_max_days}d ${b.sex}${b.specimen_type ? ` ${b.specimen_type}` : ""}${b.condition_label ? ` ${b.condition_label}` : ""}`;
+            const tgt = sqlite.prepare("SELECT * FROM veritamap_analyte_values WHERE map_id = ? AND analyte = ? AND age_min_days = ? AND age_max_days = ? AND sex = ? AND specimen_type = ? AND condition_label = ?").get(mapId, into, b.age_min_days, b.age_max_days, b.sex, b.specimen_type, b.condition_label ?? "") as any;
             if (!tgt) { sqlite.prepare("UPDATE veritamap_analyte_values SET analyte = ? WHERE id = ?").run(into, b.id); r.bands.push(`${band}: moved`); continue; }
             const fill: string[] = [];
             for (const c of VALUE_COLS) {
