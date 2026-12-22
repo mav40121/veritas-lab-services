@@ -35,6 +35,43 @@ export function isPracticeLab(sqlite: any, labId: number | null | undefined): bo
   } catch { return false; }
 }
 
+const ROLE_RANK: Record<string, number> = { owner: 3, admin: 2 };
+
+/**
+ * Who reaches a system's practice lab (Michael Q107 = 1, the follow-up): everyone with an active membership in one of the
+ * system's real labs, with no invitation. Their row in the practice lab is VeritaAssure's (practice_auto = 1): admin if they
+ * are an owner or admin of a real lab, otherwise a member who can edit everything there (nothing in it is a record). It is
+ * withdrawn when they no longer belong to any of the system's real labs. A row someone made by hand is never touched.
+ * Run on each GET /api/labs/me, so a person's lab list is always current. Organization admins reach it through their role.
+ */
+export function syncPracticeMemberships(sqlite: any, userId: number): void {
+  const practice = sqlite.prepare(
+    "SELECT id, organization_id FROM labs WHERE COALESCE(is_practice, 0) = 1 AND organization_id IS NOT NULL AND retired_at IS NULL"
+  ).all() as { id: number; organization_id: number }[];
+  if (!practice.length) return;
+  const now = new Date().toISOString();
+  for (const p of practice) {
+    const roles = (sqlite.prepare(
+      `SELECT m.role FROM lab_members m JOIN labs l ON l.id = m.lab_id
+        WHERE m.user_id = ? AND m.status = 'active' AND l.organization_id = ? AND COALESCE(l.is_practice, 0) = 0 AND l.retired_at IS NULL`
+    ).all(userId, p.organization_id) as { role: string }[]).map((r) => String(r.role || ""));
+    const row = sqlite.prepare("SELECT id, role, status, practice_auto FROM lab_members WHERE lab_id = ? AND user_id = ?").get(p.id, userId) as any;
+    if (roles.length) {
+      const role = roles.some((r) => (ROLE_RANK[r] || 0) >= 2) ? "admin" : "staff";
+      if (!row) {
+        sqlite.prepare(
+          `INSERT INTO lab_members (lab_id, user_id, role, permissions_json, status, is_primary_lab, accepted_at, created_at, updated_at, practice_auto)
+           VALUES (?, ?, ?, ?, 'active', 0, ?, ?, ?, 1)`
+        ).run(p.id, userId, role, JSON.stringify({ mode: "edit_all" }), now, now, now);
+      } else if (Number(row.practice_auto) === 1 && (row.status !== "active" || row.role !== role)) {
+        sqlite.prepare("UPDATE lab_members SET status = 'active', role = ?, updated_at = ? WHERE id = ?").run(role, now, row.id);
+      }
+    } else if (row && Number(row.practice_auto) === 1 && row.status === "active") {
+      sqlite.prepare("UPDATE lab_members SET status = 'removed', updated_at = ? WHERE id = ?").run(now, row.id);
+    }
+  }
+}
+
 /** Set for the length of a request made inside a practice lab (labScopeMiddleware). */
 export const practiceContext = new AsyncLocalStorage<{ labId: number }>();
 

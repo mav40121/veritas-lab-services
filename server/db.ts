@@ -2781,6 +2781,8 @@ sqlite.exec(`
   ensure("permissions_json", "ALTER TABLE lab_members ADD COLUMN permissions_json TEXT DEFAULT '{}'");
   ensure("status",           "ALTER TABLE lab_members ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
   ensure("is_primary_lab",   "ALTER TABLE lab_members ADD COLUMN is_primary_lab INTEGER NOT NULL DEFAULT 0");
+  // A membership in a system's practice lab that VeritaAssure keeps in step with the person's real labs (server/practiceLab.ts).
+  ensure("practice_auto",    "ALTER TABLE lab_members ADD COLUMN practice_auto INTEGER NOT NULL DEFAULT 0");
   ensure("invited_at",       "ALTER TABLE lab_members ADD COLUMN invited_at TEXT");
   ensure("accepted_at",      "ALTER TABLE lab_members ADD COLUMN accepted_at TEXT");
   ensure("last_active_at",   "ALTER TABLE lab_members ADD COLUMN last_active_at TEXT");

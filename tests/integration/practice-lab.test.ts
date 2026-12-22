@@ -10,6 +10,9 @@
 //   5. a nightly job: a certificate reminder due in the practice lab isn't planned, the real lab's is
 //   6. every nightly job server/index.ts starts is known here, and each one that emails reads the practice filter, so a new
 //      job can't send from a practice lab unnoticed
+//   7. people in the system's real labs reach the practice lab with no invitation: an admin as admin, anyone else with full
+//      edit; someone outside the system doesn't; leaving the real labs takes it away; a row made by hand is left alone; the
+//      practice lab adds nobody to the seat count
 // Run: npx tsx tests/integration/practice-lab.test.ts (scratch DB_PATH)
 
 import http from "node:http";
@@ -23,6 +26,7 @@ import { db } from "../../server/db";
 import { practiceContext, practiceEmailsHeld } from "../../server/practiceLab";
 import { organizationApiLabs } from "../../server/apiKeys";
 import { runCertificateReminders } from "../../server/certificateReminders";
+import { pooledAdminsWithoutSeat } from "../../server/labSeats";
 
 (globalThis as any).require ??= createRequire(import.meta.url);
 
@@ -131,6 +135,44 @@ async function main() {
     const fenced = modules.filter((m) => fs.existsSync(path.join(root, "server", `${m}.ts`)) && /NOT_PRACTICE/.test(fs.readFileSync(path.join(root, "server", `${m}.ts`), "utf8")));
     check("6. every scheduled module that sends email leaves practice labs out, or only alerts info@", unfenced.length === 0 && fenced.length >= 13,
       `unfenced ${JSON.stringify(unfenced)} fenced ${fenced.length}`);
+
+    // 7. people in the system's real labs
+    const mkUser = async (tag: string) => {
+      const em = `it-practice-${tag}-${Date.now()}@example.com`;
+      const u = (await call("POST", "/api/auth/register", { email: em, password: ["Zq", "prc", "7x!"].join("-"), name: `Made Up ${tag}`, hipaa_acknowledged: true })).j;
+      return { token: u.token, id: Number((sqlite.prepare("SELECT id FROM users WHERE email = ?").get(em) as any).id) };
+    };
+    const B = ids["11D7654382"];
+    const addMember = (lab: number, user: number, role: string) => sqlite.prepare(
+      "INSERT INTO lab_members (lab_id, user_id, role, permissions_json, status, is_primary_lab, accepted_at, created_at, updated_at) VALUES (?, ?, ?, '{}', 'active', 0, ?, ?, ?)"
+    ).run(lab, user, role, now, now, now);
+    const D = await mkUser("dir"), E = await mkUser("tech"), F = await mkUser("outside");
+    addMember(A, D.id, "admin");
+    addMember(B, E.id, "staff");
+    const ownerRowBefore = sqlite.prepare("SELECT role, status, practice_auto FROM lab_members WHERE lab_id = ? AND user_id = ?").get(P, ownerId) as any;
+    const listOf = async (tok: string) => { const j = (await call("GET", "/api/labs/me", undefined, tok)).j; return (Array.isArray(j) ? j : j.labs || []) as any[]; };
+    const dList = await listOf(D.token);
+    const dRow = sqlite.prepare("SELECT role, status, practice_auto, permissions_json FROM lab_members WHERE lab_id = ? AND user_id = ?").get(P, D.id) as any;
+    check("7a. a real lab's admin reaches the practice lab with no invitation: listed first, admin, full edit",
+      dList[0]?.labId === P && dList[0]?.isPractice === true && dRow?.role === "admin" && dRow?.status === "active" && Number(dRow?.practice_auto) === 1 && /edit_all/.test(dRow?.permissions_json || ""),
+      `${JSON.stringify(dList.map((m) => m.labId))} ${JSON.stringify(dRow)}`);
+    const opened = await call("GET", `/api/labs/${P}/director-delegations`, undefined, D.token, P);
+    check("7b. they can open it", opened.s === 200, `${opened.s}`);
+    await listOf(E.token);
+    const eRow = sqlite.prepare("SELECT role, practice_auto FROM lab_members WHERE lab_id = ? AND user_id = ?").get(P, E.id) as any;
+    await listOf(F.token);
+    const fRow = sqlite.prepare("SELECT 1 FROM lab_members WHERE lab_id = ? AND user_id = ?").get(P, F.id);
+    check("7c. a member who isn't an admin gets full edit; someone outside the system gets nothing", eRow?.role === "staff" && Number(eRow?.practice_auto) === 1 && !fRow, `${JSON.stringify(eRow)} outside ${!!fRow}`);
+    sqlite.prepare("UPDATE lab_members SET status = 'removed' WHERE lab_id = ? AND user_id = ?").run(A, D.id);
+    const dList2 = await listOf(D.token);
+    const dRow2 = sqlite.prepare("SELECT status FROM lab_members WHERE lab_id = ? AND user_id = ?").get(P, D.id) as any;
+    check("7d. leaving the system's real labs takes the practice lab away", dRow2?.status === "removed" && !dList2.some((m) => m.labId === P), `${dRow2?.status} ${JSON.stringify(dList2.map((m) => m.labId))}`);
+    const ownerRowAfter = sqlite.prepare("SELECT role, status, practice_auto FROM lab_members WHERE lab_id = ? AND user_id = ?").get(P, ownerId) as any;
+    check("7e. a row made by hand (the owner's) is left alone", JSON.stringify(ownerRowAfter) === JSON.stringify(ownerRowBefore), `${JSON.stringify(ownerRowBefore)} -> ${JSON.stringify(ownerRowAfter)}`);
+    const G = await mkUser("practiceonly");
+    addMember(P, G.id, "admin");
+    const counted = pooledAdminsWithoutSeat(sqlite, ownerId, orgId);
+    check("7f. an admin only in the practice lab isn't counted for a seat", !counted.has(G.id) && counted.has(E.id) === false, `${JSON.stringify(Array.from(counted.keys()))}`);
   } finally {
     server.close();
   }

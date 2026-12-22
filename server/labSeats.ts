@@ -179,7 +179,7 @@ export function adminsWithoutSeatIn(
 
 /** Across an owner's labs in one organization: each admin without a seat row once (user id -> is a Veritas login). */
 export function pooledAdminsWithoutSeat(sqlite: any, ownerUserId: number, organizationId: number): Map<number, boolean> {
-  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email FROM labs WHERE owner_user_id = ? AND organization_id = ?").all(ownerUserId, organizationId) as any[];
+  const labs = sqlite.prepare("SELECT id, owner_user_id, organization_id, medical_director_email FROM labs WHERE owner_user_id = ? AND organization_id = ? AND COALESCE(is_practice, 0) = 0").all(ownerUserId, organizationId) as any[];
   const out = new Map<number, boolean>();
   for (const l of labs) for (const p of adminsWithoutSeatIn(sqlite, l)) out.set(p.u, p.veritas);
   return out;
