@@ -28,7 +28,7 @@ import { MapPin, ExternalLink, AlertTriangle } from "lucide-react";
 interface RegistryRow {
   state_code: string;
   state_name: string;
-  licensure_required: "yes" | "no" | "exempt" | "unknown";
+  licensure_required: "yes" | "no" | "exempt" | "limited" | "unknown";
   authority_name: string | null;
   authority_url: string | null;
   application_form_name: string | null;
@@ -40,11 +40,12 @@ interface RegistryRow {
   last_verified: string | null;
 }
 
-type FilterMode = "all" | "yes" | "no" | "exempt" | "unknown";
+type FilterMode = "all" | "yes" | "limited" | "no" | "exempt" | "unknown";
 
 const FILTER_LABEL: Record<FilterMode, string> = {
   all: "All jurisdictions",
   yes: "Requires state license",
+  limited: "Some labs or a narrower requirement",
   exempt: "CMS-exempt state",
   no: "CLIA only",
   unknown: "Needs verification",
@@ -53,12 +54,14 @@ const FILTER_LABEL: Record<FilterMode, string> = {
 function licensureBadge(value: RegistryRow["licensure_required"]) {
   const palettes: Record<RegistryRow["licensure_required"], string> = {
     yes: "bg-amber-500/10 text-amber-700 border-amber-500/20",
+    limited: "bg-orange-500/10 text-orange-700 border-orange-500/20",
     exempt: "bg-blue-500/10 text-blue-700 border-blue-500/20",
     no: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20",
     unknown: "bg-muted text-muted-foreground border-border",
   };
   const labels: Record<RegistryRow["licensure_required"], string> = {
     yes: "State license required",
+    limited: "Limited: see notes",
     exempt: "CMS-exempt state",
     no: "CLIA only",
     unknown: "Verify",
@@ -110,7 +113,7 @@ export function StateRegistryTab() {
 
   const summary = useMemo(() => {
     const tally: Record<RegistryRow["licensure_required"], number> = {
-      yes: 0, exempt: 0, no: 0, unknown: 0,
+      yes: 0, limited: 0, exempt: 0, no: 0, unknown: 0,
     };
     for (const r of rows) tally[r.licensure_required] = (tally[r.licensure_required] || 0) + 1;
     return tally;
@@ -161,6 +164,11 @@ export function StateRegistryTab() {
                 <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-500/20">
                   {summary.yes} state license
                 </Badge>
+                {summary.limited > 0 && (
+                  <Badge variant="outline" className="bg-orange-500/10 text-orange-700 border-orange-500/20" data-testid="registry-summary-limited">
+                    {summary.limited} limited
+                  </Badge>
+                )}
                 <Badge variant="outline" className="bg-blue-500/10 text-blue-700 border-blue-500/20">
                   {summary.exempt} CMS-exempt
                 </Badge>
