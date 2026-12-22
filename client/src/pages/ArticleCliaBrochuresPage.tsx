@@ -225,7 +225,7 @@ export default function ArticleCliaBrochuresPage() {
               </p>
               <div className="flex flex-wrap justify-center gap-3">
                 <Button asChild className="bg-primary hover:bg-primary/90">
-                  <Link href="/readiness">Book a mock inspection <ChevronRight size={14} className="ml-1" /></Link>
+                  <Link href="/services">Book a mock inspection <ChevronRight size={14} className="ml-1" /></Link>
                 </Button>
                 <Button asChild variant="outline">
                   <Link href="/resources">Browse the resource library</Link>

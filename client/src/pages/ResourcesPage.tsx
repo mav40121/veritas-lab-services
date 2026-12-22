@@ -9,6 +9,17 @@ import { teaData } from "@/lib/cliaTeaData";
 
 const articles = [
   {
+    slug: "order-of-draw-explained",
+    title: "Order of Draw: Teach the Why, Not the Colors",
+    summary: "The order of draw, tube by tube, with the reason for each step: why blue is filled to the line, why green comes before lavender, what the studies show, and seven questions for your next phlebotomy assessment.",
+    category: "Preanalytical",
+    readTime: "7 min read",
+    author: "Michael Veri",
+    date: "December 2026",
+    tags: ["Preanalytical", "Order of Draw", "Phlebotomy", "Competency", "VeritaComp™"],
+    featured: true,
+  },
+  {
     slug: "getting-started",
     title: "Getting Started with VeritaAssure®",
     summary: "A step-by-step setup path plus a getting-started checklist for every one of the eighteen modules. Check items off as you go, or print the guide.",

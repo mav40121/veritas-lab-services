@@ -288,6 +288,20 @@ export const seoMetadataMap: Record<string, SEOMetadata> = {
       datePublished: "2026-09-10",
     }),
   },
+  "/resources/order-of-draw-explained": {
+    title: "Order of Draw Explained: Why Each Tube Goes Where It Does",
+    description:
+      "The order of draw, tube by tube, with the reason for each step: why blue is filled to the line, why green comes before lavender, what the studies show, and seven questions for your next phlebotomy assessment.",
+    jsonLd: articleJsonLd({
+      headline: "Order of Draw: Teach the Why, Not the Colors",
+      description:
+        "The order of draw, tube by tube, with the reason for each step: why blue is filled to the line, why green comes before lavender, what the studies show, and seven questions for your next phlebotomy assessment.",
+      articleBody:
+        "Most people who collect blood learned the order of draw as a row of colors. Memorize it, repeat it, do it the same way every time. That works until the draw stops being ordinary: a syringe, a line, a vein that quits, a tube that comes up short. The card does not cover those moments, and those are the moments when specimens get contaminated. Someone who knows why each tube sits where it does can work out what to do. Someone who knows only the colors has to guess.",
+      path: "/resources/order-of-draw-explained",
+      datePublished: "2026-12-21",
+    }),
+  },
   "/resources/proficiency-testing-clia-pt-referral": {
     title: "Proficiency Testing Under CLIA: The Rules Labs Get Wrong, and the Mistake That Ends Careers",
     description:

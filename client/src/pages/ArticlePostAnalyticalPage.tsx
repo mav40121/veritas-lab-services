@@ -178,7 +178,7 @@ export default function ArticlePostAnalyticalPage() {
                   <Link href="/veritamap">Explore VeritaMap<span aria-hidden>®</span> <ChevronRight size={14} className="ml-1" /></Link>
                 </Button>
                 <Button asChild variant="outline">
-                  <Link href="/readiness">Book a mock inspection</Link>
+                  <Link href="/services">Book a mock inspection</Link>
                 </Button>
               </div>
             </CardContent>
