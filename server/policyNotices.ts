@@ -28,6 +28,7 @@ import {
 import { versionLabel } from "../shared/policyVersion";
 import { DEFAULT_OVERDUE_SIGN_DAYS } from "../shared/policyNotices";
 import { clericalChainsForLab } from "./policyClerical";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 const SYSTEM_USER_ID = -1;
 const NOTICE_DAYS = 7;
@@ -418,7 +419,7 @@ export async function runOverdueSignNotices(sqlite: any, at: Date = new Date()):
   const now = new Date(Math.floor(at.getTime() / 60000) * 60000);
   const labs = sqlite.prepare(
     `SELECT id, lab_name FROM labs
-      WHERE dc_notify_overdue_signs = 1 AND retired_at IS NULL
+      WHERE dc_notify_overdue_signs = 1 AND retired_at IS NULL AND ${NOT_PRACTICE}
         AND NOT (COALESCE(is_trial, 0) = 1 AND subscription_expires_at IS NOT NULL AND subscription_expires_at <= ?)
       ORDER BY id`
   ).all(now.toISOString()) as any[];

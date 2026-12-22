@@ -16,6 +16,7 @@
 //     on the next run.
 //   - dryRun returns the plan (what would be sent and skipped) and writes nothing.
 import { db } from "./db";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 export type ReminderMail = { to: string; subject: string; html: string };
 export type ReminderMailer = (m: ReminderMail) => Promise<void>;
@@ -82,7 +83,7 @@ export async function runCertificateReminders(opts: { today?: string; dryRun?: b
       FROM lab_certificate_reminders r
       JOIN lab_certificates c ON c.id = r.certificate_id
       LEFT JOIN labs l ON l.id = c.lab_id
-     WHERE r.scheduled_date <= ? AND r.is_sent = 0 AND r.skipped_at IS NULL AND c.is_active = 1
+     WHERE r.scheduled_date <= ? AND r.is_sent = 0 AND r.skipped_at IS NULL AND c.is_active = 1 AND ${NOT_PRACTICE_L}
   `).all(today) as any[];
   const byCert = new Map<number, any[]>();
   for (const r of due) (byCert.get(r.certificate_id) ?? byCert.set(r.certificate_id, []).get(r.certificate_id)!).push(r);

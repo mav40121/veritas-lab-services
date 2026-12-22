@@ -21,6 +21,7 @@ import { activeLogin } from "./policyNotices";
 import { readSignMailer } from "./policyReadSign";
 import { reviewSummary, type ReviewSummary } from "./maintainReviewSummary";
 import { monthReviewItems } from "./maintainRecordReview";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 type Sqlite = any;
 const GATE = "equipment_record_review";
@@ -152,7 +153,7 @@ export interface ReviewDueRun { labs: number; due: number; emailed: number; skip
 export async function runMaintainReviewDueEmails(sqlite: Sqlite, now: Date = new Date()): Promise<ReviewDueRun> {
   const out: ReviewDueRun = { labs: 0, due: 0, emailed: 0, skipped: 0, errors: 0 };
   const labs = sqlite.prepare(
-    `SELECT s.lab_id, s.review_due_last_period, l.lab_name, l.owner_user_id FROM maintain_settings s JOIN labs l ON l.id = s.lab_id WHERE s.review_due_email = 1 AND l.retired_at IS NULL`
+    `SELECT s.lab_id, s.review_due_last_period, l.lab_name, l.owner_user_id FROM maintain_settings s JOIN labs l ON l.id = s.lab_id WHERE s.review_due_email = 1 AND l.retired_at IS NULL AND ${NOT_PRACTICE_L}`
   ).all() as any[];
   for (const lab of labs) {
     out.labs += 1;

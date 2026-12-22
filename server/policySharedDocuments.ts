@@ -38,6 +38,7 @@ import { isVlsSupportUser, actsAsVlsSupportIn, labOwnedByVlsSupport } from "./vl
 import { documentPrintPdf, usDate, CannotCombine, type PrintStatus } from "./policyDocumentPrint";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { aboutRowHeight } from "./excelAboutRow";
+import { NOT_PRACTICE_L } from "./practiceLab";
 
 // The audit trail's "nobody pressed anything": a version that arrived because the master's was approved.
 const SYSTEM_USER_ID = -1;
@@ -266,7 +267,7 @@ const organizationLabs = (sqlite: any, organizationId: number): LabRow[] =>
   sqlite.prepare(
     `SELECT l.id, l.lab_name, l.clia_number, l.plan, o.plan AS org_plan, l.retired_at, l.is_trial, l.subscription_expires_at
        FROM labs l LEFT JOIN organizations o ON o.id = l.organization_id
-      WHERE l.organization_id = ? AND (l.is_repository IS NULL OR l.is_repository = 0)
+      WHERE l.organization_id = ? AND (l.is_repository IS NULL OR l.is_repository = 0) AND ${NOT_PRACTICE_L}
       ORDER BY l.lab_name COLLATE NOCASE, l.id`
   ).all(organizationId) as LabRow[];
 

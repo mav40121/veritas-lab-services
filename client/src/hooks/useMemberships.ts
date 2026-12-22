@@ -70,6 +70,8 @@ export interface Membership {
   // and export watermark. Optional for deploy skew (older responses omit it).
   isDemo?: boolean;
   isRepository?: boolean;
+  // A system's practice lab (server/practiceLab.ts): listed first, a banner on every page. Optional for deploy skew.
+  isPractice?: boolean;
   // System/Organization entity (Phase 1). Set when this lab belongs to an org
   // (a multi-lab customer "system"); null/undefined for a standalone lab. The
   // LabSwitcher groups labs by organizationId under organizationName. Optional

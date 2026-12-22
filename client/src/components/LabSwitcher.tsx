@@ -278,6 +278,11 @@ export function LabSwitcher() {
                       Library
                     </span>
                   )}
+                  {m.isPractice && (
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300" data-testid="lab-practice-badge">
+                      Practice
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-muted-foreground flex items-center gap-1 flex-wrap">
                   <span>{m.cliaNumber ? `CLIA ${m.cliaNumber}` : "CLIA not set"}</span>
@@ -437,6 +442,11 @@ export function LabSwitcherMobile({ onAfterSwitch }: { onAfterSwitch?: () => voi
                   {m.isRepository && (
                     <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 align-middle">
                       Library
+                    </span>
+                  )}
+                  {m.isPractice && (
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300" data-testid="lab-practice-badge">
+                      Practice
                     </span>
                   )}
                 </div>

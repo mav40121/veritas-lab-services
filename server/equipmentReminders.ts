@@ -15,6 +15,7 @@ import { daysUntilDateOnly } from "./veritatrack";
 import { labToday, labTimeZoneById } from "./dateLocal";
 import { alignDue, dueOnDay, reminderLeadDays } from "../shared/equipmentSchedules";
 import { PRIMARY_NAME } from "./equipmentScheduleData";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 // B10 (2026-11-24): the digest covers every schedule on an instrument, not only its PM date. A schedule with its own recipients goes to them;
 // the rest go to the lab's list (or its owner), as before, so someone on both gets one email per list.
@@ -38,7 +39,7 @@ export async function runEquipmentReminders(): Promise<EquipmentReminderSummary>
 
   let configs: any[] = [];
   try {
-    configs = sqlite.prepare("SELECT * FROM equipment_reminder_config WHERE enabled = 1").all() as any[];
+    configs = sqlite.prepare(`SELECT * FROM equipment_reminder_config WHERE enabled = 1 AND ${NOT_PRACTICE_LAB_ID("lab_id")}`).all() as any[];
   } catch (err: any) {
     console.error("[equipment-reminder] Query failed:", err?.message || err);
     return summary;

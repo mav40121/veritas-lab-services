@@ -282,6 +282,7 @@ import { logAudit } from "./audit";
 import { syncInitialToStaffSchedule, earliestSignedInitials } from "./competencyClearanceSync";
 import { programCanClearForTesting } from "@shared/competencyClearance";
 import { registerDelegationPaperSignatureRoutes, paperNoteFor, paperScanIds } from "./delegationPaperSignature";
+import { isPracticeLab, practiceContext, PRACTICE_NO_INVITES } from "./practiceLab";
 import { loadQualifiedObservers, observerProblem, itemObserverEntries, storedObserverValues, matchObserver, observersForMethod, methodObserverKind, MIXED_METHOD_OBSERVER, gsCompetencyDelegatedIds } from "./competencyObserver";
 import { summarizeCspReport, cspHeaderName } from "./securityHeaders";
 import { normalizeChecklistItems } from "@shared/competencyChecklist";
@@ -3366,7 +3367,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // labs before first report. Refuses to update name or CLIA if the
   // corresponding lock is set (those freeze on first report, per CLAUDE.md §5).
   app.post("/api/admin/update-lab", (req, res) => {
-    const { secret, labId, labName, cliaNumber, accCap, accTjc, accCola, accAabb, accIso, timeZone, isDemo, isRepository } = req.body || {};
+    const { secret, labId, labName, cliaNumber, accCap, accTjc, accCola, accAabb, accIso, timeZone, isDemo, isRepository, isPractice } = req.body || {};
     if (secret !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
     if (!labId) return res.status(400).json({ error: "labId required" });
 
@@ -3411,6 +3412,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
     if (isDemo !== undefined)  { updates.push("is_demo = ?");            params.push(isDemo ? 1 : 0); }
     if (isRepository !== undefined) { updates.push("is_repository = ?"); params.push(isRepository ? 1 : 0); }
+    // A system's practice lab (server/practiceLab.ts, Michael Q107 = 1).
+    if (isPractice !== undefined) { updates.push("is_practice = ?"); params.push(isPractice ? 1 : 0); }
 
     if (updates.length === 0) return res.status(400).json({ error: "Nothing to update" });
 
@@ -8109,6 +8112,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         l.time_zone,
         l.is_demo,
         l.is_repository,
+        COALESCE(l.is_practice, 0) AS is_practice,
         l.primary_regime,
         l.nys_permit_type,
         l.organization_id,
@@ -8138,7 +8142,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         -- Client labs group is real clients only.
         OR ((SELECT COALESCE(u.vls_support, 0) FROM users u WHERE u.id = ?) = 1 AND COALESCE(l.vls_support_access, 1) = 1 AND COALESCE(l.is_demo, 0) = 0 AND l.retired_at IS NULL)
       )
-      ORDER BY COALESCE(lm.is_primary_lab, 0) DESC, l.id ASC
+      ORDER BY COALESCE(l.is_practice, 0) DESC, COALESCE(lm.is_primary_lab, 0) DESC, l.id ASC
     `).all(req.userId, req.userId, req.userId, req.userId) as any[];
     // Which of those labs this user reaches only as Veritas support (no
     // membership, no org admin role): the switcher groups them as Client labs.
@@ -8206,6 +8210,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // Shared document/policy library lab (not a compliance site): excluded from
       // the readiness roll-up; the switcher labels it so it does not read as a lab.
       isRepository: !!m.is_repository,
+      // A system's practice lab (server/practiceLab.ts): listed first, a banner on every page, no email, left out of system views.
+      isPractice: Number(m.is_practice) === 1,
       // System/Organization entity (Phase 1). Null when the lab is standalone
       // (not in an org). The switcher groups labs by organizationId and shows
       // organizationName as the group header. Optional on the client for deploy
@@ -8521,10 +8527,20 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
         res.on("finish", () => recordVlsActivity(sqlite, labId, userId, req.method, labPath, res.statusCode));
       }
-      return vlsContext.run({ actingAs: "vls_support", labId, userId }, () => next());
+      return vlsContext.run({ actingAs: "vls_support", labId, userId }, () => practiceRun(req, res, labId, next));
     }
 
-    next();
+    practiceRun(req, res, labId, next);
+  }
+  // The practice lab (server/practiceLab.ts, Michael Q107 = 1): nobody is invited into it, and any email a request inside it
+  // would send is held.
+  const PRACTICE_INVITE_ROUTES = new Set(["POST /api/labs/:labId/members", "POST /api/labs/:labId/staff-portal-invites", "PATCH /api/labs/:labId/members/:memberId/email"]);
+  function practiceRun(req: any, res: any, labId: number, next: any) {
+    if (!isPracticeLab((db as any).$client, labId)) return next();
+    if (PRACTICE_INVITE_ROUTES.has(`${String(req.method).toUpperCase()} ${req.route?.path}`)) {
+      return res.status(403).json({ error: PRACTICE_NO_INVITES, code: "PRACTICE_LAB" });
+    }
+    return practiceContext.run({ labId }, () => next());
   }
 
   // An upload step (multer) finishes on the request stream's own events, outside the context

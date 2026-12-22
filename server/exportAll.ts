@@ -32,6 +32,7 @@ import { buildStudyPdf } from "./studyPdf";
 import { labToday, labTimeZoneOf } from "./dateLocal";
 import { slotRowsForExport } from "./verificationLinks";
 import { aboutRowHeight } from "./excelAboutRow";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 export const EXPORT_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const WEEKLY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -688,7 +689,7 @@ export async function runWeeklyExports(sqlite: any, base: string, opts: { timeou
   const labs = sqlite.prepare(`
     SELECT l.id, l.lab_name, l.owner_user_id, u.email
     FROM labs l JOIN users u ON u.id = l.owner_user_id
-    WHERE COALESCE(l.weekly_export_enabled, 0) = 1
+    WHERE COALESCE(l.weekly_export_enabled, 0) = 1 AND ${NOT_PRACTICE_L}
     ORDER BY l.id`).all() as any[];
   const mailer = await weeklyMailer();
   const result: WeeklyRunResult = { labs: labs.length, built: 0, emailed: 0, failed: [], noMailer: !mailer };
