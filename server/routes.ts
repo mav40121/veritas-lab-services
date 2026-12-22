@@ -30542,7 +30542,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         hireDate: schedCtx?.hire_date || null, accreditor: schedCtx?.accreditation_body || null,
         nys: staffLabIsNys(sqlite, schedCtx), annualMonth: Number(schedCtx?.competency_annual_month) || null,
       }, today);
-      const qualified = methodSignerOptions(signerCandidates, complexity, inst.category || null, empId);
+      // REQ-201 (Q101 = 1): a high method that also runs moderate tests takes a delegated GS only with TC or TS for its specialty.
+      const qualified = methodSignerOptions(signerCandidates, complexity, inst.category || null, empId, observerKindOf(inst.id) === "mixed");
       // B20: the assessors assigned for this method, each with their standing today (an assigned assessor who left the lab or whose
       // delegation ended reads inactive and can't sign), and the "Signed by" list narrowed to them and the director or designee.
       const assignedIds = assessorIdsForMethod(assessorRows, inst.memberIds);
@@ -30684,7 +30685,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // B16a: the person's training checklist on each method, and who may sign it as trainer (the method's evaluator rule, qualification
     // only; the person can't train themselves).
     const trainingOf = methodTrainingForPerson(sqlite, labId, empId);
-    const trainerIdsFor = (ts: any): number[] => methodSignerOptions(signerCandidates, ts.complexity, ts.department || null, empId)
+    const trainerIdsFor = (ts: any): number[] => methodSignerOptions(signerCandidates, ts.complexity, ts.department || null, empId, ts.observerKind === "mixed")
       .filter((o) => o.eligible && o.staffEmployeeId != null).map((o) => Number(o.staffEmployeeId));
     return {
       employee: { id: emp.id, name: `${emp.first_name || ""} ${emp.last_name || ""}`.trim(), title: emp.title || null, complexity: emp.highest_complexity || cLabel(0), hireDate: schedCtx?.hire_date || null },
@@ -31603,12 +31604,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   const assessorMethods = (view: any, candidates: SignerCandidate[]) => {
     const methods = (view.testSystems as any[]).map((ts) => ({
       instrumentId: Number(ts.instrumentId), name: String(ts.instrumentName), complexity: ts.complexity, department: ts.department || null,
+      mixed: ts.observerKind === "mixed",
       memberIds: ts.groupMembers?.length ? ts.groupMembers.map((m: any) => Number(m.id)) : [Number(ts.instrumentId)],
     }));
     // Who qualifies today for each method, before any assignment narrows it.
     const qualified = new Map<number, Map<number, any>>();
     for (const m of methods) {
-      const opts = methodSignerOptions(candidates, m.complexity, m.department, Number(view.employee.id)).filter((o) => o.staffEmployeeId != null);
+      const opts = methodSignerOptions(candidates, m.complexity, m.department, Number(view.employee.id), m.mixed).filter((o) => o.staffEmployeeId != null);
       qualified.set(m.instrumentId, new Map(opts.map((o) => [Number(o.staffEmployeeId), o])));
     }
     return { methods, qualified };
@@ -46444,7 +46446,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerCompetencyTrainingRoutes(app, {
     authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess, hasModuleEditAccess,
     employeeView: assembleEmployeeCompetencyView,
-    trainerOptions: (sqlite, labId, empId, complexity, department) => methodSignerOptions(loadCompetencySignerCandidates(sqlite, labId), complexity, department, empId),
+    trainerOptions: (sqlite, labId, empId, complexity, department, mixed) => methodSignerOptions(loadCompetencySignerCandidates(sqlite, labId), complexity, department, empId, mixed),
   });
 
   // VeritaLab CLIA site registry (/api/labs/:labId/veritalab/registry/*, /api/veritalab/sites-overview; St. Charles REQ-072)

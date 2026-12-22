@@ -22,7 +22,8 @@
 // may not. An observation covers the whole method, so a delegated GS observes a method only when its active tests are all
 // high complexity (waived tests too, which a GS may assess). A method that also runs a moderate test, or a test with no
 // complexity set, is "mixed" and needs an LD, TC or TS. methodObserverKind is the one test; every save, the person page,
-// the to-sign list and the signature read it.
+// the to-sign list and the signature read it, and so does the method sign-off (Q101 = 1; shared/competencySignoff.ts: a
+// delegated GS signs a mixed method only with TC or TS for its specialty).
 
 import { loadInstrumentGroups } from "./competencyMethodClock";
 import { normInitials, observerForms, matchObserver } from "@shared/competencyObserver";

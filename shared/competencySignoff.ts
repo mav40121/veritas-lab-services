@@ -9,6 +9,10 @@
 //   High method: a technical supervisor for that specialty (493.1451(b)(8)), a general supervisor the director or TS
 //     delegated it to in a signed Letter of Delegation (493.1463(b)(4)), or the laboratory director (493.1445(a)).
 //   Waived method: a general supervisor, technical consultant, technical supervisor or the laboratory director.
+//   Mixed method (REQ-201, Michael Q101 = 1, 2026-12-21): a high method that also runs a moderate test, or a test with no
+//     complexity set (server/competencyObserver.ts methodObserverKind "mixed"). High doesn't cover moderate: whoever assesses
+//     the moderate tests must meet the TC qualifications (493.1413(b)(8)), so a delegated general supervisor signs it only
+//     when they also hold TC or TS for its specialty. A TS for the specialty and the laboratory director sign as before.
 // Roles come from VeritaStaff (staff_roles, the CMS-209 roles). A TC/TS role scoped to specialties covers a method only
 // when the method's department maps to one of them. An entire-lab role, a role with no specialty set, or a department
 // that is not one CMS specialty (Point of Care, Manual Procedures, Molecular, ...) is not restricted.
@@ -89,7 +93,8 @@ export function normalizeComplexity(c: string | null | undefined): MethodComplex
 }
 
 // One person's standing for one method: the role they would sign under, or why they cannot.
-export function signerOptionFor(c: SignerCandidate, complexityIn: string | null | undefined, department: string | null | undefined): SignerOption | null {
+// mixed: the method is high and also runs moderate tests (see the header); only read on a high method.
+export function signerOptionFor(c: SignerCandidate, complexityIn: string | null | undefined, department: string | null | undefined, mixed = false): SignerOption | null {
   const complexity = normalizeComplexity(complexityIn);
   const specs = cmsSpecialtiesForDepartment(department);
   const has = (role: SignerRoleCode) => c.roles.some((r) => String(r.role).toUpperCase() === role);
@@ -105,9 +110,10 @@ export function signerOptionFor(c: SignerCandidate, complexityIn: string | null 
   }
   if (complexity === "HIGH") {
     if (holdsRoleFor(c.roles, "TS", specs)) return ok("TS");
-    if (has("GS") && c.gsCompetencyDelegated) return ok("GS");
+    if (has("GS") && c.gsCompetencyDelegated && (!mixed || holdsRoleFor(c.roles, "TC", specs))) return ok("GS");
     if (isLD) return ok("LD");
     if (has("TS")) return no("TS", `Technical supervisor for ${specialtyList(c.roles, "TS") || "other specialties"}, not ${dept}`);
+    if (has("GS") && c.gsCompetencyDelegated) return no("GS", MIXED_METHOD_SIGNER);
     if (has("GS")) return no("GS", "General supervisor without a signed delegation for competency");
     return no("TC", "Technical consultant: high complexity needs a technical supervisor");
   }
@@ -126,14 +132,17 @@ export function signerOptionFor(c: SignerCandidate, complexityIn: string | null 
   return no(has("GS") ? "GS" : has("TS") ? "TS" : "TC", "Complexity is not set for this instrument in VeritaMap");
 }
 
+/** Why a delegated general supervisor doesn't sign a mixed method: the "Signed by" list's reason and the sign route's refusal. */
+export const MIXED_METHOD_SIGNER = "General supervisor delegated for competency: this method also runs moderate complexity tests, which need a technical consultant or supervisor for its specialty";
+
 const ROLE_ORDER: Record<string, number> = { TS: 0, TC: 0, GS: 1, LD: 2 };
 
 // The "Signed by" list for one method: eligible people first (the role the method calls for, then GS, then the
 // director), then the ineligible supervisors greyed out with the reason. The person being assessed never signs their
 // own competency (Michael Q163 = 1, 2026-10-13), whatever roles they hold.
-export function methodSignerOptions(candidates: SignerCandidate[], complexity: string | null | undefined, department: string | null | undefined, assessedStaffEmployeeId?: number | null): SignerOption[] {
+export function methodSignerOptions(candidates: SignerCandidate[], complexity: string | null | undefined, department: string | null | undefined, assessedStaffEmployeeId?: number | null, mixed = false): SignerOption[] {
   const opts = candidates.map((c) => {
-    const o = signerOptionFor(c, complexity, department);
+    const o = signerOptionFor(c, complexity, department, mixed);
     if (o && assessedStaffEmployeeId != null && c.staffEmployeeId === assessedStaffEmployeeId) return { ...o, eligible: false, reason: "Cannot sign their own competency" };
     return o;
   }).filter((o): o is SignerOption => !!o);
