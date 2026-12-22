@@ -1009,7 +1009,7 @@ import { clepRef, clepShownFor, clepColumnLabel, clepNote } from "../shared/clep
 // NYS PR 2: VeritaPolicy's master-list CLEP citations (NYS-CLEP laboratories only, pending review until signed off).
 import { policyClepShown, CLEP_CITATION_COLUMN } from "./veritapolicyTracker";
 import { exportAllPlanBypass, exportAllMiddleware } from "./exportAllContext";
-import { registerExportAllRoutes } from "./exportAll";
+import { registerExportAllRoutes, exportRowCounts } from "./exportAll";
 import { findBackfillItems, clearBackfillItems, summarizeByLab } from "./competencyBackfillCleanup";
 import { checkUploadForPhi, checkUploadedFileForPhi } from "./phiUploadCheck";
 import { noteUploadedVersionText } from "./policyVersionText";
@@ -3571,6 +3571,22 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // plan assigned but subscription_status left 'free'). Returns owner_user_id only,
   // never emails, so it carries no member PII. Built 2026-10-06. ADMIN_SECRET-gated
   // (x-admin-secret header or ?secret=).
+  // Rows each lab holds of its own and rows it shows only through its owner's account (server/exportAll.ts exportRowCounts),
+  // per table, counts only (Michael 2026-12-22: "Have you found and removed replicated data into the new labs?"). Read-only;
+  // header x-admin-secret only, so the secret never lands in a URL or a log. ?labIds=1,2,3 (up to 200).
+  app.get("/api/admin/lab-row-counts", (req: any, res) => {
+    const secret = req.headers["x-admin-secret"] as string | undefined;
+    if (!secret || secret !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
+    const ids = String(req.query.labIds || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (!ids.length || ids.length > 200 || !ids.every((x) => /^[1-9][0-9]*$/.test(x))) {
+      return res.status(400).json({ code: "BAD_LAB_IDS", error: "labIds: 1 to 200 lab ids, comma separated" });
+    }
+    const sqlite = (db as any).$client;
+    const labs = ids.map((x) => exportRowCounts(sqlite, Number(x)) ?? { labId: Number(x), missing: true });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ labs });
+  });
+
   app.get("/api/admin/labs-access-audit", (req: any, res) => {
     const secret = (req.headers["x-admin-secret"] || req.query.secret) as string | undefined;
     if (secret !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
