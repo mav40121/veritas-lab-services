@@ -10918,6 +10918,35 @@ try {
   ddGuard("supersedes_id", "supersedes_id INTEGER");
   ddGuard("revoked_at", "revoked_at TEXT");
   ddGuard("revoked_by_user_id", "revoked_by_user_id INTEGER");
+  // A letter the medical director signed on paper (REQ-201, Michael Q106 = 1, 2026-12-22; server/delegationPaperSignature.ts).
+  // signed_with: 'electronic' when the director signed in VeritaAssure, 'paper' when the owner or an admin recorded the paper
+  // signature; empty on letters signed before 2026-12-22 (electronic).
+  ddGuard("signed_with", "signed_with TEXT");
+  ddGuard("paper_signed_date", "paper_signed_date TEXT");
+  ddGuard("paper_location", "paper_location TEXT");
+  ddGuard("paper_entered_by_user_id", "paper_entered_by_user_id INTEGER");
+  ddGuard("paper_entered_by_name", "paper_entered_by_name TEXT");
+  ddGuard("paper_entered_at", "paper_entered_at TEXT");
+  // The scan of a paper-signed letter, bytes in the row (the equipment_files pattern). NEW DB TABLE RULE: guards below.
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS director_delegation_paper_scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    delegation_id INTEGER NOT NULL,
+    original_filename TEXT,
+    mime_type TEXT,
+    file_size INTEGER,
+    file_data BLOB,
+    uploaded_by_user_id INTEGER,
+    uploaded_at TEXT NOT NULL
+  )`);
+  const dpsCols = (sqlite.prepare("PRAGMA table_info(director_delegation_paper_scans)").all() as any[]).map((c: any) => c.name);
+  const dpsGuard = (name: string, decl: string) => { if (!dpsCols.includes(name)) { try { sqlite.exec(`ALTER TABLE director_delegation_paper_scans ADD COLUMN ${decl}`); } catch {} } };
+  dpsGuard("original_filename", "original_filename TEXT");
+  dpsGuard("mime_type", "mime_type TEXT");
+  dpsGuard("file_size", "file_size INTEGER");
+  dpsGuard("file_data", "file_data BLOB");
+  dpsGuard("uploaded_by_user_id", "uploaded_by_user_id INTEGER");
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_dd_paper_scans_letter ON director_delegation_paper_scans(lab_id, delegation_id)"); } catch {}
 }
 
 // Wave H PR H4 (2026-06-06). NEW DB TABLE RULE sentinel for

@@ -13,20 +13,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Plus, Download, Trash2, CheckCircle, Pencil, ShieldCheck } from "lucide-react";
+import { Plus, Download, Trash2, CheckCircle, Pencil, ShieldCheck, FileText } from "lucide-react";
 import { delegationComplexityLabel } from "@shared/delegationComplexityLabel";
+import { paperSignatureProblem, PAPER_NAME_MAX, PAPER_LOCATION_MAX } from "@shared/delegationPaperSignature";
 
 type CatalogItem = { key: string; label: string; group: string; positions: string[]; gate?: string };
 type Catalog = {
   positions: string[]; complexities: string[]; catalog: CatalogItem[]; isMedicalDirector: boolean;
   // 2026-10-08: the owner or an admin prepares letters; the medical director signs.
   canPrepare?: boolean; medicalDirectorEmail?: string | null; medicalDirectorIsMember?: boolean;
+  medicalDirectorName?: string | null;
 };
 type Letter = {
   id: number; delegate_name: string; position: string; complexity_scope: string;
   status: string; signed_name?: string | null; signed_at?: string | null;
   responsibilities: Record<string, boolean>;
+  // REQ-201 (Michael Q106 = 1): a letter recorded from the director's paper signature (server/delegationPaperSignature.ts).
+  signed_with?: string | null; paper_note?: string | null; paper_scan_id?: number | null;
 };
+
+// The lab's own calendar date in this browser, for the paper form's latest allowed date (the server checks the lab's date).
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 const POSITION_LABEL: Record<string, string> = {
   clinical_consultant: "Clinical Consultant",
@@ -73,6 +80,12 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
   const [editing, setEditing] = useState<Letter | null>(null);
   const [signTarget, setSignTarget] = useState<Letter | null>(null);
   const [signName, setSignName] = useState("");
+  // Enter a signature from paper.
+  const [paperTarget, setPaperTarget] = useState<Letter | null>(null);
+  const [pName, setPName] = useState("");
+  const [pDate, setPDate] = useState("");
+  const [pLocation, setPLocation] = useState("");
+  const [pFile, setPFile] = useState<File | null>(null);
 
   const [fName, setFName] = useState("");
   const [fPos, setFPos] = useState("technical_supervisor");
@@ -101,6 +114,38 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
     onSuccess: () => { setSignTarget(null); setSignName(""); invalidate(); toast({ title: "Letter signed and active" }); },
     onError: (e: any) => toast({ title: "Sign failed", description: String(e?.message || e), variant: "destructive" }),
   });
+
+  const openPaper = (l: Letter) => { setPName(catalogQ.data?.medicalDirectorName || ""); setPDate(""); setPLocation(""); setPFile(null); setPaperTarget(l); };
+  const paperProblem = paperSignatureProblem({ signedName: pName, signedDate: pDate, paperLocation: pLocation }, todayIso());
+  const paperMut = useMutation({
+    mutationFn: async () => {
+      const fd = new FormData();
+      fd.append("signedName", pName.trim());
+      fd.append("signedDate", pDate);
+      fd.append("paperLocation", pLocation.trim());
+      if (pFile) fd.append("file", pFile);
+      const r = await fetch(`${base}/${paperTarget!.id}/paper-signature`, { method: "POST", headers: authHeaders(), body: fd });
+      if (!r.ok) throw new Error(await responseErrorText(r));
+      return r.json();
+    },
+    onSuccess: (j: any) => {
+      setPaperTarget(null); invalidate();
+      toast({ title: "Paper signature recorded; the letter is active", description: j?.phiWarning || undefined });
+    },
+    onError: (e: any) => toast({ title: "Not recorded", description: String(e?.message || e), variant: "destructive" }),
+  });
+
+  const downloadScan = async (l: Letter) => {
+    if (!base) return;
+    const r = await fetch(`${base}/${l.id}/paper-scan`, { headers: authHeaders() });
+    if (!r.ok) { toast({ title: "Scan not available", variant: "destructive" }); return; }
+    const blob = await r.blob();
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const ext = blob.type === "application/pdf" ? "pdf" : blob.type === "image/png" ? "png" : "jpg";
+    a.href = u; a.download = `Signed-letter-${l.delegate_name.replace(/[^a-z0-9]+/gi, "-").slice(0, 40)}.${ext}`;
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u);
+  };
 
   const discardMut = useMutation({
     mutationFn: async (id: number) => { const r = await fetch(`${base}/${id}`, { method: "DELETE", headers: authHeaders() }); if (!r.ok) throw new Error(await responseErrorText(r)); return r.json(); },
@@ -185,7 +230,13 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
                   <TableCell className="text-center">{onCount}</TableCell>
                   <TableCell>
                     {statusBadge(l.status)}
-                    {l.signed_at && <div className="text-xs text-muted-foreground mt-0.5">by {l.signed_name}</div>}
+                    {l.signed_at && <div className="text-xs text-muted-foreground mt-0.5">by {l.signed_name}{l.signed_with === "paper" ? " (on paper)" : ""}</div>}
+                    {l.paper_note && (
+                      <div className="text-xs text-muted-foreground mt-0.5 max-w-xs whitespace-normal" data-testid={`delegation-paper-note-${l.id}`}>
+                        {l.paper_note}
+                        {l.paper_scan_id ? <> <button type="button" className="underline text-primary" onClick={() => downloadScan(l)} data-testid={`delegation-paper-scan-${l.id}`}>Scan of the signed letter</button></> : null}
+                      </div>
+                    )}
                     {l.status === "draft" && (
                       <div className="text-xs mt-0.5 text-amber-700 dark:text-amber-400" data-testid={`delegation-awaiting-${l.id}`}>
                         {isMd ? "Ready for your signature" : "Waiting for the medical director to sign"}
@@ -201,6 +252,7 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
                       </ConfirmDialog>
                     )}
                     {isMd && l.status === "draft" && <Button variant="ghost" size="sm" title="Sign" onClick={() => { setSignName(""); setSignTarget(l); }} data-testid={`sign-delegation-${l.id}`}><CheckCircle size={15} className="text-green-600" /></Button>}
+                    {canPrepare && l.status === "draft" && <Button variant="ghost" size="sm" title="Enter a signature from paper" onClick={() => openPaper(l)} data-testid={`paper-sign-delegation-${l.id}`}><FileText size={15} /></Button>}
                     {isMd && l.status === "active" && (
                       <ConfirmDialog title="Revoke this letter?" message={`This revokes the delegation to ${l.delegate_name}. They can no longer act under it, and a new letter is required to restore it.`} confirmLabel="Revoke" onConfirm={() => revokeMut.mutate(l.id)}>
                         <Button variant="ghost" size="sm" title="Revoke"><Trash2 size={15} className="text-destructive" /></Button>
@@ -262,6 +314,33 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
             <Button onClick={() => saveMut.mutate()} disabled={!fName.trim() || saveMut.isPending} data-testid="save-delegation">{editing ? "Save draft" : "Create draft"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Enter a signature from paper */}
+      <Dialog open={!!paperTarget} onOpenChange={(o) => { if (!o) setPaperTarget(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Enter a signature from paper</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            For a medical director who signed the letter for{" "}
+            <span className="font-medium text-foreground">{paperTarget?.delegate_name}</span> on paper. This records their signature as it is on
+            the paper letter and makes the letter active. The Delegations tab and the printed letter will say it was signed on paper,
+            where the original is kept, and that you entered it. Keep the signed original where you say it is.
+          </p>
+          <div className="space-y-3 mt-2">
+            <div><Label>Medical director's name, as signed</Label><Input value={pName} maxLength={PAPER_NAME_MAX} onChange={(e) => setPName(e.target.value)} placeholder="Dr. Jane Director, MD" data-testid="paper-sign-name" /></div>
+            <div><Label>Date signed on the paper letter</Label><Input type="date" value={pDate} max={todayIso()} onChange={(e) => setPDate(e.target.value)} data-testid="paper-sign-date" /></div>
+            <div><Label>Where the signed original is kept</Label><Input value={pLocation} maxLength={PAPER_LOCATION_MAX} onChange={(e) => setPLocation(e.target.value)} placeholder="e.g. Laboratory office, delegation binder" data-testid="paper-sign-location" /></div>
+            <div>
+              <Label>Scan of the signed letter (optional, PDF or image, up to 10 MB)</Label>
+              <Input type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setPFile(e.target.files?.[0] || null)} data-testid="paper-sign-file" />
+            </div>
+            {pName && pDate && pLocation && paperProblem && <div className="text-xs text-destructive" data-testid="paper-sign-problem">{paperProblem.error}</div>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPaperTarget(null)}>Cancel</Button>
+            <Button onClick={() => paperMut.mutate()} disabled={!!paperProblem || paperMut.isPending} data-testid="paper-sign-confirm">Record signature</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
