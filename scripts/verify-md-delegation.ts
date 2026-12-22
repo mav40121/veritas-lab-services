@@ -82,7 +82,7 @@ async function main() {
 
   // Sign (MD only).
   check("non-MD sign -> 403", (await call("POST", `/api/labs/${LAB}/director-delegations/${id}/sign`, "owner", {})).status === 403);
-  const signRes = await call("POST", `/api/labs/${LAB}/director-delegations/${id}/sign`, "md", { signed_name: "Dr QA Director, MD" });
+  const signRes = await call("POST", `/api/labs/${LAB}/director-delegations/${id}/sign`, "md", { signed_name: "Dr QA Director, MD", competency_attested: true });
   check("MD sign -> 200", signRes.status === 200);
   const signed = await (await call("GET", `/api/labs/${LAB}/director-delegations`, "md")).json();
   const srow = signed.find((r: any) => r.id === id);

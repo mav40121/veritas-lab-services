@@ -16,6 +16,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Plus, Download, Trash2, CheckCircle, Pencil, ShieldCheck, FileText } from "lucide-react";
 import { delegationComplexityLabel } from "@shared/delegationComplexityLabel";
 import { paperSignatureProblem, PAPER_NAME_MAX, PAPER_LOCATION_MAX } from "@shared/delegationPaperSignature";
+import { competencyAttestationText, attestedNote } from "@shared/delegationCompetencyAttestation";
 
 type CatalogItem = { key: string; label: string; group: string; positions: string[]; gate?: string };
 type Catalog = {
@@ -30,6 +31,8 @@ type Letter = {
   responsibilities: Record<string, boolean>;
   // REQ-201 (Michael Q106 = 1): a letter recorded from the director's paper signature (server/delegationPaperSignature.ts).
   signed_with?: string | null; paper_note?: string | null; paper_scan_id?: number | null;
+  // The director's competency attestation (Michael Q111 = 1): when, and the sentence as attested.
+  competency_attested_at?: string | null; competency_attestation?: string | null;
 };
 
 // The lab's own calendar date in this browser, for the paper form's latest allowed date (the server checks the lab's date).
@@ -80,12 +83,14 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
   const [editing, setEditing] = useState<Letter | null>(null);
   const [signTarget, setSignTarget] = useState<Letter | null>(null);
   const [signName, setSignName] = useState("");
+  const [signAttest, setSignAttest] = useState(false);
   // Enter a signature from paper.
   const [paperTarget, setPaperTarget] = useState<Letter | null>(null);
   const [pName, setPName] = useState("");
   const [pDate, setPDate] = useState("");
   const [pLocation, setPLocation] = useState("");
   const [pFile, setPFile] = useState<File | null>(null);
+  const [pAttest, setPAttest] = useState(false);
 
   const [fName, setFName] = useState("");
   const [fPos, setFPos] = useState("technical_supervisor");
@@ -110,12 +115,12 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
   });
 
   const signMut = useMutation({
-    mutationFn: async () => { const r = await fetch(`${base}/${signTarget!.id}/sign`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ signed_name: signName.trim() }) }); if (!r.ok) throw new Error(await responseErrorText(r)); return r.json(); },
-    onSuccess: () => { setSignTarget(null); setSignName(""); invalidate(); toast({ title: "Letter signed and active" }); },
+    mutationFn: async () => { const r = await fetch(`${base}/${signTarget!.id}/sign`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ signed_name: signName.trim(), competency_attested: signAttest }) }); if (!r.ok) throw new Error(await responseErrorText(r)); return r.json(); },
+    onSuccess: () => { setSignTarget(null); setSignName(""); setSignAttest(false); invalidate(); toast({ title: "Letter signed and active" }); },
     onError: (e: any) => toast({ title: "Sign failed", description: String(e?.message || e), variant: "destructive" }),
   });
 
-  const openPaper = (l: Letter) => { setPName(catalogQ.data?.medicalDirectorName || ""); setPDate(""); setPLocation(""); setPFile(null); setPaperTarget(l); };
+  const openPaper = (l: Letter) => { setPName(catalogQ.data?.medicalDirectorName || ""); setPDate(""); setPLocation(""); setPFile(null); setPAttest(false); setPaperTarget(l); };
   const paperProblem = paperSignatureProblem({ signedName: pName, signedDate: pDate, paperLocation: pLocation }, todayIso());
   const paperMut = useMutation({
     mutationFn: async () => {
@@ -123,6 +128,7 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
       fd.append("signedName", pName.trim());
       fd.append("signedDate", pDate);
       fd.append("paperLocation", pLocation.trim());
+      fd.append("competencyAttested", pAttest ? "true" : "false");
       if (pFile) fd.append("file", pFile);
       const r = await fetch(`${base}/${paperTarget!.id}/paper-signature`, { method: "POST", headers: authHeaders(), body: fd });
       if (!r.ok) throw new Error(await responseErrorText(r));
@@ -231,6 +237,7 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
                   <TableCell>
                     {statusBadge(l.status)}
                     {l.signed_at && <div className="text-xs text-muted-foreground mt-0.5">by {l.signed_name}{l.signed_with === "paper" ? " (on paper)" : ""}</div>}
+                    {l.competency_attested_at && <div className="text-xs text-muted-foreground mt-0.5" data-testid={`delegation-attested-${l.id}`}>{attestedNote(l.signed_with === "paper")}</div>}
                     {l.paper_note && (
                       <div className="text-xs text-muted-foreground mt-0.5 max-w-xs whitespace-normal" data-testid={`delegation-paper-note-${l.id}`}>
                         {l.paper_note}
@@ -251,7 +258,7 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
                         <Button variant="ghost" size="sm" title="Discard draft" data-testid={`discard-delegation-${l.id}`}><Trash2 size={15} className="text-muted-foreground" /></Button>
                       </ConfirmDialog>
                     )}
-                    {isMd && l.status === "draft" && <Button variant="ghost" size="sm" title="Sign" onClick={() => { setSignName(""); setSignTarget(l); }} data-testid={`sign-delegation-${l.id}`}><CheckCircle size={15} className="text-green-600" /></Button>}
+                    {isMd && l.status === "draft" && <Button variant="ghost" size="sm" title="Sign" onClick={() => { setSignName(""); setSignAttest(false); setSignTarget(l); }} data-testid={`sign-delegation-${l.id}`}><CheckCircle size={15} className="text-green-600" /></Button>}
                     {canPrepare && l.status === "draft" && <Button variant="ghost" size="sm" title="Enter a signature from paper" onClick={() => openPaper(l)} data-testid={`paper-sign-delegation-${l.id}`}><FileText size={15} /></Button>}
                     {isMd && l.status === "active" && (
                       <ConfirmDialog title="Revoke this letter?" message={`This revokes the delegation to ${l.delegate_name}. They can no longer act under it, and a new letter is required to restore it.`} confirmLabel="Revoke" onConfirm={() => revokeMut.mutate(l.id)}>
@@ -332,6 +339,10 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
             <div><Label>Medical director's name, as signed</Label><Input value={pName} maxLength={PAPER_NAME_MAX} onChange={(e) => setPName(e.target.value)} placeholder="Dr. Jane Director, MD" data-testid="paper-sign-name" /></div>
             <div><Label>Date signed on the paper letter</Label><Input type="date" value={pDate} max={todayIso()} onChange={(e) => setPDate(e.target.value)} data-testid="paper-sign-date" /></div>
             <div><Label>Where the signed original is kept</Label><Input value={pLocation} maxLength={PAPER_LOCATION_MAX} onChange={(e) => setPLocation(e.target.value)} placeholder="e.g. Laboratory office, delegation binder" data-testid="paper-sign-location" /></div>
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox className="mt-0.5" checked={pAttest} onCheckedChange={(c) => setPAttest(!!c)} data-testid="paper-sign-attest" />
+              <span>The medical director also checked the competency attestation on the paper letter: "{competencyAttestationText(paperTarget?.delegate_name || "")}"</span>
+            </label>
             <div>
               <Label>Scan of the signed letter (optional, PDF or image, up to 10 MB)</Label>
               <Input type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setPFile(e.target.files?.[0] || null)} data-testid="paper-sign-file" />
@@ -354,9 +365,13 @@ export function LettersOfDelegation({ activeLabId }: { activeLabId: number | nul
             <span className="font-medium text-foreground">{signTarget?.delegate_name}</span>. This records your electronic signature and activates the letter.
           </p>
           <div className="mt-3"><Label>Type your full name to sign</Label><Input value={signName} onChange={(e) => setSignName(e.target.value)} placeholder="Dr. Jane Director, MD" data-testid="sign-name" /></div>
+          <label className="mt-3 flex items-start gap-2 text-sm" data-testid="sign-attest-label">
+            <Checkbox className="mt-0.5" checked={signAttest} onCheckedChange={(c) => setSignAttest(!!c)} data-testid="sign-attest" />
+            <span>{competencyAttestationText(signTarget?.delegate_name || "")}</span>
+          </label>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSignTarget(null)}>Cancel</Button>
-            <Button onClick={() => signMut.mutate()} disabled={!signName.trim() || signMut.isPending} data-testid="confirm-sign">Sign</Button>
+            <Button onClick={() => signMut.mutate()} disabled={!signName.trim() || !signAttest || signMut.isPending} data-testid="confirm-sign">Sign</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

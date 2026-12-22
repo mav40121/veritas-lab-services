@@ -16,6 +16,7 @@ import { canonicalFormatFromMimeAndName, DOC_MIME } from "./veritapolicyApproval
 import { checkUploadedFileForPhi } from "./phiUploadCheck";
 import { labLocalDate, labTimeZoneById, labToday } from "./dateLocal";
 import { paperSignatureNote, paperSignatureProblem } from "@shared/delegationPaperSignature";
+import { competencyAttestationText, attestedFlag } from "@shared/delegationCompetencyAttestation";
 
 export const PAPER_SCAN_MAX_MB = 10;
 const SCAN_FORMATS = new Set(["pdf", "png", "jpg"]);
@@ -78,6 +79,9 @@ export function registerDelegationPaperSignatureRoutes(app: any, db: any, deps: 
     const signedName = String(b.signedName).replace(/\s+/g, " ").trim();
     const signedDay = String(b.signedDate).trim();
     const location = String(b.paperLocation).replace(/\s+/g, " ").trim();
+    // Q111 = 1: whether the director checked the competency attestation on the paper letter; optional, since letters signed on
+    // paper before it existed have no box. Recorded as of the paper's date, with the sentence.
+    const paperAttested = attestedFlag(b.competencyAttested);
     const me = sqlite().prepare("SELECT name, email FROM users WHERE id = ?").get(req.userId) as any;
     const enteredBy = String(me?.name || me?.email || "the laboratory").trim();
     const now = new Date().toISOString();
@@ -90,12 +94,14 @@ export function registerDelegationPaperSignatureRoutes(app: any, db: any, deps: 
       }
       sqlite().prepare(
         `UPDATE director_delegations SET status = 'active', signed_by_user_id = NULL, signed_name = ?, signed_at = ?, signed_with = 'paper',
-           paper_signed_date = ?, paper_location = ?, paper_entered_by_user_id = ?, paper_entered_by_name = ?, paper_entered_at = ?, updated_at = ?
+           paper_signed_date = ?, paper_location = ?, paper_entered_by_user_id = ?, paper_entered_by_name = ?, paper_entered_at = ?,
+           competency_attested_at = ?, competency_attestation = ?, updated_at = ?
          WHERE id = ? AND lab_id = ? AND status = 'draft'`
-      ).run(signedName, `${signedDay}T12:00:00.000Z`, signedDay, location, req.userId, enteredBy, now, now, row.id, labId);
+      ).run(signedName, `${signedDay}T12:00:00.000Z`, signedDay, location, req.userId, enteredBy, now,
+        paperAttested ? signedDay : null, paperAttested ? competencyAttestationText(String(row.delegate_name || "")) : null, now, row.id, labId);
     })();
     deps.audit(labId, req.userId, "sign_paper",
-      `recorded the paper signature of ${signedName} dated ${signedDay} on letter #${row.id} for ${row.delegate_name}; original kept at ${location}; scan ${scanId ? `#${scanId}` : "none"}`);
+      `recorded the paper signature of ${signedName} dated ${signedDay} on letter #${row.id} for ${row.delegate_name}; original kept at ${location}; scan ${scanId ? `#${scanId}` : "none"}; competency attestation checked on the paper: ${paperAttested ? "yes" : "no"}`);
     const phiWarning = req.file?.buffer?.length ? (await checkUploadedFileForPhi(req.file)).message : null;
     const after = sqlite().prepare("SELECT * FROM director_delegations WHERE id = ?").get(row.id) as any;
     res.json({ ok: true, letter: { ...after, paper_note: paperNoteFor(sqlite(), after), paper_scan_id: scanId }, phiWarning });

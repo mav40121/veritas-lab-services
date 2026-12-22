@@ -99,6 +99,7 @@ await browser.close();
 check("medical director sees 'Ready for your signature'", (await page.getByTestId(`delegation-awaiting-${gus.id}`).innerText()).includes("Ready for your signature"));
 await page.getByTestId(`sign-delegation-${gus.id}`).click();
 await page.getByRole("dialog").locator("input").first().fill("Mia Director, MD");
+await page.getByTestId("sign-attest").click();
 await page.getByTestId("confirm-sign").click();
 await page.waitForTimeout(1200);
 const signed = (await call("GET", base, undefined, owner.token)).body.find((l) => l.id === gus.id);

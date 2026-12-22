@@ -99,7 +99,7 @@ async function main() {
   // MD creates + signs two delegations: TS (qc_period_cosign + finding_closure, high) and TC (qc_period_cosign, moderate).
   const makeDelegation = async (delegateUser: number, name: string, position: string, complexity: string, resp: any) => {
     const c = await (await call("POST", `/api/labs/${LAB}/director-delegations`, "md", { delegate_name: name, delegate_user_id: delegateUser, position, complexity_scope: complexity, responsibilities: resp })).json();
-    const s = await call("POST", `/api/labs/${LAB}/director-delegations/${c.id}/sign`, "md", { signed_name: "Dr Director, MD" });
+    const s = await call("POST", `/api/labs/${LAB}/director-delegations/${c.id}/sign`, "md", { signed_name: "Dr Director, MD", competency_attested: true });
     return s.status === 200;
   };
   check("seed: TS delegation signed", await makeDelegation(tsId, "Terry Supervisor", "technical_supervisor", "high", { qc_period_cosign: true, finding_closure: true }));
