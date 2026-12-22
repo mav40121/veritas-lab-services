@@ -26,6 +26,7 @@ import { LegacyWorkspaceRedirect } from "@/components/LegacyWorkspaceRedirect";
 import { NavBar } from "@/components/NavBar";
 import { SubscriptionBanner } from "@/components/SubscriptionBanner";
 import { DemoLabBanner } from "@/components/DemoLabBanner";
+import { PracticeLabBanner } from "@/components/PracticeLabBanner";
 import { SubscriptionModal } from "@/components/SubscriptionModal";
 import { StudyCreditsModal } from "@/components/StudyCreditsModal";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
@@ -451,6 +452,7 @@ function AppContent() {
       <CanonicalUpdater />
       <NavBar />
       {!isStockHost() && !onPublicMarketingPath && <DemoLabBanner />}
+      {!isStockHost() && !onPublicMarketingPath && <PracticeLabBanner />}
       {!isStockHost() && !onPublicMarketingPath && <SubscriptionBanner />}
       {!isStockHost() && !onPublicMarketingPath && <OnboardingBanner />}
       {!onPublicMarketingPath && <LabInviteBanner />}

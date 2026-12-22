@@ -18,6 +18,7 @@
 // information (detectPhi), the rule every other free text in the app follows. Every change writes one audit_log row
 // (module "account", entity rollup_group).
 import { detectPhi } from "@shared/phiPatterns";
+import { NOT_PRACTICE, NOT_PRACTICE_L } from "./practiceLab";
 
 export const ROLLUP_GROUP_KINDS = ["region", "consultant", "other"] as const;
 export type RollupGroupKind = (typeof ROLLUP_GROUP_KINDS)[number];
@@ -57,7 +58,7 @@ export function rollupLabsFor(sqlite: any, userId: number): RollupLabRow[] {
     `SELECT l.id, l.lab_name, l.clia_number, l.time_zone, l.plan, l.organization_id, o.name AS organization_name, o.plan AS organization_plan,
             l.is_trial, l.subscription_expires_at
        FROM labs l LEFT JOIN organizations o ON o.id = l.organization_id
-      WHERE (l.is_repository IS NULL OR l.is_repository = 0)
+      WHERE (l.is_repository IS NULL OR l.is_repository = 0) AND ${NOT_PRACTICE_L}
         AND (EXISTS (SELECT 1 FROM lab_members m WHERE m.lab_id = l.id AND m.user_id = ? AND m.status = 'active')
              OR l.organization_id IN (SELECT om.organization_id FROM organization_members om
                                        WHERE om.user_id = ? AND om.status = 'active' AND om.org_role IN ${ORG_ADMIN_ROLES}))
@@ -92,10 +93,10 @@ export function managedOrganizations(sqlite: any, userId: number): { id: number;
 /** Labs a group in this scope may hold, before the reader's own view is applied. */
 function scopeLabIds(sqlite: any, scope: { organizationId: number | null; ownerUserId: number | null }): Set<number> {
   const rows = scope.organizationId != null
-    ? sqlite.prepare("SELECT id FROM labs WHERE organization_id = ? AND (is_repository IS NULL OR is_repository = 0)").all(scope.organizationId)
+    ? sqlite.prepare(`SELECT id FROM labs WHERE organization_id = ? AND (is_repository IS NULL OR is_repository = 0) AND ${NOT_PRACTICE}`).all(scope.organizationId)
     : sqlite.prepare(
         `SELECT l.id FROM lab_members m JOIN labs l ON l.id = m.lab_id
-          WHERE m.user_id = ? AND m.status = 'active' AND (l.is_repository IS NULL OR l.is_repository = 0)`
+          WHERE m.user_id = ? AND m.status = 'active' AND (l.is_repository IS NULL OR l.is_repository = 0) AND ${NOT_PRACTICE_L}`
       ).all(scope.ownerUserId);
   return new Set((rows as { id: number }[]).map((r) => r.id));
 }

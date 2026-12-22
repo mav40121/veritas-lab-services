@@ -13,6 +13,7 @@ import { db } from "./db";
 import { labToday, labTimeZoneById } from "./dateLocal";
 import { nextDue, daysUntilDateOnly, LIVE_SIGNOFF } from "./veritatrack";
 import { resolveLabGroup, type ResolvedGroup } from "./labGroups";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 // Approaching-reminder ladder (days before due). Filtered to <= the lab's
 // lead_days at decision time, so a 14-day lead uses [14,7,3,1].
@@ -128,7 +129,7 @@ export async function runVeritaTrackReminders(deps: { send?: (msg: { from: strin
 
   let configs: any[] = [];
   try {
-    configs = sqlite.prepare("SELECT * FROM veritatrack_reminder_config WHERE enabled = 1").all() as any[];
+    configs = sqlite.prepare(`SELECT * FROM veritatrack_reminder_config WHERE enabled = 1 AND ${NOT_PRACTICE_LAB_ID("lab_id")}`).all() as any[];
   } catch (err: any) {
     console.error("[veritatrack-reminder] Query failed:", err?.message || err);
     return summary;

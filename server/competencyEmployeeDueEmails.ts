@@ -34,6 +34,7 @@ import {
   DEFAULT_EMPLOYEE_DUE_LEAD_DAYS, EMPLOYEE_OVERDUE_REPEAT_DAYS, isEmployeeDueLeadDays,
   type EmployeeDueEmailReach, type EmployeeDueEmailSettings,
 } from "@shared/competencyEmployeeDueEmails";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 const DAY = 24 * 60 * 60 * 1000;
 const LOG_KIND = "employee";
@@ -217,7 +218,7 @@ export async function runEmployeeDueEmails(opts: { labId?: number; todayIso?: st
   try {
     labs = (sqlite.prepare(
       `SELECT id FROM labs
-        WHERE competency_employee_emails = 1 AND retired_at IS NULL
+        WHERE competency_employee_emails = 1 AND retired_at IS NULL AND ${NOT_PRACTICE}
           AND NOT (COALESCE(is_trial, 0) = 1 AND subscription_expires_at IS NOT NULL AND subscription_expires_at <= ?)
           ${opts.labId ? "AND id = ?" : ""}
         ORDER BY id`

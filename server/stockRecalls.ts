@@ -28,6 +28,7 @@ import {
 } from "./stockRecallLogic";
 import { labToday, labTimeZoneById, addLabDays } from "./dateLocal";
 import { TISSUE_STATE_LABELS, isOpenOnLog, type TissueState } from "../shared/tissueRules";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 // ── Mailer ────────────────────────────────────────────────────────────────
 export interface RecallMail {
@@ -732,7 +733,7 @@ export async function runRecallReminders(todayOverride?: string): Promise<{ chec
     if (!labDay.has(labId)) labDay.set(labId, labToday(labTimeZoneById(sqlite, labId)));
     return labDay.get(labId)!;
   };
-  const rows = (sqlite.prepare("SELECT * FROM stock_recalls WHERE status = 'open' AND due_date < ?").all(bound) as any[])
+  const rows = (sqlite.prepare(`SELECT * FROM stock_recalls WHERE status = 'open' AND due_date < ? AND ${NOT_PRACTICE_LAB_ID("lab_id")}`).all(bound) as any[])
     .filter((r) => r.due_date < (override ?? dayFor(r.lab_id)));
   const mailer = rows.length ? await getMailer() : null;
   for (const row of rows) {

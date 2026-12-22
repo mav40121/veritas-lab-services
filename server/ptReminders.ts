@@ -16,6 +16,7 @@ import { db } from "./db";
 import { decideTaskReminder } from "./veritatrackReminders";
 import { daysUntilDateOnly } from "./veritatrack";
 import { labToday, labTimeZoneById } from "./dateLocal";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 export interface PtReminderSummary {
   labs: number; eventsChecked: number; notifiable: number; emailsSent: number; skipped: number; errors: number;
@@ -38,7 +39,7 @@ export async function runPtReminders(): Promise<PtReminderSummary> {
 
   let configs: any[] = [];
   try {
-    configs = sqlite.prepare("SELECT * FROM pt_reminder_config WHERE enabled = 1").all() as any[];
+    configs = sqlite.prepare(`SELECT * FROM pt_reminder_config WHERE enabled = 1 AND ${NOT_PRACTICE_LAB_ID("lab_id")}`).all() as any[];
   } catch (err: any) {
     console.error("[pt-reminder] Query failed:", err?.message || err);
     return summary;

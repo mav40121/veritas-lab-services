@@ -9,6 +9,7 @@ import { vlsContext } from "./vlsSupport";
 import { findingTemplate } from "@shared/findingTypes";
 import { labToday, labTimeZoneById } from "./dateLocal";
 import { assignablePerson } from "./assignablePeople";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 export type AuditModule =
   | "veritamap"
@@ -293,6 +294,7 @@ export function findingReminderCandidates(sqlite: any): any[] {
     WHERE f.status NOT IN ('accepted', 'closed')
       AND f.due_date IS NOT NULL
       AND f.accreditor != 'COLA'
+      AND ${NOT_PRACTICE_L}
   `).all() as any[];
 }
 

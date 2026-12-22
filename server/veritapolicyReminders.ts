@@ -37,6 +37,7 @@ import { reminderDays, reminderTypeForDays } from "../shared/policyCarriedOver";
 import { db } from "./db";
 import { labToday, labTimeZoneById, labLocalDate } from "./dateLocal";
 import { writeAuditLog } from "./veritapolicyApproval";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 const FRONTEND_URL = process.env.FRONTEND_URL || "https://www.veritaslabservices.com";
 
@@ -64,7 +65,8 @@ export async function runPolicyReviewReminders(): Promise<{
          LEFT JOIN policy_carried_records c ON c.document_id = d.id
         WHERE d.archived_at IS NULL
           AND d.status = 'approved'
-          AND d.next_review_date IS NOT NULL`
+          AND d.next_review_date IS NOT NULL
+          AND ${NOT_PRACTICE_L}`
     )
     .all() as any[];
 

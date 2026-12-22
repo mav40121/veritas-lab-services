@@ -25,6 +25,7 @@ import { loadLabMethodClocks, type PersonMethodClock } from "./competencyMethodC
 import { nontechnicalReminderItems } from "./competencyNontechnicalDue";
 import { addMonthsIso } from "./competencySchedule";
 import { MILESTONE_LABEL, ANNUAL_MONTH_MAX_EARLIER_MONTHS } from "@shared/competencySignoff";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -592,7 +593,7 @@ export async function runCompetencyReminders(opts: { labId?: number; dryRun?: bo
   try {
     labIds = opts.labId
       ? [Number(opts.labId)]
-      : (sqlite.prepare("SELECT lab_id FROM competency_reminder_config WHERE enabled = 1").all() as any[]).map((r) => r.lab_id);
+      : (sqlite.prepare(`SELECT lab_id FROM competency_reminder_config WHERE enabled = 1 AND ${NOT_PRACTICE_LAB_ID("lab_id")}`).all() as any[]).map((r) => r.lab_id);
   } catch (err: any) {
     console.error("[competency-reminders] Query failed:", err?.message || err);
     return result;

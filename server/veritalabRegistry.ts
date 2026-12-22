@@ -14,6 +14,7 @@ import type { Express } from "express";
 import { db } from "./db";
 import { labLocalDate } from "./dateLocal";
 import { exportAllPlanBypass } from "./exportAllContext";
+import { NOT_PRACTICE_L } from "./practiceLab";
 
 // Same explicit plan allowlist as routes.ts hasLabCertAccess.
 function hasRegistryAccess(user: any, lab?: any): boolean {
@@ -237,7 +238,7 @@ export function registerVeritaLabRegistryRoutes(
     const labs = sqlite().prepare(
       `SELECT DISTINCT l.id, l.lab_name, l.clia_number, l.plan FROM labs l
          LEFT JOIN lab_members lm ON lm.lab_id = l.id AND lm.user_id = ? AND lm.status = 'active'
-        WHERE l.retired_at IS NULL AND (lm.id IS NOT NULL OR l.organization_id IN (
+        WHERE l.retired_at IS NULL AND ${NOT_PRACTICE_L} AND (lm.id IS NOT NULL OR l.organization_id IN (
           SELECT om.organization_id FROM organization_members om WHERE om.user_id = ? AND om.status = 'active' AND om.org_role IN ('org_owner', 'org_admin')))
         ORDER BY l.lab_name COLLATE NOCASE`
     ).all(req.userId, req.userId) as any[];

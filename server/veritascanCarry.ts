@@ -22,6 +22,7 @@ import { labRoleFromOrgRole, orgRoleForUserOnLab } from "./organizationRoles";
 import { AUTOMATIC_MARK_SOURCES, SCAN_STATUSES } from "./veritascanCounts";
 import { ensureScanRows, isCarriedPending, reviewCarried, scanActor, scanAuditOwner } from "./veritascanItems";
 import { exportAllPlanBypass } from "./exportAllContext";
+import { NOT_PRACTICE } from "./practiceLab";
 
 // Words an automatic mark, a study link, a coverage lapse or the mark correction wrote into notes (server/integrations.ts,
 // server/veritascanMarkCorrection.ts): not the lab's own.
@@ -110,7 +111,7 @@ export function registerVeritaScanCarryRoutes(app: Express, deps: Deps) {
     const here = labRow(req.scope.labId);
     if (req.scope.viaVlsSupport || here?.organization_id == null || !isSystemLeader(sqlite(), req.userId, req.scope.labId)) return res.json({ allowed: false, labs: [] });
     const labs = (sqlite().prepare(
-      "SELECT id, lab_name, plan, retired_at, is_trial, subscription_expires_at FROM labs WHERE organization_id = ? AND id <> ? AND (is_repository IS NULL OR is_repository = 0) ORDER BY lab_name COLLATE NOCASE, id"
+      `SELECT id, lab_name, plan, retired_at, is_trial, subscription_expires_at FROM labs WHERE organization_id = ? AND id <> ? AND (is_repository IS NULL OR is_repository = 0) AND ${NOT_PRACTICE} ORDER BY lab_name COLLATE NOCASE, id`
     ).all(here.organization_id, req.scope.labId) as any[])
       .filter((l) => labOpen(l) && hasModuleEditAccess(l.id, req.userId, "veritascan") && hasScanAccess(req.user, l))
       .map((l) => ({ id: l.id, name: l.lab_name || `Lab ${l.id}` }));

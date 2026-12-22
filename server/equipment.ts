@@ -47,6 +47,7 @@ import { planScheduleDue, scheduleStatus, type StepOutcome } from "../shared/equ
 import { activeSchedules, currentChecklist, ensurePrimary, primaryOf, setScheduleDue, syncPrimaryFromEquipment, type ChecklistVersion, type ScheduleRow } from "./equipmentScheduleData";
 import { registerEquipmentScheduleRoutes } from "./equipmentSchedules";
 import { registerVendorPmRoutes, vendorSignaturesFor } from "./vendorPmSigning";
+import { NOT_PRACTICE } from "./practiceLab";
 
 type Sqlite = any;
 
@@ -937,7 +938,7 @@ export function registerEquipmentRoutes(app: Express, deps: {
   const moveTargets = (req: any): { id: number; lab_name: string; clia_number: string | null; owner_user_id: number | null; plan: string | null }[] => {
     const org = (sqlite().prepare("SELECT organization_id FROM labs WHERE id = ?").get(req.scope.labId) as any)?.organization_id;
     if (!org || !hasModuleEditAccess(req.scope.labId, req.userId, "veritamaintain")) return [];
-    return (sqlite().prepare("SELECT * FROM labs WHERE organization_id = ? AND id <> ? AND retired_at IS NULL AND COALESCE(is_repository, 0) = 0 ORDER BY lab_name").all(org, req.scope.labId) as any[])
+    return (sqlite().prepare(`SELECT * FROM labs WHERE organization_id = ? AND id <> ? AND retired_at IS NULL AND COALESCE(is_repository, 0) = 0 AND ${NOT_PRACTICE} ORDER BY lab_name`).all(org, req.scope.labId) as any[])
       .filter((l) => hasEquipmentAccess(null, l) && hasModuleEditAccess(l.id, req.userId, "veritamaintain") && deps.labAcceptsWrites(l.id, req.userId));
   };
 

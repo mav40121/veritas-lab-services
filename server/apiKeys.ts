@@ -38,6 +38,7 @@ import {
   API_KEY_EXPIRY_DAYS_DEFAULT, API_KEY_EXPIRY_DAYS_MAX, API_KEY_NAME_MAX, API_KEY_PATTERN, API_KEY_PREFIX, API_KEY_RANDOM_BYTES,
   API_KEY_SHOWN_CHARS, API_KEYS_PER_ORGANIZATION_MAX, type ApiKeyKind, type ApiKeyStatus, type ApiKeyView,
 } from "@shared/apiAccess";
+import { NOT_PRACTICE_L } from "./practiceLab";
 
 type Sqlite = any;
 export type PlanOk = (plan: string | null | undefined) => boolean;
@@ -91,7 +92,7 @@ export function organizationApiLabs(sqlite: Sqlite, organizationId: number, plan
             l.accreditation_cap, l.accreditation_tjc, l.accreditation_cola, l.accreditation_aabb, l.accreditation_iso,
             l.organization_id, o.name AS organization_name, o.plan AS organization_plan
        FROM labs l JOIN organizations o ON o.id = l.organization_id
-      WHERE l.organization_id = ? AND (l.is_repository IS NULL OR l.is_repository = 0) AND l.retired_at IS NULL
+      WHERE l.organization_id = ? AND (l.is_repository IS NULL OR l.is_repository = 0) AND l.retired_at IS NULL AND ${NOT_PRACTICE_L}
       ORDER BY l.lab_name COLLATE NOCASE, l.id`
   ).all(organizationId) as any[];
   return rows.filter((l) => !trialEnded(l) && (planOk(l.organization_plan) || planOk(l.plan)));
