@@ -43,6 +43,12 @@ jobs:
       - name: The CLIA TEa table matches the eCFR and the date the PDFs print
         run: python scripts/verify-citations-tea-cap.py
 
+      # Michael 2026-12-23: VeritaStaff position descriptions start from the CLIA personnel text (42 CFR 493 Subpart M). Every heading
+      # and paragraph in shared/cliaPositionText.ts must be the eCFR's (scripts/data/ecfr_subpart_m_<date>.json, built by
+      # scripts/policy-cfr/build_clia_position_text.py), and each role's sections the ones the eCFR lists for it.
+      - name: Position description CLIA text is verbatim and each role has its own sections
+        run: npx --yes tsx@4.20.5 scripts/verify-clia-position-text.mts
+
       - name: Every policy CFR quote is verbatim at its citation
         run: node scripts/verify-policy-cfr-quotes.mjs
 

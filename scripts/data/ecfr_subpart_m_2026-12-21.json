@@ -1,0 +1,658 @@
+{
+ "source": "eCFR point-in-time 2026-12-21",
+ "url": "https://www.ecfr.gov/api/versioner/v1/full/2026-12-21/title-42.xml?part=493&subpart=M",
+ "date": "2026-12-21",
+ "sections": {
+  "493.1351": {
+   "heading": "§ 493.1351 General.",
+   "paragraphs": [
+    "This subpart consists of the personnel requirements that must be met by laboratories performing moderate complexity testing, PPM procedures, high complexity testing, or any combination of these tests."
+   ]
+  },
+  "493.1353": {
+   "heading": "§ 493.1353 Scope.",
+   "paragraphs": [
+    "In accordance with § 493.19(b), the moderate complexity procedures specified as PPM procedures are considered such only when personally performed by a health care provider during a patient visit in the context of a physical examination. PPM procedures are subject to the personnel requirements in §§ 493.1355 through 493.1365."
+   ]
+  },
+  "493.1355": {
+   "heading": "§ 493.1355 Condition: Laboratories performing PPM procedures; laboratory director.",
+   "paragraphs": [
+    "The laboratory must have a director who meets the qualification requirements of § 493.1357 and provides overall management and direction in accordance with § 493.1359."
+   ]
+  },
+  "493.1357": {
+   "heading": "§ 493.1357 Standard; laboratory director qualifications.",
+   "paragraphs": [
+    "The laboratory director must be qualified to manage and direct the laboratory personnel and the performance of PPM procedures as specified in § 493.19(c) and must be eligible to be an operator of a laboratory within the requirements of subpart R of this part.",
+    "(a) The laboratory director must possess a current license as a laboratory director issued by the State in which the laboratory is located, if the licensing is required.",
+    "(b) The laboratory director must meet one of the following requirements:",
+    "(1) Be a physician, as defined in § 493.2.",
+    "(2) Be a midlevel practitioner, as defined in § 493.2, authorized by a State to practice independently in the State in which the laboratory is located.",
+    "(3) Be a dentist, as defined in § 493.2."
+   ]
+  },
+  "493.1359": {
+   "heading": "§ 493.1359 Standard; PPM laboratory director responsibilities.",
+   "paragraphs": [
+    "The laboratory director is responsible for the overall operation and administration of the laboratory, including the prompt, accurate, and proficient reporting of test results. The laboratory director must—",
+    "(a) Direct no more than five laboratories; and",
+    "(b) Ensure that any procedure listed under § 493.19(c)—",
+    "(1) Is personally performed by an individual who meets the qualification requirements in § 493.1363; and",
+    "(2) Is performed in accordance with applicable requirements in this subpart and subparts H, J, and K of this part;",
+    "(c) Evaluate the competency of all testing personnel and ensure that the staff maintains their competency to perform test procedures and report test results promptly, accurately, and proficiently. The procedures for evaluation of the competency of the staff must include, but are not limited to—",
+    "(1) Direct observations of routine patient test performance, including, if applicable, specimen handling, processing, and testing;",
+    "(2) Monitoring the recording and reporting of test results;",
+    "(3) Review of test results or worksheets;",
+    "(4) Assessment of test performance through testing internal blind testing samples or external proficiency testing samples; and",
+    "(5) Assessment of problem solving skills; and",
+    "(d) Evaluate and document the performance of individuals responsible for PPM testing at least semiannually during the first year the individual tests patient specimens. Thereafter, evaluations and documentation must be performed at least annually."
+   ]
+  },
+  "493.1361": {
+   "heading": "§ 493.1361 Condition: Laboratories performing PPM procedures; testing personnel.",
+   "paragraphs": [
+    "The laboratory must have a sufficient number of individuals who meet the qualification requirements of § 493.1363 to perform the functions specified in § 493.1365 for the volume and complexity of testing performed."
+   ]
+  },
+  "493.1363": {
+   "heading": "§ 493.1363 Standard: PPM testing personnel qualifications.",
+   "paragraphs": [
+    "Each individual performing PPM procedures must—",
+    "(a) Possess a current license issued by the State in which the laboratory is located if the licensing is required; and",
+    "(b) Meet one of the following requirements:",
+    "(1) Be a physician, as defined in § 493.2.",
+    "(2) Be a midlevel practitioner, as defined in § 493.2, under the supervision of a physician or in independent practice if authorized by the State in which the laboratory is located.",
+    "(3) Be a dentist as defined in § 493.2 of this part."
+   ]
+  },
+  "493.1365": {
+   "heading": "§ 493.1365 Standard; PPM testing personnel responsibilities.",
+   "paragraphs": [
+    "The testing personnel are responsible for specimen processing, test performance, and for reporting test results. Any PPM procedure must be—",
+    "(a) Personally performed by one of the following practitioners:",
+    "(1) A physician during the patient's visit on a specimen obtained from his or her own patient or from a patient of a group medical practice of which the physician is a member or employee.",
+    "(2) A midlevel practitioner, under the supervision of a physician or in independent practice if authorized by the State in which the laboratory is located, during the patient's visit on a specimen obtained from his or her own patient or from the patient of a clinic, group medical practice, or other health care provider, in which the midlevel practitioner is a member or an employee.",
+    "(3) A dentist during the patient's visit on a specimen obtained from his or her own patient or from a patient of a group dental practice of which the dentist is a member or an employee; and",
+    "(b) Performed using a microscope limited to a brightfield or a phase/contrast microscope."
+   ]
+  },
+  "493.1403": {
+   "heading": "§ 493.1403 Condition: Laboratories performing moderate complexity testing; laboratory director.",
+   "paragraphs": [
+    "The laboratory must have a director who meets the qualification requirements of § 493.1405 of this subpart and provides overall management and direction in accordance with § 493.1407 of this subpart."
+   ]
+  },
+  "493.1405": {
+   "heading": "§ 493.1405 Standard; Laboratory director qualifications.",
+   "paragraphs": [
+    "The laboratory director must be qualified to manage and direct the laboratory personnel and the performance of moderate complexity tests and must be eligible to be an operator of a laboratory within the requirements of subpart R of this part.",
+    "(a) The laboratory director must possess a current license as a laboratory director issued by the State in which the laboratory is located, if such licensing is required; and",
+    "(b) The laboratory director must—",
+    "(1)(i) Be a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(ii) Be certified in anatomic or clinical pathology, or both, by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(2)(i) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; and",
+    "(ii) Have had laboratory training or experience consisting of:",
+    "(A) At least 1 year directing or supervising nonwaived laboratory testing; and",
+    "(B) Have at least 20 CE credit hours in laboratory practice that cover the laboratory director responsibilities defined in § 493.1407; or",
+    "(3)(i)(A) Hold an earned doctoral degree in a chemical, biological, clinical or medical laboratory science or medical technology from an accredited institution; or",
+    "(B) Hold an earned doctoral degree; and",
+    "( 1 ) Have at least 16 semester hours of doctoral level coursework in biology, chemistry, medical technology (MT), clinical laboratory science (CLS), or medical laboratory science (MLS); or",
+    "( 2 ) An approved thesis or research project in biology/chemistry/MT/CLS/MLS related to laboratory testing for the diagnosis, prevention, or treatment of any disease or impairment of, or the assessment of the health of, human beings; and",
+    "(ii) Have at least 20 CE credit hours in laboratory practice that cover the laboratory director responsibilities defined in § 493.1407; and",
+    "(A) Be certified and continue to be certified by a board approved by HHS; and",
+    "(B) Have had at least 1 year of experience directing or supervising nonwaived laboratory testing; or",
+    "(4)(i)(A) Have earned a master's degree in a chemical, biological, clinical or medical laboratory science or medical technology from an accredited institution; or",
+    "(B)( 1 ) Meet bachelor's degree equivalency; and",
+    "(2) Have at least 16 semester hours of additional graduate level coursework in biology, chemistry, medical technology, clinical or medical laboratory science; or",
+    "(C)( 1 ) Meet bachelor's degree equivalency; and",
+    "( 2 ) Have at least 16 semester hours in a combination of graduate level coursework in biology, chemistry, medical technology, clinical or medical laboratory science and an approved thesis or research project related to laboratory testing for the diagnosis, prevention, or treatment of any disease or impairment of, or the assessment of the health of, human beings; and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in nonwaived testing; and",
+    "(iii) Have at least 1 year of supervisory laboratory experience in nonwaived testing; and",
+    "(iv) Have at least 20 CE credit hours in laboratory practice that cover the director responsibilities defined in § 493.1407; or",
+    "(5)(i)(A) Have earned a bachelor's degree in a chemical, biological, clinical or medical laboratory science or medical technology from an accredited institution; or",
+    "(B) At least 120 semester hours, or equivalent, from an accredited institution that, at a minimum, includes either—",
+    "( 1 ) Forty-eight (48) semester hours of medical laboratory science or medical laboratory technology courses; or",
+    "( 2 ) Forty-eight (48) semester hours of science courses that include—",
+    "( i ) Twelve (12) semester hours of chemistry, which must include general chemistry and biochemistry or organic chemistry;",
+    "( ii ) Twelve (12) semester hours of biology, which must include general biology and molecular biology, cell biology or genetics; and",
+    "( iii ) Twenty-four (24) semester hours of chemistry, biology, or medical laboratory science or medical laboratory technology in any combination; and",
+    "(ii) Have at least 2 years of laboratory training or experience, or both, in nonwaived testing; and",
+    "(iii) Have at least 2 years of supervisory laboratory experience in nonwaived testing; and",
+    "(iv) Have at least 20 CE credit hours in laboratory practice that cover the director responsibilities defined in § 493.1407.",
+    "(6) Notwithstanding any other provision of this section, an individual is considered qualified as a laboratory director of moderate complexity testing under this section if they were qualified and serving as a laboratory director of moderate complexity testing in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024."
+   ]
+  },
+  "493.1407": {
+   "heading": "§ 493.1407 Standard; Laboratory director responsibilities.",
+   "paragraphs": [
+    "The laboratory director is responsible for the overall operation and administration of the laboratory, including the employment of personnel who are competent to perform test procedures, and record and report test results promptly, accurate, and proficiently and for assuring compliance with the applicable regulations.",
+    "(a) The laboratory director, if qualified, may perform the duties of the technical consultant, clinical consultant, and testing personnel, or delegate these responsibilities to personnel meeting the qualifications of §§ 493.1409, 493.1415, and 493.1421, respectively.",
+    "(b) If the laboratory director reapportions performance of his or her responsibilities, he or she remains responsible for ensuring that all duties are properly performed.",
+    "(c) The laboratory director must:",
+    "(1) Be onsite at least once every 6 months, with at least 4 months between the minimum two on-site visits. Laboratory directors may elect to be on-site more frequently and must continue to be accessible to the laboratory to provide telephone or electronic consultation as needed; and",
+    "(2) Provide documentation of these visits, including evidence of performing activities that are part of the laboratory director responsibilities.",
+    "(d) Each individual may direct no more than five laboratories.",
+    "(e) The laboratory director must—",
+    "(1) Ensure that testing systems developed and used for each of the tests performed in the laboratory provide quality laboratory services for all aspects of test performance, which includes the preanalytic, analytic, and postanalytic phases of testing;",
+    "(2) Ensure that the physical plant and environmental conditions of the laboratory are appropriate for the testing performed and provide a safe environment in which employees are protected from physical, chemical, and biological hazards;",
+    "(3) Ensure that—",
+    "(i) The test methodologies selected have the capability of providing the quality of results required for patient care;",
+    "(ii) Verification procedures used are adequate to determine the accuracy, precision, and other pertinent performance characteristics of the method; and",
+    "(iii) Laboratory personnel are performing the test methods as required for accurate and reliable results;",
+    "(4) Ensure that the laboratory is enrolled in an HHS approved proficiency testing program for the testing performed and that—",
+    "(i) The proficiency testing samples are tested as required under subpart H of this part;",
+    "(ii) The results are returned within the timeframes established by the proficiency testing program;",
+    "(iii) All proficiency testing reports received are reviewed by the appropriate staff to evaluate the laboratory's performance and to identify any problems that require corrective action; and",
+    "(iv) An approved corrective action plan is followed when any proficiency testing results are found to be unacceptable or unsatisfactory;",
+    "(5) Ensure that the quality control and quality assessment programs are established and maintained to assure the quality of laboratory services provided and to identify failures in quality as they occur;",
+    "(6) Ensure the establishment and maintenance of acceptable levels of analytical performance for each test system;",
+    "(7) Ensure that all necessary remedial actions are taken and documented whenever significant deviations from the laboratory's established performance specifications are identified, and that patient test results are reported only when the system is functioning properly;",
+    "(8) Ensure that reports of test results include pertinent information required for interpretation;",
+    "(9) Ensure that consultation is available to the laboratory's clients on matters relating to the quality of the test results reported and their interpretation concerning specific patient conditions;",
+    "(10) Employ a sufficient number of laboratory personnel with the appropriate education and either experience or training to provide appropriate consultation, properly supervise and accurately perform tests and report test results in accordance with the personnel responsibilities described in this subpart;",
+    "(11) Ensure that prior to testing patients' specimens, all personnel have the appropriate education and experience, receive the appropriate training for the type and complexity of the services offered, and have demonstrated that they can perform all testing operations reliably to provide and report accurate results;",
+    "(12) Ensure that policies and procedures are established for monitoring individuals who conduct preanalytical, analytical, and postanalytical phases of testing to assure that they are competent and maintain their competency to process specimens, perform test procedures and report test results promptly and proficiently, and whenever necessary, identify needs for remedial training or continuing education to improve skills;",
+    "(13) Ensure that an approved procedure manual is available to all personnel responsible for any aspect of the testing process; and",
+    "(14) Specify, in writing, the responsibilities and duties of each consultant and each person, engaged in the performance of the preanalytic, analytic, and postanalytic phases of testing, that identifies which examinations and procedures each individual is authorized to perform, whether supervision is required for specimen processing, test performance or results reporting, and whether consultant or director review is required prior to reporting patient test results."
+   ]
+  },
+  "493.1409": {
+   "heading": "§ 493.1409 Condition: Laboratories performing moderate complexity testing; technical consultant.",
+   "paragraphs": [
+    "The laboratory must have a technical consultant who meets the qualification requirements of § 493.1411 of this subpart and provides technical oversight in accordance with § 493.1413 of this subpart."
+   ]
+  },
+  "493.1411": {
+   "heading": "§ 493.1411 Standard; Technical consultant qualifications.",
+   "paragraphs": [
+    "The laboratory must employ one or more individuals who are qualified by education and either training or experience to provide technical consultation for each of the specialties and subspecialties of service in which the laboratory performs moderate complexity tests or procedures. The director of a laboratory performing moderate complexity testing may function as the technical consultant provided he or she meets the qualifications specified in this section.",
+    "(a) The technical consultant must possess a current license issued by the State in which the laboratory is located, if such licensing is required.",
+    "(b) The technical consultant must—",
+    "(1)(i) Be a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(ii) Be certified in anatomic or clinical pathology, or both, by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(2)(i) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in nonwaived testing, in the designated specialty or subspecialty areas of service for which the technical consultant is responsible (for example, physicians certified either in hematology or hematology and medical oncology by the American Board of Internal Medicine are qualified to serve as the technical consultant in hematology); or",
+    "(3)(i)(A) Hold an earned doctoral or master's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B) Meet either requirements in § 493.1405(b)(3)(i)(B) or (b)(4)(i)(B) or (C); and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in nonwaived testing, in the designated specialty or subspecialty areas of service for which the technical consultant is responsible; or",
+    "(4)(i)(A) Have earned a bachelor's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B) Meet § 493.1405(b)(5)(i)(B); and",
+    "(ii) Have at least 2 years of laboratory training or experience, or both, in nonwaived testing, in the designated specialty or subspecialty areas of service for which the technical consultant is responsible; or",
+    "(5)(i) Have earned an associate degree in medical laboratory technology, medical laboratory science, or clinical laboratory science; and",
+    "(ii) Have at least 4 years of laboratory training or experience, or both, in nonwaived testing, in the designated specialty or subspecialty areas of service for which the technical consultant is responsible.",
+    "(6) For blood gas analysis, the individual must—",
+    "(i) Be qualified under paragraph (b)(1), (2), (3), or (4) of this section; or",
+    "(ii)(A) Have earned a bachelor's degree in respiratory therapy or cardiovascular technology from an accredited institution; and",
+    "(B) Have at least 2 years of laboratory training or experience, or both, in blood gas analysis; or",
+    "(7) Notwithstanding any other provision of this section, an individual is considered qualified as a technical consultant under this section if they were qualified and serving as a technical consultant for moderate complexity testing in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024.",
+    "The technical consultant requirements for “laboratory training or experience, or both” in each specialty or subspecialty may be acquired concurrently in more than one of the specialties or subspecialties of service, excluding waived tests. For example, an individual who has a bachelor's degree in biology and additionally has documentation of 2 years of work experience performing tests of moderate complexity in all specialties and subspecialties of service, would be qualified as a technical consultant in a laboratory performing moderate complexity testing in all specialties and subspecialties of service."
+   ]
+  },
+  "493.1413": {
+   "heading": "§ 493.1413 Standard; Technical consultant responsibilities.",
+   "paragraphs": [
+    "The technical consultant is responsible for the technical and scientific oversight of the laboratory. The technical consultant is not required to be onsite at all times testing is performed; however, he or she must be available to the laboratory on an as needed basis to provide consultation, as specified in paragraph (a) of this section.",
+    "(a) The technical consultant must be accessible to the laboratory to provide on-site, telephone, or electronic consultation; and",
+    "(b) The technical consultant is responsible for—",
+    "(1) Selection of test methodology appropriate for the clinical use of the test results;",
+    "(2) Verification of the test procedures performed and the establishment of the laboratory's test performance characteristics, including the precision and accuracy of each test and test system;",
+    "(3) Enrollment and participation in an HHS approved proficiency testing program commensurate with the services offered;",
+    "(4) Establishing a quality control program appropriate for the testing performed and establishing the parameters for acceptable levels of analytic performance and ensuring that these levels are maintained throughout the entire testing process from the initial receipt of the specimen, through sample analysis and reporting of test results;",
+    "(5) Resolving technical problems and ensuring that remedial actions are taken whenever test systems deviate from the laboratory's established performance specifications;",
+    "(6) Ensuring that patient test results are not reported until all corrective actions have been taken and the test system is functioning properly;",
+    "(7) Identifying training needs and assuring that each individual performing tests receives regular in-service training and education appropriate for the type and complexity of the laboratory services performed;",
+    "(8) Evaluating the competency of all testing personnel and assuring that the staff maintain their competency to perform test procedures and report test results promptly, accurately and proficiently. The procedures for evaluation of the competency of the staff must include, but are not limited to—",
+    "(i) Direct observations of routine patient test performance, including patient preparation, if applicable, specimen handling, processing and testing;",
+    "(ii) Monitoring the recording and reporting of test results;",
+    "(iii) Review of intermediate test results or worksheets, quality control records, proficiency testing results, and preventive maintenance records;",
+    "(iv) Direct observation of performance of instrument maintenance and function checks;",
+    "(v) Assessment of test performance through testing previously analyzed specimens, internal blind testing samples or external proficiency testing samples; and",
+    "(vi) Assessment of problem solving skills; and",
+    "(9) Evaluating and documenting the performance of individuals responsible for moderate complexity testing at least semiannually during the first year the individual tests patient specimens. Thereafter, evaluations must be performed at least annually unless test methodology or instrumentation changes, in which case, prior to reporting patient test results, the individual's performance must be reevaluated to include the use of the new test methodology or instrumentation."
+   ]
+  },
+  "493.1415": {
+   "heading": "§ 493.1415 Condition: Laboratories performing moderate complexity testing; clinical consultant.",
+   "paragraphs": [
+    "The laboratory must have a clinical consultant who meets the qualification requirements of § 493.1417 of this part and provides clinical consultation in accordance with § 493.1419 of this part."
+   ]
+  },
+  "493.1417": {
+   "heading": "§ 493.1417 Standard; Clinical consultant qualifications.",
+   "paragraphs": [
+    "The clinical consultant must be qualified to consult with and render opinions to the laboratory's clients concerning the diagnosis, treatment and management of patient care. The clinical consultant must—",
+    "(a) Be qualified as a laboratory director under § 493.1405(b)(1), (2), or (3); or",
+    "(b) Be a doctor of medicine, doctor of osteopathy or doctor of podiatric medicine and possess a license to practice medicine, osteopathy or podiatry in the State in which the laboratory is located."
+   ]
+  },
+  "493.1419": {
+   "heading": "§ 493.1419 Standard; Clinical consultant responsibilities.",
+   "paragraphs": [
+    "The clinical consultant provides consultation regarding the appropriateness of the testing ordered and interpretation of test results. The clinical consultant must—",
+    "(a) Be available to provide clinical consultation to the laboratory's clients;",
+    "(b) Be available to assist the laboratory's clients in ensuring that appropriate tests are ordered to meet the clinical expectations;",
+    "(c) Ensure that reports of test results include pertinent information required for specific patient interpretation; and",
+    "(d) Ensure that consultation is available and communicated to the laboratory's clients on matters related to the quality of the test results reported and their interpretation concerning specific patient conditions."
+   ]
+  },
+  "493.1421": {
+   "heading": "§ 493.1421 Condition: Laboratories performing moderate complexity testing; testing personnel.",
+   "paragraphs": [
+    "The laboratory must have a sufficient number of individuals who meet the qualification requirements of § 493.1423, to perform the functions specified in § 493.1425 for the volume and complexity of tests performed."
+   ]
+  },
+  "493.1423": {
+   "heading": "§ 493.1423 Standard; Testing personnel qualifications.",
+   "paragraphs": [
+    "Each individual performing moderate complexity testing must—",
+    "(a) Possess a current license issued by the State in which the laboratory is located, if such licensing is required; and",
+    "(b) Meet one of the following requirements:",
+    "(1) Be a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; or",
+    "(2) Have earned a doctoral, master's, or bachelor's degree in a chemical, biological, clinical or medical laboratory science, or medical technology, or nursing from an accredited institution; or",
+    "(3) Meet the requirements in § 493.1405(b)(3)(i)(B), (b)(4)(i)(B) or (C), or (b)(5)(i)(B); or",
+    "(4) Have earned an associate degree in a chemical, biological, clinical or medical laboratory science, or medical laboratory technology or nursing from an accredited institution; or",
+    "(5) Be a high school graduate or equivalent and have successfully completed an official military medical laboratory procedures course of at least a duration of 50 weeks and have held the military enlisted occupational specialty of Medical Laboratory Specialist (Laboratory Technician); or",
+    "(6)(i) Have earned a high school diploma or equivalent; and",
+    "(ii) Have documentation of laboratory training appropriate for the testing performed prior to analyzing patient specimens. Such training must ensure that the individual has—",
+    "(A) The skills required for proper specimen collection, including patient preparation, if applicable, labeling, handling, preservation or fixation, processing or preparation, transportation, and storage of specimens;",
+    "(B) The skills required for implementing all standard laboratory procedures;",
+    "(C) The skills required for performing each test method and for proper instrument use;",
+    "(D) The skills required for performing preventive maintenance, troubleshooting, and calibration procedures related to each test performed;",
+    "(E) A working knowledge of reagent stability and storage;",
+    "(F) The skills required to implement the quality control policies and procedures of the laboratory;",
+    "(G) An awareness of the factors that influence test results; and",
+    "(H) The skills required to assess and verify the validity of patient test results through the evaluation of quality control sample values prior to reporting patient test results.",
+    "(7) For blood gas analysis, the individual must— (i) Be qualified under paragraph (b)(1), (2), (3), (4), (5), or (6) of this section; or",
+    "(ii)(A) Have earned a bachelor's degree in respiratory therapy or cardiovascular technology from an accredited institution; and",
+    "(B) Have at least 1 year of laboratory training or experience, or both, in blood gas analysis; or",
+    "(iii)(A) Have earned an associate degree related to pulmonary function from an accredited institution; and",
+    "(B) Have at least 2 years of laboratory training or experience, or both, in blood gas analysis.",
+    "(8) Notwithstanding any other provision of this section, an individual is considered qualified as a testing personnel under this section if they were qualified and serving as a testing personnel for moderate complexity testing in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024."
+   ]
+  },
+  "493.1425": {
+   "heading": "§ 493.1425 Standard; Testing personnel responsibilities.",
+   "paragraphs": [
+    "The testing personnel are responsible for specimen processing, test performance, and for reporting test results.",
+    "(a) Each individual performs only those moderate complexity tests that are authorized by the laboratory director and require a degree of skill commensurate with the individual's education, training or experience, and technical abilities.",
+    "(b) Each individual performing moderate complexity testing must—",
+    "(1) Follow the laboratory's procedures for specimen handling and processing, test analyses, reporting and maintaining records of patient test results;",
+    "(2) Maintain records that demonstrate that proficiency testing samples are tested in the same manner as patient samples;",
+    "(3) Adhere to the laboratory's quality control policies, document all quality control activities, instrument and procedural calibrations and maintenance performed;",
+    "(4) Follow the laboratory's established corrective action policies and procedures whenever test systems are not within the laboratory's established acceptable levels of performance;",
+    "(5) Be capable of identifying problems that may adversely affect test performance or reporting of test results and either must correct the problems or immediately notify the technical consultant, clinical consultant or director; and",
+    "(6) Document all corrective actions taken when test systems deviate from the laboratory's established performance specifications."
+   ]
+  },
+  "493.1441": {
+   "heading": "§ 493.1441 Condition: Laboratories performing high complexity testing; laboratory director.",
+   "paragraphs": [
+    "The laboratory must have a director who meets the qualification requirements of § 493.1443 of this subpart and provides overall management and direction in accordance with § 493.1445 of this subpart."
+   ]
+  },
+  "493.1443": {
+   "heading": "§ 493.1443 Standard; Laboratory director qualifications.",
+   "paragraphs": [
+    "The laboratory director must be qualified to manage and direct the laboratory personnel and performance of high complexity tests and must be eligible to be an operator of a laboratory within the requirements of subpart R.",
+    "(a) The laboratory director must possess a current license as a laboratory director issued by the State in which the laboratory is located, if such licensing is required; and",
+    "(b) The laboratory director must—",
+    "(1)(i) Be a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(ii) Be certified in anatomic or clinical pathology, or both, by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(2)(i) Be a doctor of medicine, a doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; and",
+    "(ii) Have at least 2 years of experience directing or supervising high complexity testing; and",
+    "(iii) Have at least 20 CE credit hours in laboratory practice that cover the director responsibilities defined in § 493.1445; or",
+    "(3)(i)(A) Hold an earned doctoral degree in a chemical, biological, clinical or medical laboratory science or medical technology from an accredited institution; or",
+    "(B) Hold an earned doctoral degree; and",
+    "( 1 ) Have at least 16 semester hours of doctoral level coursework in biology, chemistry, medical technology (MT), clinical laboratory science (CLS), or medical laboratory science (MLS); or",
+    "( 2 ) An approved thesis or research project in biology/chemistry/MT/CLS/MLS related to laboratory testing for the diagnosis, prevention, or treatment of any disease or impairment of, or the assessment of the health of, human beings; and",
+    "(ii) Be certified and continue to be certified by a board approved by HHS; and",
+    "(iii) Have at least 2 years of:",
+    "(A) Laboratory training or experience, or both: and",
+    "(B) Laboratory experience directing or supervising high complexity testing; and",
+    "(iv) Have at least 20 CE credit hours in laboratory practice that cover the director responsibilities defined in § 493.1445; or",
+    "(4) Notwithstanding any other provision of this section, an individual is considered qualified as a laboratory director of high complexity testing under this section if they were qualified and serving as a laboratory director of high complexity testing in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024.",
+    "(5) For the subspecialty of oral pathology, be certified by the American Board of Oral Pathology, American Board of Pathology, or the American Osteopathic Board of Pathology."
+   ]
+  },
+  "493.1445": {
+   "heading": "§ 493.1445 Standard; Laboratory director responsibilities.",
+   "paragraphs": [
+    "The laboratory director is responsible for the overall operation and administration of the laboratory, including the employment of personnel who are competent to perform test procedures, record and report test results promptly, accurately and proficiently, and for assuring compliance with the applicable regulations.",
+    "(a) The laboratory director, if qualified, may perform the duties of the technical supervisor, clinical consultant, general supervisor, and testing personnel, or delegate these responsibilities to personnel meeting the qualifications under §§ 493.1447, 493.1453, 493.1459, and 493.1487, respectively.",
+    "(b) If the laboratory director reapportions performance of his or her responsibilities, he or she remains responsible for ensuring that all duties are properly performed.",
+    "(c) The laboratory director must:",
+    "(1) Be onsite at least once every 6 months, with at least 4 months between the minimum two on-site visits. Laboratory directors may elect to be on-site more frequently and must continue to be accessible to the laboratory to provide telephone or electronic consultation as needed; and",
+    "(2) Provide documentation of these visits, including evidence of performing activities that are part of the laboratory director responsibilities.",
+    "(d) Each individual may direct no more than five laboratories.",
+    "(e) The laboratory director must—",
+    "(1) Ensure that testing systems developed and used for each of the tests performed in the laboratory provide quality laboratory services for all aspects of test performance, which includes the preanalytic, analytic, and postanalytic phases of testing;",
+    "(2) Ensure that the physical plant and environmental conditions of the laboratory are appropriate for the testing performed and provide a safe environment in which employees are protected from physical, chemical, and biological hazards;",
+    "(3) Ensure that—",
+    "(i) The test methodologies selected have the capability of providing the quality of results required for patient care;",
+    "(ii) Verification procedures used are adequate to determine the accuracy, precision, and other pertinent performance characteristics of the method; and",
+    "(iii) Laboratory personnel are performing the test methods as required for accurate and reliable results;",
+    "(4) Ensure that the laboratory is enrolled in an HHS-approved proficiency testing program for the testing performed and that—",
+    "(i) The proficiency testing samples are tested as required under subpart H of this part;",
+    "(ii) The results are returned within the timeframes established by the proficiency testing program;",
+    "(iii) All proficiency testing reports received are reviewed by the appropriate staff to evaluate the laboratory's performance and to identify any problems that require corrective action; and",
+    "(iv) An approved corrective action plan is followed when any proficiency testing result is found to be unacceptable or unsatisfactory;",
+    "(5) Ensure that the quality control and quality assessment programs are established and maintained to assure the quality of laboratory services provided and to identify failures in quality as they occur;",
+    "(6) Ensure the establishment and maintenance of acceptable levels of analytical performance for each test system;",
+    "(7) Ensure that all necessary remedial actions are taken and documented whenever significant deviations from the laboratory's established performance characteristics are identified, and that patient test results are reported only when the system is functioning properly;",
+    "(8) Ensure that reports of test results include pertinent information required for interpretation;",
+    "(9) Ensure that consultation is available to the laboratory's clients on matters relating to the quality of the test results reported and their interpretation concerning specific patient conditions;",
+    "(10) Ensure that a general supervisor provides on-site supervision of high complexity test performance by testing personnel qualified under § 493.1489(b)(5);",
+    "(11) Employ a sufficient number of laboratory personnel with the appropriate education and either experience or training to provide appropriate consultation, properly supervise and accurately perform tests and report test results in accordance with the personnel responsibilities described in this subpart;",
+    "(12) Ensure that prior to testing patients' specimens, all personnel have the appropriate education and experience, receive the appropriate training for the type and complexity of the services offered, and have demonstrated that they can perform all testing operations reliably to provide and report accurate results;",
+    "(13) Ensure that policies and procedures are established for monitoring individuals who conduct preanalytical, analytical, and postanalytical phases of testing to assure that they are competent and maintain their competency to process specimens, perform test procedures and report test results promptly and proficiently, and whenever necessary, identify needs for remedial training or continuing education to improve skills;",
+    "(14) Ensure that an approved procedure manual is available to all personnel responsible for any aspect of the testing process; and",
+    "(15) Specify, in writing, the responsibilities and duties of each consultant and each supervisor, as well as each person engaged in the performance of the preanalytic, analytic, and postanalytic phases of testing, that identifies which examinations and procedures each individual is authorized to perform, whether supervision is required for specimen processing, test performance or result reporting and whether supervisory or director review is required prior to reporting patient test results."
+   ]
+  },
+  "493.1447": {
+   "heading": "§ 493.1447 Condition: Laboratories performing high complexity testing; technical supervisor.",
+   "paragraphs": [
+    "The laboratory must have a technical supervisor who meets the qualification requirements of § 493.1449 of this subpart and provides technical supervision in accordance with § 493.1451 of this subpart."
+   ]
+  },
+  "493.1449": {
+   "heading": "§ 493.1449 Standard; Technical supervisor qualifications.",
+   "paragraphs": [
+    "The laboratory must employ one or more individuals who are qualified by education and either training or experience to provide technical supervision for each of the specialties and subspecialties of service in which the laboratory performs high complexity tests or procedures. The director of a laboratory performing high complexity testing may function as the technical supervisor provided he or she meets the qualifications specified in this section.",
+    "(a) The technical supervisor must possess a current license issued by the State in which the laboratory is located, if such licensing is required; and",
+    "(b) The laboratory may perform anatomic and clinical laboratory procedures and tests in all specialties and subspecialties of services except histocompatibility and clinical cytogenetics services provided the individual functioning as the technical supervisor—",
+    "(1) Is a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(2) Is certified in both anatomic and clinical pathology by the American Board of Pathology or the American Osteopathic Board of Pathology.",
+    "(c) Bacteriology, Mycobacteriology, Mycology, Parasitology or Virology. If the requirements of paragraph (b) of this section are not met and the laboratory performs tests in the subspecialty of bacteriology, mycobacteriology, mycology, parasitology, or virology, the individual functioning as the technical supervisor must—",
+    "(1)(i) Be a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(ii) Be certified in clinical pathology by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(2)(i) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in high complexity testing within the specialty of microbiology with a minimum of 6 months of experience in high complexity testing within the applicable microbiology subspecialty; or",
+    "(3)(i)(A) Have an earned doctoral degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B) Meet the requirements in § 493.1443(b)(3)(i)(B); and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in high complexity testing within the specialty of microbiology with a minimum of 6 months of experience in high complexity testing within the applicable subspecialty; or",
+    "(4)(i)(A) Have earned a master's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B)( 1 ) Meet bachelor's degree equivalency; and",
+    "( 2 ) Have at least 16 semester hours of additional graduate level coursework in chemical, biological, clinical or medical laboratory science, or medical technology; or",
+    "(C)( 1 ) Meet bachelor's degree equivalency; and",
+    "( 2 ) Have at least 16 semester hours in a combination of graduate level coursework in biology, chemistry, medical technology, or clinical or medical laboratory science and an approved thesis or research project related to laboratory testing for the diagnosis, prevention, or treatment of any disease or impairment of, or the assessment of the health of, human beings; and",
+    "(ii) Have at least 2 years of laboratory training or experience, or both, in high complexity testing within the specialty of microbiology with a minimum of 6 months of experience in high complexity testing within the applicable subspecialty; or",
+    "(5)(i)(A) Have earned a bachelor's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B) Have at least 120 semester hours, or equivalent, from an accredited institution that, at a minimum, includes either—",
+    "( 1 ) Forty-eight (48) semester hours of medical laboratory technology courses; or",
+    "( 2 ) Forty-eight (48) semester hours of science courses that include—",
+    "( i ) Twelve (12) semester hours of chemistry, which must include general chemistry and biochemistry or organic chemistry;",
+    "( ii ) Twelve (12) semester hours of biology, which must include general biology and molecular biology, cell biology or genetics; and",
+    "( iii ) Twenty-four (24) semester hours of chemistry, biology, or medical laboratory science or technology in any combination; and",
+    "(ii) Have at least 4 years of laboratory training or experience, or both, in high complexity testing within the specialty of microbiology with a minimum of 6 months of experience in high complexity testing within the applicable subspecialty.",
+    "(d) Diagnostic Immunology, Chemistry, Hematology, Radiobioassay, or Immunohematology. If the requirements of paragraph (b) of this section are not met and the laboratory performs tests in the specialty of diagnostic immunology, chemistry, hematology, radiobioassay, or immunohematology, the individual functioning as the technical supervisor must—",
+    "(1)(i) Be a doctor of medicine or a doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(ii) Be certified in clinical pathology by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(2)(i) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in high complexity testing for the applicable specialty; or",
+    "(3)(i)(A) Have an earned doctoral degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B) Meet the education requirement at § 493.1443(b)(3)(i)(B); and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in high complexity testing within the applicable specialty; or",
+    "(4)(i)(A) Have earned a master's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B) Meet the education requirement at paragraph (c)(4)(i)(B) or (C) of this section; and",
+    "(ii) Have at least 2 years of laboratory training or experience, or both, in high complexity testing for the applicable specialty; or",
+    "(5)(i)(A) Have earned a bachelor's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; or",
+    "(B) Meet the education requirement at paragraph (c)(5)(i)(B) of this section; and",
+    "(ii) Have at least 4 years of laboratory training or experience, or both, in high complexity testing for the applicable specialty.",
+    "(e) Cytology. If the requirements of paragraph (b) of this section are not met and the laboratory performs tests in the subspecialty of cytology, the individual functioning as the technical supervisor must—",
+    "(1)(i) Be a doctor of medicine or a doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(ii) Be certified in anatomic pathology by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(2) An individual qualified under paragraph (b) or (e)(1) of this section may delegate some of the cytology technical supervisor responsibilities to an individual who is in the final year of full-time training leading to certification specified in paragraph (b) or (e)(1)(ii) of this section provided the technical supervisor qualified under paragraph (b) or (e)(1) of this section remains ultimately responsible for ensuring that all of the responsibilities of the cytology technical supervisor are met.",
+    "(f) Histopathology. If the requirements of paragraph (b) of this section are not met and the laboratory performs tests in the subspecialty of histopathology, the individual functioning as the technical supervisor must—",
+    "(1) Meet one of the following requirements:",
+    "(i)(A) Be a doctor of medicine or a doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(B) Be certified in anatomic pathology by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(ii) An individual qualified under paragraph (b) of this section or this paragraph (f)(1) may delegate to an individual who is a resident in a training program leading to certification specified in paragraph (b) or (f)(1)(i)(B) of this section, the responsibility for examination and interpretation of histopathology specimens.",
+    "(2) For tests in dermatopathology, meet one of the following requirements:",
+    "(i)(A) Be a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(B) Meet one of the following requirements:",
+    "( 1 ) Be certified in anatomic pathology by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "( 2 ) Be certified in dermatopathology by the American Board of Dermatology and the American Board of Pathology; or",
+    "( 3 ) Be certified in dermatology by the American Board of Dermatology; or",
+    "(ii) An individual qualified under paragraph (b) or (f)(2)(i) of this section may delegate to an individual who is a resident in a training program leading to certification specified in paragraph (b) or (f)(2)(i)(B) of this section, the responsibility for examination and interpretation of dermatopathology specimens.",
+    "(3) For tests in ophthalmic pathology, meet one of the following requirements:",
+    "(i)(A) Be a doctor of medicine or doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(B) Must meet one of the following requirements:",
+    "( 1 ) Be certified in anatomic pathology by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "( 2 ) Be certified by the American Board of Ophthalmology and have successfully completed at least 1 year of formal post-residency fellowship training in ophthalmic pathology; or",
+    "(ii) An individual qualified under paragraph (b) or (f)(3)(i) of this section may delegate to an individual who is a resident in a training program leading to certification specified in paragraph (b) or (f)(3)(i)(B) of this section, the responsibility for examination and interpretation of ophthalmic specimens; or",
+    "(g) Oral Pathology. If the requirements of paragraph (b) of this section are not met and the laboratory performs tests in the subspecialty of oral pathology, the individual functioning as the technical supervisor must meet one of the following requirements:",
+    "(1)(i) Be a doctor of medicine or a doctor of osteopathy licensed to practice medicine or osteopathy in the State in which the laboratory is located; and",
+    "(ii) Be certified in anatomic pathology by the American Board of Pathology or the American Osteopathic Board of Pathology; or",
+    "(2) Be certified in oral pathology by the American Board of Oral Pathology; or",
+    "(3) An individual qualified under paragraph (b) or (g)(1) or (2) of this section may delegate to an individual who is a resident in a training program leading to certification specified in paragraph (b) or (g)(1) or (2) of this section, the responsibility for examination and interpretation of oral pathology specimens.",
+    "(h) Histocompatibility. If the laboratory performs tests in the specialty of histocompatibility, the individual functioning as the technical supervisor must either—",
+    "(1)(i) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; and",
+    "(ii) Have training or experience that meets one of the following requirements:",
+    "(A) Have 4 years of laboratory training or experience, or both, within the specialty of histocompatibility; or",
+    "(B)( 1 ) Have 2 years of laboratory training or experience, or both, in the specialty of general immunology; and",
+    "( 2 ) Have 2 years of laboratory training or experience, or both, in the specialty of histocompatibility; or",
+    "(2)(i) Have an earned doctoral degree in a biological, clinical or medical laboratory science, or medical technology from an accredited institution; or meet the education requirement at § 493.1443(b)(3)(i)(B); and",
+    "(ii) Have training or experience that meets one of the following requirements:",
+    "(A) Have 4 years of laboratory training or experience, or both, within the specialty of histocompatibility; or",
+    "(B)( 1 ) Have 2 years of laboratory training or experience, or both, in the specialty of general immunology; and",
+    "( 2 ) Have 2 years of laboratory training or experience, or both, in the specialty of histocompatibility.",
+    "(i) Clinical cytogenetics. If the laboratory performs tests in the specialty of clinical cytogenetics, the individual functioning as the technical supervisor must—",
+    "(1)(i) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; and",
+    "(ii) Have 4 years of laboratory training or experience, or both, in genetics, 2 of which have been in clinical cytogenetics; or",
+    "(2)(i) Hold an earned doctoral degree in a biological science, including biochemistry, clinical or medical laboratory science, or medical technology from an accredited institution; or meet the education requirement at § 493.1443(b)(3)(i)(B); and",
+    "(ii) Have 4 years of laboratory training or experience, or both, in genetics, 2 of which have been in clinical cytogenetics.",
+    "The technical supervisor requirements for “laboratory training or experience, or both” in each specialty or subspecialty may be acquired concurrently in more than one of the specialties or subspecialties of service. For example, an individual, who has a doctoral degree in chemistry and additionally has documentation of 1 year of laboratory experience working concurrently in high complexity testing in the specialties of microbiology and chemistry and 6 months of that work experience included high complexity testing in bacteriology, mycology, and mycobacteriology, would qualify as the technical supervisor for the specialty of chemistry and the subspecialties of bacteriology, mycology, and mycobacteriology.",
+    "(j) Notwithstanding any other provision of this section, an individual is considered qualified as a technical supervisor under this section if they were qualified and serving as a technical supervisor for high complexity testing in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024."
+   ]
+  },
+  "493.1451": {
+   "heading": "§ 493.1451 Standard: Technical supervisor responsibilities.",
+   "paragraphs": [
+    "The technical supervisor is responsible for the technical and scientific oversight of the laboratory. The technical supervisor is not required to be on site at all times testing is performed; however, he or she must be available to the laboratory on an as needed basis to provide supervision as specified in (a) of this section.",
+    "(a) The technical supervisor must be accessible to the laboratory to provide on-site, telephone, or electronic consultation; and",
+    "(b) The technical supervisor is responsible for—",
+    "(1) Selection of the test methodology that is appropriate for the clinical use of the test results;",
+    "(2) Verification of the test procedures performed and establishment of the laboratory's test performance characteristics, including the precision and accuracy of each test and test system;",
+    "(3) Enrollment and participation in an HHS approved proficiency testing program commensurate with the services offered;",
+    "(4) Establishing a quality control program appropriate for the testing performed and establishing the parameters for acceptable levels of analytic performance and ensuring that these levels are maintained throughout the entire testing process from the initial receipt of the specimen, through sample analysis and reporting of test results;",
+    "(5) Resolving technical problems and ensuring that remedial actions are taken whenever test systems deviate from the laboratory's established performance specifications;",
+    "(6) Ensuring that patient test results are not reported until all corrective actions have been taken and the test system is functioning properly;",
+    "(7) Identifying training needs and assuring that each individual performing tests receives regular in-service training and education appropriate for the type and complexity of the laboratory services performed;",
+    "(8) Evaluating the competency of all testing personnel and assuring that the staff maintain their competency to perform test procedures and report test results promptly, accurately and proficiently. The procedures for evaluation of the competency of the staff must include, but are not limited to—",
+    "(i) Direct observations of routine patient test performance, including patient preparation, if applicable, specimen handling, processing and testing;",
+    "(ii) Monitoring the recording and reporting of test results;",
+    "(iii) Review of intermediate test results or worksheets, quality control records, proficiency testing results, and preventive maintenance records;",
+    "(iv) Direct observation of performance of instrument maintenance and function checks;",
+    "(v) Assessment of test performance through testing previously analyzed specimens, internal blind testing samples or external proficiency testing samples; and",
+    "(vi) Assessment of problem solving skills; and",
+    "(9) Evaluating and documenting the performance of individuals responsible for high complexity testing at least semiannually during the first year the individual tests patient specimens. Thereafter, evaluations must be performed at least annually unless test methodology or instrumentation changes, in which case, prior to reporting patient test results, the individual's performance must be reevaluated to include the use of the new test methodology or instrumentation.",
+    "(c) In cytology, the technical supervisor or the individual qualified under § 493.1449(e)(2)—",
+    "(1) May perform the duties of the cytology general supervisor and the cytotechnologist, as specified in §§ 493.1471 and 493.1485, respectively;",
+    "(2) Must establish the workload limit for each individual examining slides;",
+    "(3) Must reassess the workload limit for each individual examining slides at least every 6 months and adjust as necessary;",
+    "(4) Must perform the functions specified in § 493.1274(d) and (e);",
+    "(5) Must ensure that each individual examining gynecologic preparations participates in an HHS approved cytology proficiency testing program, as specified in § 493.945 and achieves a passing score, as specified in § 493.855; and",
+    "(6) If responsible for screening cytology slide preparations, must document the number of cytology slides screened in 24 hours and the number of hours devoted during each 24-hour period to screening cytology slides."
+   ]
+  },
+  "493.1453": {
+   "heading": "§ 493.1453 Condition: Laboratories performing high complexity testing; clinical consultant.",
+   "paragraphs": [
+    "The laboratory must have a clinical consultant who meets the requirements of § 493.1455 of this subpart and provides clinical consultation in accordance with § 493.1457 of this subpart."
+   ]
+  },
+  "493.1455": {
+   "heading": "§ 493.1455 Standard; Clinical consultant qualifications.",
+   "paragraphs": [
+    "The clinical consultant must be qualified to consult with and render opinions to the laboratory's clients concerning the diagnosis, treatment and management of patient care. The clinical consultant must—",
+    "(a) Be qualified as a laboratory director under § 493.1443(b)(1), (2), or (3) or, for the subspecialty of oral pathology, § 493.1443(b)(5);",
+    "(b) Be a doctor of medicine, doctor of osteopathy, doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located."
+   ]
+  },
+  "493.1457": {
+   "heading": "§ 493.1457 Standard; Clinical consultant responsibilities.",
+   "paragraphs": [
+    "The clinical consultant provides consultation regarding the appropriateness of the testing ordered and interpretation of test results. The clinical consultant must—",
+    "(a) Be available to provide consultation to the laboratory's clients;",
+    "(b) Be available to assist the laboratory's clients in ensuring that appropriate tests are ordered to meet the clinical expectations;",
+    "(c) Ensure that reports of test results include pertinent information required for specific patient interpretation; and",
+    "(d) Ensure that consultation is available and communicated to the laboratory's clients on matters related to the quality of the test results reported and their interpretation concerning specific patient conditions."
+   ]
+  },
+  "493.1459": {
+   "heading": "§ 493.1459 Condition: Laboratories performing high complexity testing; general supervisor.",
+   "paragraphs": [
+    "The laboratory must have one or more general supervisors who are qualified under § 493.1461 of this subpart to provide general supervision in accordance with § 493.1463 of this subpart."
+   ]
+  },
+  "493.1461": {
+   "heading": "§ 493.1461 Standard: General supervisor qualifications.",
+   "paragraphs": [
+    "The laboratory must have one or more general supervisors who, under the direction of the laboratory director and supervision of the technical supervisor, provides day-to-day supervision of testing personnel and reporting of test results. In the absence of the director and technical supervisor, the general supervisor must be responsible for the proper performance of all laboratory procedures and reporting of test results.",
+    "(a) The general supervisor must possess a current license issued by the State in which the laboratory is located, if such licensing is required; and",
+    "(b) The general supervisor must be qualified as a—",
+    "(1) Laboratory director under § 493.1443; or",
+    "(2) Technical supervisor under § 493.1449.",
+    "(c) If the requirements of paragraph (b)(1) or (2) of this section are not met, the individual functioning as the general supervisor must—",
+    "(1)(i) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located or have earned a doctoral, master's, or bachelor's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution; and",
+    "(ii) Have at least 1 year of laboratory training or experience, or both, in high complexity testing; or",
+    "(2)(i) Qualify as testing personnel under § 493.1489(b)(3); and",
+    "(ii) Have at least 2 years of laboratory training or experience, or both, in high complexity testing; or",
+    "(3) Meet the requirements at § 493.1443(b)(3) or § 493.1449(c)(4) or (5); or",
+    "(4) Notwithstanding any other provision of this section, an individual is considered qualified as a general supervisor under this section if they were qualified and serving as a general supervisor in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024.",
+    "(d) For blood gas analysis, the individual providing general supervision must—",
+    "(1) Be qualified under § 493.1461(b) (1) or (2), or § 493.1461(c); or",
+    "(2)(i) Have earned a bachelor's degree in respiratory therapy or cardiovascular technology from an accredited institution; and",
+    "(ii) Have at least one year of laboratory training or experience, or both, in blood gas analysis; or",
+    "(3)(i) Have earned an associate degree related to pulmonary function from an accredited institution; and",
+    "(ii) Have at least two years of training or experience, or both in blood gas analysis.",
+    "(e) The general supervisor requirement is met in histopathology, oral pathology, dermatopathology, and ophthalmic pathology because all tests and examinations, must be performed:",
+    "(1) In histopathology, by an individual who is qualified as a technical supervisor under § 493.1449(b) or (f)(1);",
+    "(2) In dermatopathology, by an individual who is qualified as a technical supervisor under § 493.1449(b) or (f)(2);",
+    "(3) In ophthalmic pathology, by an individual who is qualified as a technical supervisor under § 493.1449(b) or (f)(3); and",
+    "(4) In oral pathology, by an individual who is qualified as a technical supervisor under § 493.1449(b) or (g)."
+   ]
+  },
+  "493.1463": {
+   "heading": "§ 493.1463 Standard: General supervisor responsibilities.",
+   "paragraphs": [
+    "The general supervisor is responsible for day-to-day supervision or oversight of the laboratory operation and personnel performing testing and reporting test results.",
+    "(a) The general supervisor—(1) Must be accessible to testing personnel at all times testing is performed to provide on-site, telephone or electronic consultation to resolve technical problems in accordance with policies and procedures established either by the laboratory director or technical supervisor;",
+    "(2) Is responsible for providing day-to-day supervision of high complexity test performance by a testing personnel qualified under § 493.1489;",
+    "(3) Except as specified in paragraph (c) of this section, must be onsite to provide direct supervision when high complexity testing is performed by any individuals qualified under § 493.1489(b)(5); and",
+    "(4) Is responsible for monitoring test analyses and specimen examinations to ensure that acceptable levels of analytic performance are maintained.",
+    "(b) The director or technical supervisor may delegate to the general supervisor the responsibility for—",
+    "(1) Assuring that all remedial actions are taken whenever test systems deviate from the laboratory's established performance specifications;",
+    "(2) Ensuring that patient test results are not reported until all corrective actions have been taken and the test system is properly functioning;",
+    "(3) Providing orientation to all testing personnel; and",
+    "(4) Evaluating and documenting the competency of all testing personnel.",
+    "(c) Exception. For individuals qualified under § 493.1489(b)(5), who were performing high complexity testing on or before January 19, 1993, the requirements of paragraph (a)(3) of this section are not effective, provided that all high complexity testing performed by the individual in the absence of a general supervisor is reviewed within 24 hours by a general supervisor qualified under § 493.1461."
+   ]
+  },
+  "493.1467": {
+   "heading": "§ 493.1467 Condition: Laboratories performing high complexity testing; cytology general supervisor.",
+   "paragraphs": [
+    "For the subspecialty of cytology, the laboratory must have a general supervisor who meets the qualification requirements of § 493.1469 of this subpart, and provides supervision in accordance with § 493.1471 of this subpart."
+   ]
+  },
+  "493.1469": {
+   "heading": "§ 493.1469 Standard: Cytology general supervisor qualifications.",
+   "paragraphs": [
+    "The cytology general supervisor must be qualified to supervise cytology services. The general supervisor in cytology must possess a current license issued by the State in which the laboratory is located, if such licensing is required, and must—",
+    "(a) Be qualified as a technical supervisor under § 493.1449(b) or (e); or",
+    "(b)(1) Be qualified as a cytotechnologist under § 493.1483; and",
+    "(2) Have at least 3 years of full-time (2,080 hours per year) experience as a cytotechnologist within the preceding 10 years."
+   ]
+  },
+  "493.1471": {
+   "heading": "§ 493.1471 Standard: Cytology general supervisor responsibilities.",
+   "paragraphs": [
+    "The technical supervisor of cytology may perform the duties of the cytology general supervisor or delegate the responsibilities to an individual qualified under § 493.1469.",
+    "(a) The cytology general supervisor is responsible for the day-to-day supervision or oversight of the laboratory operation and personnel performing testing and reporting test results.",
+    "(b) The cytology general supervisor must—",
+    "(1) Be accessible to provide on-site, telephone, or electronic consultation to resolve technical problems in accordance with policies and procedures established by the technical supervisor of cytology;",
+    "(2) Document the slide interpretation results of each gynecologic and nongynecologic cytology case he or she examined or reviewed (as specified under § 493.1274(c));",
+    "(3) For each 24-hour period, document the total number of slides he or she examined or reviewed in the laboratory as well as the total number of slides examined or reviewed in any other laboratory or for any other employer; and",
+    "(4) Document the number of hours spent examining slides in each 24-hour period."
+   ]
+  },
+  "493.1481": {
+   "heading": "§ 493.1481 Condition: Laboratories performing high complexity testing; cytotechnologist.",
+   "paragraphs": [
+    "For the subspecialty of cytology, the laboratory must have a sufficient number of cytotechnologists who meet the qualifications specified in § 493.1483 to perform the functions specified in § 493.1485."
+   ]
+  },
+  "493.1483": {
+   "heading": "§ 493.1483 Standard: Cytotechnologist qualifications.",
+   "paragraphs": [
+    "Each person examining cytology slide preparations must meet the qualifications of § 493.1449 (b) or (e), or—",
+    "(a) Possess a current license as a cytotechnologist issued by the State in which the laboratory is located, if such licensing is required; and",
+    "(b) Meet one of the following requirements:",
+    "(1) Have graduated from a school of cytotechnology accredited by the Commission on Accreditation of Allied Health Education Programs (CAAHEP); or",
+    "(2) Be certified in cytotechnology by a certifying agency approved by HHS; or (3) Notwithstanding any other provision of this section, an individual is considered qualified as a cytotechnologist under this section if they were qualified and serving as a cytotechnologist in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024"
+   ]
+  },
+  "493.1485": {
+   "heading": "§ 493.1485 Standard; Cytotechnologist responsibilities.",
+   "paragraphs": [
+    "The cytotechnologist is responsible for documenting—",
+    "(a) The slide interpretation results of each gynecologic and nongynecologic cytology case he or she examined or reviewed (as specified in § 493.1274(c));",
+    "(b) For each 24-hour period, the total number of slides examined or reviewed in the laboratory as well as the total number of slides examined or reviewed in any other laboratory or for any other employer; and",
+    "(c) The number of hours spent examining slides in each 24-hour period."
+   ]
+  },
+  "493.1487": {
+   "heading": "§ 493.1487 Condition: Laboratories performing high complexity testing; testing personnel.",
+   "paragraphs": [
+    "The laboratory has a sufficient number of individuals who meet the qualification requirements of § 493.1489 of this subpart to perform the functions specified in § 493.1495 of this subpart for the volume and complexity of testing performed."
+   ]
+  },
+  "493.1489": {
+   "heading": "§ 493.1489 Standard; Testing personnel qualifications.",
+   "paragraphs": [
+    "Each individual performing high complexity testing must—",
+    "(a) Possess a current license issued by the State in which the laboratory is located, if such licensing is required; and",
+    "(b) Meet one of the following requirements:",
+    "(1) Be a doctor of medicine, doctor of osteopathy, or doctor of podiatric medicine licensed to practice medicine, osteopathy, or podiatry in the State in which the laboratory is located; or",
+    "(2)(i) Have earned a doctoral, master's, or bachelor's degree in a chemical, biological, clinical or medical laboratory science, or medical technology from an accredited institution;",
+    "(ii) Be qualified under the requirements of § 493.1443(b)(3) or § 493.1449(c)(4) or (5); or",
+    "(3)(i) Have earned an associate degree in a laboratory science or medical laboratory technology from an accredited institution or—",
+    "(ii) Have education and training equivalent to that specified in paragraph (b)(2)(i) of this section that includes—",
+    "(A) At least 60 semester hours, or equivalent, from an accredited institution that, at a minimum, includes either—",
+    "( 1 ) Twenty-four (24) semester hours of medical laboratory technology courses; or",
+    "( 2 ) Twenty-four (24) semester hours of science courses that include—",
+    "( i ) Six (6) semester hours of chemistry;",
+    "( ii ) Six (6) semester hours of biology; and",
+    "( iii ) Twelve (12) semester hours of chemistry, biology, or medical laboratory technology in any combination; and",
+    "(B) Have laboratory training that includes:",
+    "( 1 ) Completion of a clinical laboratory training program approved or accredited by the ABHES or the CAAHEP (this training may be included in the 60 semester hours listed in paragraph (b)(3)(ii)(A) of this section); or",
+    "( 2 ) At least 3 months documented laboratory training in each specialty in which the individual performs high complexity testing; or",
+    "(4) Successful completion of an official U.S. military medical laboratory procedures training course of at least 50 weeks duration and having held the military enlisted occupational specialty of Medical Laboratory Specialist (Laboratory Technician); or",
+    "(5) Notwithstanding any other provision of this section, an individual is considered qualified as a high complexity testing personnel under this section if they were qualified and serving as a high complexity testing personnel in a CLIA-certified laboratory as of December 28, 2024, and have done so continuously since December 28, 2024.",
+    "(6) For blood gas analysis—",
+    "(i) Be qualified under paragraph (b)(1), (2), (3), (4), or (5) of this section; or",
+    "(ii) Have earned a bachelor's degree in respiratory therapy or cardiovascular technology from an accredited institution; or",
+    "(iii) Have earned an associate degree related to pulmonary function from an accredited institution.",
+    "(7) For histopathology, meet the qualifications of § 493.1449(b) or (f) to perform tissue examinations."
+   ]
+  },
+  "493.1495": {
+   "heading": "§ 493.1495 Standard; Testing personnel responsibilities.",
+   "paragraphs": [
+    "The testing personnel are responsible for specimen processing, test performance and for reporting test results.",
+    "(a) Each individual performs only those high complexity tests that are authorized by the laboratory director and require a degree of skill commensurate with the individual's education, training or experience, and technical abilities.",
+    "(b) Each individual performing high complexity testing must—",
+    "(1) Follow the laboratory's procedures for specimen handling and processing, test analyses, reporting and maintaining records of patient test results;",
+    "(2) Maintain records that demonstrate that proficiency testing samples are tested in the same manner as patient specimens;",
+    "(3) Adhere to the laboratory's quality control policies, document all quality control activities, instrument and procedural calibrations and maintenance performed;",
+    "(4) Follow the laboratory's established policies and procedures whenever test systems are not within the laboratory's established acceptable levels of performance;",
+    "(5) Be capable of identifying problems that may adversely affect test performance or reporting of test results and either must correct the problems or immediately notify the general supervisor, technical supervisor, clinical consultant, or director;",
+    "(6) Document all corrective actions taken when test systems deviate from the laboratory's established performance specifications; and",
+    "(7) Except as specified in paragraph (c) of this section, if qualified under § 493.1489(b)(5), perform high complexity testing only under the onsite, direct supervision of a general supervisor qualified under § 493.1461.",
+    "(c) Exception. For individuals qualified under § 493.1489(b)(5), who were performing high complexity testing on or before January 19, 1993, the requirements of paragraph (b)(7) of this section are not effective, provided that all high complexity testing performed by the individual in the absence of a general supervisor is reviewed within 24 hours by a general supervisor qualified under § 493.1461."
+   ]
+  }
+ }
+}
