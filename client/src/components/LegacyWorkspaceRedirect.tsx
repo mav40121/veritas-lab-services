@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { useMemberships } from "@/hooks/useMemberships";
 import { isLoggedIn as authIsLoggedIn, setActiveLabId, getPersistedActiveLabId } from "@/lib/auth";
+import { defaultMembership } from "@/lib/currentLab";
 
 // Wraps a legacy unprefixed workspace route (e.g. /dashboard,
 // /veritapolicy-app, /study/:id/results) and redirects to its lab-scoped
@@ -41,7 +42,8 @@ export function LegacyWorkspaceRedirect({ children, appPath }: { children: React
     // moved a user out of a Veritas-support or org-access lab on every module
     // switch from the VeritaAssure menu, whose links have no lab in them.
     const remembered = getPersistedActiveLabId();
-    const target = memberships!.find((m) => m.labId === remembered) ?? memberships![0];
+    // 2026-12-23: else the default membership, never a system's practice lab while a real lab is in the list.
+    const target = memberships!.find((m) => m.labId === remembered) ?? defaultMembership(memberships)!;
     // Persist the resolved lab so authHeaders() on any later un-prefixed page
     // carries X-Active-Lab-Id instead of leaving the server to pick a default.
     // A single-membership seat user never opens the LabSwitcher, so without

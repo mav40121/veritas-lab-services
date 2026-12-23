@@ -5,7 +5,7 @@ import { groupMembershipsByOrg, hasOrgGrouping } from "@/lib/orgGrouping";
 import { useActiveLabId, withLabPrefix } from "@/hooks/useActiveLabId";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { setActiveLabId } from "@/lib/auth";
-import { pickCurrentMembership } from "@/lib/currentLab";
+import { defaultMembership, pickCurrentMembership } from "@/lib/currentLab";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChevronDown, Building2, Check, Users, Gauge, FolderOpen } from "lucide-react";
@@ -240,7 +240,7 @@ export function LabSwitcher() {
                 system overview. */}
             {g.orgId != null && g.labs.length > 0 && (
               <DropdownMenuItem asChild>
-                <Link href={`/labs/${g.labs[0].labId}/readiness?org=${g.orgId}`} className="flex items-center gap-2 py-1.5 pl-6 cursor-pointer">
+                <Link href={`/labs/${defaultMembership(g.labs)!.labId}/readiness?org=${g.orgId}`} className="flex items-center gap-2 py-1.5 pl-6 cursor-pointer">
                   <Gauge size={13} className="text-primary shrink-0" />
                   <span className="text-xs font-medium">Network overview</span>
                 </Link>
@@ -248,7 +248,7 @@ export function LabSwitcher() {
             )}
             {g.orgId != null && g.labs.length > 0 && (
               <DropdownMenuItem asChild>
-                <Link href={`/labs/${g.labs[0].labId}/repository`} className="flex items-center gap-2 py-1.5 pl-6 cursor-pointer">
+                <Link href={`/labs/${defaultMembership(g.labs)!.labId}/repository`} className="flex items-center gap-2 py-1.5 pl-6 cursor-pointer">
                   <FolderOpen size={13} className="text-primary shrink-0" />
                   <span className="text-xs font-medium">Shared documents</span>
                 </Link>
@@ -395,7 +395,7 @@ export function LabSwitcherMobile({ onAfterSwitch }: { onAfterSwitch?: () => voi
             {/* Per-system overview inside each org section (mobile parity). */}
             {g.orgId != null && g.labs.length > 0 && (
               <Link
-                href={`/labs/${g.labs[0].labId}/readiness?org=${g.orgId}`}
+                href={`/labs/${defaultMembership(g.labs)!.labId}/readiness?org=${g.orgId}`}
                 onClick={() => onAfterSwitch?.()}
                 className="flex items-center gap-2 px-3 py-1.5 pl-6 rounded-md text-left hover:bg-secondary transition-colors"
               >
@@ -405,7 +405,7 @@ export function LabSwitcherMobile({ onAfterSwitch }: { onAfterSwitch?: () => voi
             )}
             {g.orgId != null && g.labs.length > 0 && (
               <Link
-                href={`/labs/${g.labs[0].labId}/repository`}
+                href={`/labs/${defaultMembership(g.labs)!.labId}/repository`}
                 onClick={() => onAfterSwitch?.()}
                 className="flex items-center gap-2 px-3 py-1.5 pl-6 rounded-md text-left hover:bg-secondary transition-colors"
               >

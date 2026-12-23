@@ -681,6 +681,9 @@ jobs:
         run: npx tsx scripts/verify-veritacheck-instrument-names.mts
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)
         run: npm run verify:pt-bias
+      - name: A system's practice lab is never the default working lab
+        # 2026-12-23 (Lifepoint, Jennifer Small): client/src/lib/currentLab.ts defaultMembership; URL, remembered and primary labs still win.
+        run: npx tsx scripts/verify-current-lab-default.mts
       - name: Blood bank compatibility complexity moves in both VeritaMap tables
         # 2026-12-23: the boot backfill bumped only veritamap_instrument_tests, so every deploy re-created a complexity divergence
         # for the nightly VeritaMap consistency check (demo lab 24 map 194). server/bloodBankComplexity.ts moves both tables.
