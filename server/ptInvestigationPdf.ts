@@ -7,6 +7,7 @@
 // No em dashes: this is a customer-facing PDF.
 import { PT_INV_ASSESSMENTS, PT_INV_CATEGORIES, PT_INV_GRID, PT_INV_ROLES, PT_INV_ROLE_LABEL, PT_INV_ROOT_CAUSES, PT_INV_STATE_LABEL, PT_INV_VENDORS, type PtInvContent, type PtInvRole, type PtInvState } from "@shared/ptInvestigation";
 import { signedWithText } from "@shared/eSignature";
+import { ptImportedLabel } from "@shared/ptEvents";
 import { setPdfContent } from "./pdfContent";
 import { stampPdfAuthor } from "./pdfMeta";
 import { applyLicenseToPuppeteer, getBrowser } from "./pdfReport";
@@ -27,6 +28,7 @@ export interface PtInvPrintable {
   state: PtInvState;
   event_label: string | null;
   program_label: string | null;
+  imported?: { batch_id: number; label: string; is_test: boolean } | null;
   signatures: Array<{ role: PtInvRole; signature: { typed_name: string; signed_at: string; signed_day: string | null; signed_with: string | null; signed_with_provider: string | null } | null }>;
 }
 
@@ -111,6 +113,7 @@ export function buildPtInvestigationHTML(v: PtInvPrintable, lab: { labName: stri
   </div>
   <h2>REVIEW AND APPROVAL</h2>
   <table class="sigs"><tr>${PT_INV_ROLES.map(sig).join("")}</tr></table>
+  ${v.imported ? `<div class="status">${esc(ptImportedLabel(v.imported) || "")}. Opened by the import, not by a person.</div>` : ""}
   <div class="status">Status: ${esc(PT_INV_STATE_LABEL[v.state])}. Final approval and clinical determination must be made by the laboratory medical director or designee.</div>
   </body></html>`;
 }

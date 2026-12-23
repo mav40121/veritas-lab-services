@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "@/components/ui/button";
 import { Pencil, Plus } from "lucide-react";
 import { useFreshRecord } from "@/lib/freshRecord";
-import { PT_SUBMISSION_LABEL, type PtEvent, type PtResult } from "@shared/ptEvents";
+import { PT_SUBMISSION_LABEL, ptImportedLabel, type PtEvent, type PtResult } from "@shared/ptEvents";
 import { PtUngradedResults } from "./PtEvaluationForm";
 import { PtReviewSection, type PtReviewData } from "./PtReviewSection";
 import { PtInvestigationSection } from "./PtInvestigation";
@@ -61,6 +61,11 @@ export function PtEventDialog({ labId, resultId, onClose, onEdit, onAdd }: {
         {data && e && (
           <div className="space-y-5 min-w-0">
             <p className="text-sm text-muted-foreground">{e.program}. Event date {e.event_date}.</p>
+            {e.imported && (
+              <p className="text-xs rounded border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 text-amber-800 dark:text-amber-300 px-3 py-2" data-testid="pt-imported-banner">
+                {ptImportedLabel(e.imported)}.{e.imported.is_test ? " A test batch sends no reminders and counts in no rate, trend, readiness or digest." : ""}
+              </p>
+            )}
             <EventDates key={`${e.due_date}|${e.submitted_date}`} labId={labId} event={e} canEdit={data.can_edit} />
             <section className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -75,12 +80,12 @@ export function PtEventDialog({ labId, resultId, onClose, onEdit, onAdd }: {
                   <tbody>
                     {e.results.map((r) => (
                       <tr key={r.id} className="border-b border-border/50 align-top" data-testid={`pt-result-row-${r.id}`}>
-                        <td className="py-2 px-2 font-medium">{r.analyte}{r.your_method && <div className="text-[11px] font-normal text-muted-foreground">{r.your_method}</div>}</td>
-                        <td className="py-2 px-2">{ptNum(r.your_result)}</td>
+                        <td className="py-2 px-2 font-medium">{r.analyte}{r.sample && <div className="text-[11px] font-normal text-muted-foreground">Sample {r.sample}</div>}{r.your_method && <div className="text-[11px] font-normal text-muted-foreground">{r.your_method}</div>}</td>
+                        <td className="py-2 px-2">{r.result_text ?? ptNum(r.your_result)}</td>
                         <td className="py-2 px-2">{r.peer_mean == null ? <span className="text-muted-foreground">no peer data</span> : ptNum(r.peer_mean)}</td>
                         <td className="py-2 px-2">{ptNum(r.peer_sd)}</td>
                         <td className="py-2 px-2">{r.sdi == null ? "" : r.sdi.toFixed(2)}</td>
-                        <td className="py-2 px-2 whitespace-nowrap">{ptRange(r.acceptable_low, r.acceptable_high)}</td>
+                        <td className="py-2 px-2 whitespace-nowrap">{r.acceptable_low == null && r.acceptable_high == null && r.expected_text ? r.expected_text : ptRange(r.acceptable_low, r.acceptable_high)}</td>
                         <td className="py-2 px-2"><PtStatusBadge status={r.status} /></td>
                         <td className="py-2 px-2">{r.tested_by ?? ""}</td>
                         <td className="py-2 px-2 text-right">{data.can_edit && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onEdit(r)} data-testid={`pt-result-edit-${r.id}`}><Pencil size={12} className="mr-1" />Edit</Button>}</td>

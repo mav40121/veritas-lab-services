@@ -990,6 +990,7 @@ import { ptUngradedColumns, registerPtEvaluationRoutes } from "./ptEvaluations";
 import { PT_PROGRAM_HOLDS_RECORDS, ptProgramHoldsRecords, ptResultsHoldRecords } from "./ptRecords";
 import { registerPtReviewRoutes } from "./ptReviews";
 import { registerPtInvestigationRoutes } from "./ptInvestigations";
+import { registerPtApiImportRoutes } from "./ptApiImport";
 import { registerPtBiasRoutes } from "./ptBiasRoutes";
 import { registerPtReportRoutes } from "./ptReport";
 import { registerPtDocumentRoutes } from "./ptDocuments";
@@ -35510,8 +35511,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const events = (db as any).$client.prepare("SELECT * FROM pt_events WHERE lab_id = ? ORDER BY event_date DESC").all(ptLabId);
       const cas = (db as any).$client.prepare("SELECT ca.*, e.analyte, e.event_date FROM pt_corrective_actions ca JOIN pt_events e ON e.id = ca.event_id WHERE ca.lab_id = ? ORDER BY ca.date_initiated DESC").all(ptLabId);
       const currentYear = new Date().getFullYear().toString();
-      const eventsThisYear = events.filter((e: any) => e.event_date?.startsWith(currentYear)).length;
-      const gradedEvents = events.filter((e: any) => e.pass_fail === 'pass' || e.pass_fail === 'fail');
+      // A test import batch's results print with the rest but never count (server/ptCounted.ts).
+      const testBatches = new Set(((db as any).$client.prepare("SELECT id FROM pt_import_batches WHERE is_test = 1").all() as any[]).map((b) => Number(b.id)));
+      const counted = events.filter((e: any) => e.import_batch_id == null || !testBatches.has(Number(e.import_batch_id)));
+      const eventsThisYear = counted.filter((e: any) => e.event_date?.startsWith(currentYear)).length;
+      const gradedEvents = counted.filter((e: any) => e.pass_fail === 'pass' || e.pass_fail === 'fail');
       const passRate = gradedEvents.length > 0 ? (gradedEvents.filter((e: any) => e.pass_fail === 'pass').length / gradedEvents.length) * 100 : 0;
       const openCAs = cas.filter((c: any) => c.status === 'open').length;
       const pdfBuffer = await generateVeritaPTPDF({
@@ -46547,6 +46551,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerPtReviewRoutes(app, ptDeps);
   // A PT investigation and corrective action record, with its three sign-offs (Q116, server/ptInvestigations.ts).
   registerPtInvestigationRoutes(app, ptDeps);
+  // API AnalyteDetail imports for a whole organization, as batches that can be undone (2026-12-23, server/ptApiImport.ts).
+  registerPtApiImportRoutes(app, { sqlite: () => (db as any).$client, adminSecret: () => ADMIN_SECRET });
   // Bias and trend per analyte (B11, server/ptBiasRoutes.ts).
   registerPtBiasRoutes(app, ptDeps);
   // The period report: screen, PDF and Excel (B11, server/ptReport.ts).

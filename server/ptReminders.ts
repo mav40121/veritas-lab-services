@@ -17,6 +17,7 @@ import { decideTaskReminder } from "./veritatrackReminders";
 import { daysUntilDateOnly } from "./veritatrack";
 import { labToday, labTimeZoneById } from "./dateLocal";
 import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
+import { PT_COUNTED } from "./ptCounted";
 
 export interface PtReminderSummary {
   labs: number; eventsChecked: number; notifiable: number; emailsSent: number; skipped: number; errors: number;
@@ -68,7 +69,7 @@ export async function runPtReminders(): Promise<PtReminderSummary> {
     // Only PENDING events with a submission deadline are live risks; once the
     // result is graded (pass/fail) the deadline has been met and never reminds.
     const events = sqlite.prepare(
-      "SELECT * FROM pt_events WHERE lab_id = ? AND pass_fail = 'pending' AND submission_due_date IS NOT NULL AND TRIM(submission_due_date) <> ''"
+      `SELECT * FROM pt_events WHERE lab_id = ? AND pass_fail = 'pending' AND ${PT_COUNTED()} AND submission_due_date IS NOT NULL AND TRIM(submission_due_date) <> ''`
     ).all(cfg.lab_id) as any[];
     const notifiable: { event: any; kind: string; dueDate: string; days: number }[] = [];
 

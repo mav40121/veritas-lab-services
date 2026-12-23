@@ -32,6 +32,11 @@ export const PT_UNGRADED_REASONS = [
   { value: "no_consensus", label: "Lack of consensus" },
   { value: "not_scored", label: "Not scored by the program" },
   { value: "educational", label: "Educational challenge" },
+  // API's own reasons (shared/ptApiImport.ts PT_API_REASON_MAP, 2026-12-23); the program's words are kept beside them.
+  { value: "insufficient_peers", label: "Too few participants or no peer group" },
+  { value: "see_data_summary", label: "See the program's data summary" },
+  { value: "result_variance", label: "Result variance (not graded by the program)" },
+  { value: "not_given", label: "Not given by the provider" },
   { value: "other", label: "Other" },
 ] as const;
 export const ptUngradedReasonText = (reason: string | null, words: string | null): string => {
@@ -106,7 +111,17 @@ export interface PtResult {
   program_key: string;
   program: string;
   department: string;
+  /** From a provider's file (server/ptApiImport.ts): the sample, and the result and expected answer as the program printed them. */
+  sample?: string | null;
+  result_text?: string | null;
+  expected_text?: string | null;
+  /** The import batch the result came in, or null for one entered here. A test batch's results count nowhere. */
+  imported?: { batch_id: number; label: string; is_test: boolean } | null;
 }
+
+/** The words every screen and printout shows beside an imported result, event or investigation. */
+export const ptImportedLabel = (i: { label: string; is_test: boolean } | null | undefined): string | null =>
+  i ? (i.is_test ? `Imported from API, test batch: ${i.label}` : `Imported from API: ${i.label}`) : null;
 
 /** Whether an event's results went in on time, from the dates the lab entered. A missing date is never read as late. */
 export type PtSubmission = "on_time" | "late" | "not_recorded" | "not_due" | "no_due_date";
@@ -170,6 +185,8 @@ export interface PtEvent {
   open_evaluations: number;
   review: PtReviewStanding;
   results: PtResult[];
+  /** The import batch any of its results came in (shared/ptApiImport.ts), or null. */
+  imported?: { batch_id: number; label: string; is_test: boolean } | null;
 }
 
 const day = (v: unknown): string => String(v ?? "").slice(0, 10);
@@ -216,6 +233,7 @@ export function groupPtEvents(results: PtResult[], today: string): PtEvent[] {
       submission: ptSubmissionOf(rows, today),
       analytes: uniq(rows.map((r) => r.analyte)), departments: uniq(rows.map((r) => r.department)), counts,
       open_evaluations: rows.filter((r) => r.evaluation_open).length, review: PT_REVIEW_NONE, results: rows,
+      imported: rows.find((r) => r.imported)?.imported ?? null,
     };
   }).sort((a, b) => b.event_date.localeCompare(a.event_date) || b.id - a.id);
 }

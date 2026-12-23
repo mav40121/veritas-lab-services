@@ -10,6 +10,8 @@
 // `history` is every graded result of the analyte, newest first, each with the state it left the analyte in, and the
 // ungraded results between them with no state.
 
+import { PT_COUNTED } from "./ptCounted";
+
 export type PtTrendState = "OK" | "WATCH" | "AT-RISK";
 export interface PtTrendHistory { event_date: string; event: string | null; pass_fail: string; state: PtTrendState | null }
 export interface PtTrend {
@@ -30,14 +32,14 @@ export function ptTrendsForLab(sqlite: any, labId: number | null, through?: stri
     `SELECT analyte, event_date, pass_fail, event_id, event_name
        FROM pt_events
       WHERE lab_id = ?
-        AND pass_fail IN ('pass', 'fail')${cut}
+        AND pass_fail IN ('pass', 'fail') AND ${PT_COUNTED()}${cut}
       ORDER BY analyte ASC, event_date DESC`
   ).all(...args) as Array<{ analyte: string; event_date: string; pass_fail: string; event_id: string | null; event_name: string | null }>;
   const label = (e: { event_id: string | null; event_name: string | null }) => String(e.event_id || e.event_name || "").trim() || null;
   const byAnalyte = new Map<string, typeof events>();
   for (const e of events) byAnalyte.set(e.analyte, [...(byAnalyte.get(e.analyte) ?? []), e]);
   const ungraded = sqlite.prepare(
-    `SELECT analyte, event_date, pass_fail, event_id, event_name FROM pt_events WHERE lab_id = ? AND pass_fail = 'ungraded'${cut} ORDER BY event_date DESC`
+    `SELECT analyte, event_date, pass_fail, event_id, event_name FROM pt_events WHERE lab_id = ? AND pass_fail = 'ungraded' AND ${PT_COUNTED()}${cut} ORDER BY event_date DESC`
   ).all(...args) as typeof events;
 
   const trends: PtTrend[] = Array.from(byAnalyte.entries()).map(([analyte, list]) => {

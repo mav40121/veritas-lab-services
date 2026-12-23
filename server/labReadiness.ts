@@ -23,6 +23,7 @@ import { deriveCompetencyStatus, labMethodClocks } from "./competencyReminders";
 import { isFindingOpen, isFindingPastDue } from "@shared/findingCounts";
 import { policyComplianceHeadline, policyDueSoonDocuments, policyOverdueDocuments } from "./policyComplianceCounts";
 import { coverageCountsForLab } from "./coverageCounts";
+import { PT_COUNTED } from "./ptCounted";
 
 export type ReadinessStatus = "ok" | "attention" | "overdue" | "not_set_up";
 export interface ReadinessModule {
@@ -105,10 +106,10 @@ export function computeLabReadiness(client: any, labId: number) {
   } catch {}
   // PT submission deadlines (pending events; due-soon within 14d)
   try {
-    const rows = client.prepare("SELECT submission_due_date FROM pt_events WHERE lab_id = ? AND pass_fail = 'pending' AND submission_due_date IS NOT NULL AND TRIM(submission_due_date) <> ''").all(labId) as any[];
+    const rows = client.prepare(`SELECT submission_due_date FROM pt_events WHERE lab_id = ? AND pass_fail = 'pending' AND ${PT_COUNTED()} AND submission_due_date IS NOT NULL AND TRIM(submission_due_date) <> ''`).all(labId) as any[];
     let od = 0, ds = 0; for (const r of rows) { const d = daysTo(r.submission_due_date); if (d < 0) od++; else if (d <= 14) ds++; }
     push("pt_deadlines", "PT submission deadlines", od, ds, rows.length, "pending submissions",
-      { setUp: rows.length > 0 || has("SELECT 1 FROM pt_events WHERE lab_id = ? LIMIT 1"), notSetUp: "No PT events entered" });
+      { setUp: rows.length > 0 || has(`SELECT 1 FROM pt_events WHERE lab_id = ? AND ${PT_COUNTED()} LIMIT 1`), notSetUp: "No PT events entered" });
   } catch {}
   // QC corrective actions (rejection violations with no CA filed; a voided run owes none, BUG-198)
   try {

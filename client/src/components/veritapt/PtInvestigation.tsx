@@ -16,11 +16,13 @@ import {
   PT_INV_ROLE_LABEL, PT_INV_ROLE_WORDS, PT_INV_ROOT_CAUSES, PT_INV_STATE_LABEL, PT_INV_VENDORS, type PtInvContent, type PtInvRole, type PtInvSample, type PtInvState,
 } from "@shared/ptInvestigation";
 import { PtError, PtField, ptInputClass, ptSelectClass, ptRequest, usePtChanged } from "./ptUi";
+import { ptImportedLabel } from "@shared/ptEvents";
 
 interface PtInvListRow { id: number; state: PtInvState; next_role: PtInvRole | null; created_at: string; created_by_name: string | null; locked_at: string | null }
 interface PtInvView {
   id: number; event_label: string | null; program_label: string | null; content: PtInvContent; state: PtInvState; next_role: PtInvRole | null; missing: string[];
   locked_at: string | null; created_by_name: string | null; created_at: string; updated_at: string;
+  imported?: { batch_id: number; label: string; is_test: boolean } | null;
   signatures: Array<{ role: PtInvRole; label: string; signature: { typed_name: string; signed_at: string; signed_day: string | null; signed_with: string | null; signed_with_provider: string | null; via: string | null } | null }>;
   history: Array<{ role: PtInvRole; typed_name: string; signed_at: string; signed_day: string | null; revoked_at: string; revoked_day: string | null; revoke_reason: string }>;
   can: { sign: boolean; unlock: boolean } | null;
@@ -169,6 +171,7 @@ function InvestigationBody({ labId, data, canEdit, roster, refetch }: { labId: n
     <div className="space-y-5 min-w-0 text-sm" data-testid="pt-investigation-body">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{data.program_label}{data.event_label ? `, ${data.event_label}` : ""}. Opened {labDayOf(data.created_at)}{data.created_by_name ? ` by ${data.created_by_name}` : ""}.</p>
+        {data.imported && <p className="text-xs rounded border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 text-amber-800 dark:text-amber-300 px-3 py-2" data-testid="pt-investigation-imported">{ptImportedLabel(data.imported)}. Opened by the import, not by a person; fill it in and sign it as any investigation.</p>}
         <div className="flex items-center gap-2">
           <span className={`text-xs font-medium ${STATE_TONE[data.state]}`} data-testid="pt-investigation-state">{PT_INV_STATE_LABEL[data.state]}</span>
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={pdf} data-testid="pt-investigation-pdf">Print (PDF)</Button>

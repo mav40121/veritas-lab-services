@@ -4,7 +4,7 @@
 // (server/ptReportExport.ts). CLAUDE.md section 6, customer-facing: About first and active, the lab's name and CLIA on About
 // and in every header and footer, every sheet protected, brand colors, blank cells for nothing, no em dashes.
 import { labLocalDate } from "./dateLocal";
-import { PT_CONCLUSION_LABEL, PT_REVIEW_LABEL, PT_STATUS_LABEL, PT_SUBMISSION_LABEL, ptMethodLabel, ptStatusText, ptUngradedReasonText, type PtEvent, type PtEventFilters, type PtResult } from "@shared/ptEvents";
+import { ptImportedLabel, PT_CONCLUSION_LABEL, PT_REVIEW_LABEL, PT_STATUS_LABEL, PT_SUBMISSION_LABEL, ptMethodLabel, ptStatusText, ptUngradedReasonText, type PtEvent, type PtEventFilters, type PtResult } from "@shared/ptEvents";
 
 const TEAL = "FF01696F", TINT = "FFE6F2F2", ALT = "FFEBF3F8", TEXT = "FF28251D", DARK = "FF0A3A3D";
 export const PT_XLSX_COLORS = { green: "FF437A22", red: "FFA12C7B", amber: "FF964219", gray: "FF7A7974" } as const;
@@ -122,20 +122,20 @@ export function buildPtEventsWorkbook(
     about: [
       { heading: "About this workbook", lines: ["The Events sheet lists this laboratory's proficiency testing events, one row per event of a program, as the Events tab shows them. The Results sheet lists every result of those events, one row per result.", "This workbook repeats what the laboratory recorded in VeritaPT™. It does not grade a result and it does not replace the program's own report. Review of proficiency testing results belongs to the laboratory director or designee."] },
       { heading: "How to use this workbook", lines: ["Filter any column. A status is the program's grade as the laboratory recorded it: Acceptable, Unacceptable, Ungraded or Not yet graded. An event's submission reads On time or Late only when the laboratory entered both its due date and its submitted date."] },
-      { heading: "What it covers and where it comes from", lines: [`${filterWords(input.filters)} ${input.events.length} ${input.events.length === 1 ? "event" : "events"}, ${results} ${results === 1 ? "result" : "results"}. Exported ${input.today}.`, "Entered by the laboratory in VeritaPT™. Department is the VeritaMap® department of the analyzers that run the analyte. An event is the results of one program that share an event code or name, or an event date when neither is entered."] },
+      { heading: "What it covers and where it comes from", lines: [`${filterWords(input.filters)} ${input.events.length} ${input.events.length === 1 ? "event" : "events"}, ${results} ${results === 1 ? "result" : "results"}. Exported ${input.today}.`, "Entered by the laboratory in VeritaPT™, or imported from a provider's file as the Source column says (a test batch counts in no rate or trend). Department is the VeritaMap® department of the analyzers that run the analyte. An event is the results of one program that share an event code or name, or an event date when neither is entered."] },
       { heading: "Coverage gaps", lines: ["If your laboratory needs a column or view not represented here, please email info@veritaslabservices.com so it can be evaluated for inclusion in a future revision."] },
     ],
     sheets: [
       {
         name: "Events",
-        columns: [["Event", 26], ["Program", 34], ["Analytes", 40], ["Department", 20], ["Event Date", 13], ["Due Date", 13], ["Submitted Date", 14], ["Submission", 20], ["Results", 9], ["Status", 34], ["Review", 18], ["Reviewed By", 22], ["Reviewed On", 13], ["Laboratory Director or Designee Review", 26]],
+        columns: [["Event", 26], ["Program", 34], ["Analytes", 40], ["Department", 20], ["Event Date", 13], ["Due Date", 13], ["Submitted Date", 14], ["Submission", 20], ["Results", 9], ["Status", 34], ["Review", 18], ["Reviewed By", 22], ["Reviewed On", 13], ["Laboratory Director or Designee Review", 26], ["Source", 34]],
         rows: input.events.map((e) => [e.name, e.program, e.analytes.join(", "), e.departments.join(", "), e.event_date, e.due_date, e.submitted_date, PT_SUBMISSION_LABEL[e.submission], e.results.length, ptStatusText(e.counts),
-          PT_REVIEW_LABEL[e.review.state], e.review.reviewed_by_name, e.review.reviewed_at ? labLocalDate(e.review.reviewed_at) : "", e.review.director_reviewed_at ? `${e.review.director_name ?? "Name not on file"}, ${labLocalDate(e.review.director_reviewed_at)}` : ""]),
+          PT_REVIEW_LABEL[e.review.state], e.review.reviewed_by_name, e.review.reviewed_at ? labLocalDate(e.review.reviewed_at) : "", e.review.director_reviewed_at ? `${e.review.director_name ?? "Name not on file"}, ${labLocalDate(e.review.director_reviewed_at)}` : "", ptImportedLabel(e.imported) ?? "Entered in VeritaPT"]),
       },
       {
         name: "Results",
-        columns: [["Event", 26], ["Program", 34], ["Analyte", 24], ["Department", 20], ["Event Date", 13], ["Method", 20], ["Result", 11], ["Peer Mean", 11], ["Peer SD", 11], ["Peer Group Size", 11], ["SDI", 9], ["Lowest Acceptable", 12], ["Highest Acceptable", 12], ["Status", 16], ["Why Ungraded", 24], ["Laboratory's Evaluation", 34], ["Tested By", 22], ["Due Date", 13], ["Submitted Date", 14], ["Notes", 40]],
-        rows: input.events.flatMap((e) => e.results.map((r) => [e.name, e.program, r.analyte, r.department, r.event_date, r.your_method, r.your_result, r.peer_mean, r.peer_sd, r.peer_n, r.sdi, r.acceptable_low, r.acceptable_high, PT_STATUS_LABEL[r.status], ptUngradedReasonText(r.ungraded_reason, r.ungraded_reason_text), evaluationWords(r), r.tested_by, r.submission_due_date, r.submitted_date, r.notes])),
+        columns: [["Event", 26], ["Program", 34], ["Analyte", 24], ["Department", 20], ["Event Date", 13], ["Method", 20], ["Result", 11], ["Peer Mean", 11], ["Peer SD", 11], ["Peer Group Size", 11], ["SDI", 9], ["Lowest Acceptable", 12], ["Highest Acceptable", 12], ["Status", 16], ["Why Ungraded", 24], ["Laboratory's Evaluation", 34], ["Tested By", 22], ["Due Date", 13], ["Submitted Date", 14], ["Notes", 40], ["Sample", 10], ["Result as Printed", 16], ["Expected as Printed", 18], ["Source", 34]],
+        rows: input.events.flatMap((e) => e.results.map((r) => [e.name, e.program, r.analyte, r.department, r.event_date, r.your_method, r.your_result, r.peer_mean, r.peer_sd, r.peer_n, r.sdi, r.acceptable_low, r.acceptable_high, PT_STATUS_LABEL[r.status], ptUngradedReasonText(r.ungraded_reason, r.ungraded_reason_text), evaluationWords(r), r.tested_by, r.submission_due_date, r.submitted_date, r.notes, r.sample, r.result_text, r.expected_text, ptImportedLabel(r.imported) ?? "Entered in VeritaPT"])),
       },
     ],
   }, applyLicense);

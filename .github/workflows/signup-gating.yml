@@ -688,6 +688,10 @@ jobs:
         # Q116: the PT investigation and corrective action record (Lifepoint's form): opened from an event, PHI refused, three sign-offs
         # in order through the one signature check, lock on the director's signature, unlock with a reason, the review link.
         run: npm run test:pt-investigations
+      - name: Run VeritaPT API import integration test
+        # 2026-12-23: API AnalyteDetail exports into VeritaPT for an organization as batches: CLIA matching, investigations opened
+        # by the import, a rerun adding nothing, a test batch counting nowhere, undo refused once anyone acted and complete otherwise.
+        run: npm run test:pt-api-import
       - name: Run VeritaPT event review printout integration test
         # 2026-12-23: one event review and the packet of reviews for a surveyor print the event, the results as reviewed with the
         # evaluation each saw, who reviewed, the director or designee review, the links and the CFR sentence; Staff and other labs refused.

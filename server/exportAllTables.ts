@@ -381,6 +381,7 @@ export const EXPORT_TABLES: Record<string, ExportTable> = {
   organization_billing_line_items: exclude(ORG),
   system_documents: exclude(ORG),
   org_quality_indicators: exclude(ORG),
+  pt_import_batches: exclude(ORG), // an organization's API import batches; each lab's rows carry the batch id (server/ptApiImport.ts)
   org_quality_indicator_versions: exclude(ORG),
   // Roll-up groups (server/rollupGroups.ts): a system's or one person's grouping of labs for the readiness command center.
   // They belong to the organization or that person, not to any one lab, and hold no lab record.
