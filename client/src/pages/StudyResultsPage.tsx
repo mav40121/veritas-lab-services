@@ -120,6 +120,8 @@ async function downloadPDF(study: Study, results: StudyResults) {
 }
 
 const CHART_COLORS = ["#2ecbc7", "#4f9ef5", "#67d967", "#f5a623", "#a78bfa"];
+// One marker shape per analyzer, so two analyzers reading the same value both show on a scatter plot.
+const SCATTER_SHAPES = ["circle", "triangle", "square", "diamond", "star"] as const;
 
 // ─── Shared header / pass-fail ────────────────────────────────────────────────
 function StudyHeader({ study, results }: { study: Study; results: StudyResults }) {
@@ -567,6 +569,12 @@ function UserSpecs({ study, instrumentNames }: { study: Study; instrumentNames: 
 function CalVerReport({ study, results }: { study: Study; results: CalVerResults }) {
   const { levelResults, regression } = results;
   const instrumentNames: string[] = JSON.parse(study.instruments);
+  // A criterion in the result's units (Sodium ±4 mmol/L) is a fixed amount, so the level table shows each difference in those
+  // units and the percent band isn't drawn (2026-12-23, the combined study walk).
+  const units = isUnitsCriterion(study);
+  const unit = String((study as any).teaUnit || "").trim();
+  const multi = instrumentNames.length > 1;
+  const signed = (v: number, d = 2) => `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(d)}`;
   const cliaPercent = (study.cliaAllowableError * 100).toFixed(1);
   const upperBound = 100 + parseFloat(cliaPercent);
   const lowerBound = 100 - parseFloat(cliaPercent);
@@ -576,6 +584,14 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
     data: levelResults.filter((r) => r.instruments[name]).map((r) => ({ x: r.assignedValue, y: r.instruments[name].value })),
   }));
 
+  // Axes around the data (a 120 to 140 study drawn from 0 put every point in one corner), the same range on both so 1:1 stays diagonal.
+  const scatterVals = scatterData.flatMap((d) => d.data.flatMap((p) => [p.x, p.y])).filter((v) => Number.isFinite(v));
+  const sMin = scatterVals.length ? Math.min(...scatterVals) : 0, sMax = scatterVals.length ? Math.max(...scatterVals) : 1;
+  const sPad = Math.max((sMax - sMin) * 0.08, Math.abs(sMax) * 0.01, 0.01);
+  // Round the ends to a whole step (1, 2 or 5 times a power of ten) so the ticks read 110, 120, 130... not 117.24.
+  const sRaw = (sMax - sMin + 2 * sPad) / 4, sMag = Math.pow(10, Math.floor(Math.log10(sRaw)));
+  const sStep = ([1, 2, 5, 10].map((m) => m * sMag).find((x) => x >= sRaw) ?? 10 * sMag);
+  const scatterDomain: [number, number] = [Number((Math.floor((sMin - sPad) / sStep) * sStep).toPrecision(8)), Number((Math.ceil((sMax + sPad) / sStep) * sStep).toPrecision(8))];
   const recoveryData = levelResults.map((r) => ({
     expected: r.assignedValue,
     recovery: parseFloat(r.pctRecovery.toFixed(2)),
@@ -607,10 +623,10 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
             <ResponsiveContainer width="100%" height={240}>
               <ScatterChart margin={{ top: 10, right: 10, bottom: 20, left: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="x" name="Assigned" type="number" label={{ value: "Assigned Value", position: "insideBottom", offset: -10, fontSize: 10 }} />
-                <YAxis dataKey="y" name="Measured" type="number" label={{ value: "Measured", angle: -90, position: "insideLeft", fontSize: 10 }} />
+                <XAxis dataKey="x" name="Assigned" type="number" domain={scatterDomain} label={{ value: "Assigned Value", position: "insideBottom", offset: -10, fontSize: 10 }} />
+                <YAxis dataKey="y" name="Measured" type="number" domain={scatterDomain} label={{ value: "Measured", angle: -90, position: "insideLeft", fontSize: 10 }} />
                 <Tooltip cursor={{ strokeDasharray: "3 3" }} />
-                <Legend />
+                <Legend verticalAlign="top" height={multi ? 16 * instrumentNames.length + 8 : 24} />
                 {levelResults.length > 0 && (
                   <ReferenceLine
                     segment={[
@@ -622,7 +638,7 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
                   />
                 )}
                 {scatterData.map(({ name, data }, idx) => (
-                  <Scatter key={name} name={name} data={data} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                  <Scatter key={name} name={name} data={data} fill={CHART_COLORS[idx % CHART_COLORS.length]} shape={SCATTER_SHAPES[idx % SCATTER_SHAPES.length]} />
                 ))}
               </ScatterChart>
             </ResponsiveContainer>
@@ -630,7 +646,9 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
         </Card>
 
         <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Percent Recovery (±TEa bounds)</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-sm">{units ? "Percent Recovery (mean of the analyzers)" : "Percent Recovery (±TEa bounds)"}</CardTitle>
+            {units && <p className="text-xs text-muted-foreground" data-testid="calver-recovery-units-note">The criterion is {formatTeaDisplay(study)}, a fixed amount rather than a percent, so each result is judged in the table below.</p>}
+          </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={240}>
               <LineChart data={recoveryData} margin={{ top: 10, right: 10, bottom: 20, left: 10 }}>
@@ -663,8 +681,8 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
                   <th className="text-right py-2 pr-3 text-muted-foreground font-medium">Assigned</th>
                   <th className="text-right py-2 pr-3 text-muted-foreground font-medium">Mean Measured</th>
                   <th className="text-right py-2 pr-3 text-muted-foreground font-medium">% Recovery</th>
-                  <th className="text-right py-2 pr-3 text-muted-foreground font-medium">Obs Error</th>
-                  <th className="text-right py-2 pr-3 text-muted-foreground font-medium">Pass?</th>
+                  <th className="text-right py-2 pr-3 text-muted-foreground font-medium">{units ? `Mean difference${unit ? ` (${unit})` : ""}` : "Obs Error"}</th>
+                  <th className="text-right py-2 pr-3 text-muted-foreground font-medium">{multi ? "Mean pass?" : "Pass?"}</th>
                   {instrumentNames.map((n) => <th key={n} className="text-right py-2 pr-3 text-muted-foreground font-medium">{n}</th>)}
                 </tr>
               </thead>
@@ -675,13 +693,23 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
                     <td className="text-right py-2 pr-3 font-mono">{r.assignedValue.toFixed(3)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{r.mean.toFixed(3)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{r.pctRecovery.toFixed(1)}%</td>
-                    <td className="text-right py-2 pr-3 font-mono">{(r.obsError * 100).toFixed(2)}%</td>
+                    <td className="text-right py-2 pr-3 font-mono">{units ? signed(r.mean - r.assignedValue) : `${(r.obsError * 100).toFixed(2)}%`}</td>
                     <td className="text-right py-2 pr-3">
                       <span className={r.passFailMean === "Pass" ? "pass-badge" : "fail-badge"}>{r.passFailMean}</span>
                     </td>
-                    {instrumentNames.map((n) => (
-                      <td key={n} className="text-right py-2 pr-3 font-mono">
-                        {r.instruments[n] ? r.instruments[n].value.toFixed(3) : "-"}
+                    {instrumentNames.map((n, ni) => (
+                      <td key={n} className="text-right py-2 pr-3 font-mono" data-testid={`calver-cell-${r.level}-${ni}`}>
+                        {r.instruments[n] ? (
+                          // With more than one analyzer, each one's own result is judged (the study's verdict counts these), so
+                          // each cell says its difference and Pass or Fail; the mean column alone hid a failing analyzer.
+                          multi ? (
+                            <span className="inline-flex items-center justify-end gap-1.5">
+                              <span>{r.instruments[n].value.toFixed(3)}</span>
+                              <span className="text-[10px] text-muted-foreground">({units ? signed(r.instruments[n].value - r.assignedValue) : `${signed(r.instruments[n].obsError * 100)}%`})</span>
+                              <span className={r.instruments[n].passFail === "Pass" ? "pass-badge" : "fail-badge"}>{r.instruments[n].passFail}</span>
+                            </span>
+                          ) : r.instruments[n].value.toFixed(3)
+                        ) : "-"}
                       </td>
                     ))}
                   </tr>
@@ -717,7 +745,7 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
                     <td className="text-right py-2 pr-3 font-mono">{reg.slope.toFixed(4)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.intercept.toFixed(4)}</td>
                     <td className="text-right py-2 pr-3 font-mono">
-                      <span className={Math.abs(reg.proportionalBias) < study.cliaAllowableError ? "text-green-400" : "text-red-400"}>
+                      <span className={units ? "" : Math.abs(reg.proportionalBias) < study.cliaAllowableError ? "text-green-400" : "text-red-400"}>
                         {(reg.proportionalBias * 100).toFixed(2)}%
                       </span>
                     </td>
@@ -1006,7 +1034,7 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         {[
-          { label: "Patient Samples", value: levelResults.length },
+          { label: study.studyType === "cal_ver_correlation" ? "Known-value samples" : "Patient Samples", value: levelResults.length },
           { label: "Results Passing", value: `${results.passCount} / ${results.totalCount}` },
           { label: teaLabelFor(study.testName, study as any), value: formatTeaDisplay(study) },
           { label: "Instruments", value: allInstrumentNames.length },

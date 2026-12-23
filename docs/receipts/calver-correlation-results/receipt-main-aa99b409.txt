@@ -1,0 +1,22 @@
+PASS  0. the Sodium study is stored FAIL (the second analyzer is 6 mmol/L off at 130)
+FAIL  1. L2, second analyzer: its own difference and Fail  :: cell ""
+FAIL  1. L2, first analyzer: its own difference and Pass  :: cell ""
+FAIL  1. the mean's column says it judges the mean  :: Statistical Analysis - Level-by-Level Results
+Level	Assigned	Mean Measured	% Recovery	Obs Error	Pass?	Abbott Alinity c (S/N MU-AC10001)	Abbott Alinity c (S/N MU-AC10002)
+L1	120.000	120.000	100.0%	0.00
+FAIL  2. the mean difference is in mmol/L (+3.50 at L2), not a percent  :: Statistical Analysis - Level-by-Level Results
+Level	Assigned	Mean Measured	% Recovery	Obs Error	Pass?	Abbott Alinity c (S/N MU-AC10001)	Abbott Alinity c (S/N MU-AC10002)
+L1	120.000	120.000	100.0%	0.00%	Pass	119.000	121.000
+L2	130.000	133.500	102.7%	2.69%	Pass	131.000	136.000
+L3	140.000	140.500	100.4%	0.36%	Pass	140.000	141.000
+FAIL  2. the recovery chart says the fixed-amount criterion is judged in the table
+FAIL  3. the correlation half says Known-value samples, not Patient Samples
+FAIL  4. the scatter's x axis sits around the data (starts above 100, not at 0) in whole steps  :: [0,35,70,105,140]
+PASS  5. a percent criterion keeps the percent error column
+PASS  5. ...and its percent band
+FAIL  glucose: ran to the end  :: locator.innerText: Timeout 30000ms exceeded.
+FAIL  dark and phone: ran to the end  :: locator.innerText: Timeout 30000ms exceeded.
+PASS  6. no page errors
+
+4 passed, 9 failed
+9 FAILED
