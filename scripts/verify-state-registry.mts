@@ -35,6 +35,9 @@ check("every row that is not plain CLIA-only opens with its hospital answer",
   rows.filter((r) => (r.licensure_required !== "no" || ["FL", "OR"].includes(r.state_code)) && !/^Hospital laboratories: /.test(r.notes || "")).map((r) => r.state_code).join(","));
 check("Massachusetts cites M.G.L. c. 111D § 4 and the Clinical Laboratory Program", /111D §§ 1, 4, 5/.test(by.get("MA")!.source_citation || "") && /Clinical Laboratory Program/.test(by.get("MA")!.authority_name || ""));
 check("Oregon reads CLIA only since January 1, 2026 (SB 844)", is("OR", "no") && /SB 844/.test(by.get("OR")!.notes || ""));
+check("Tennessee says it licenses technologists and technicians", /Tennessee also licenses laboratory personnel: directors, supervisors, technologists and technicians/.test(by.get("TN")!.notes || "") && !/Pub\. Ch\. 495/.test(by.get("TN")!.notes || ""));
+check("DC, Rhode Island and Georgia say personnel licensing was repealed, with dates", /repealed effective July 19, 2024/.test(by.get("DC")!.notes || "") && /June 30, 2015/.test(by.get("RI")!.notes || "") && /national certification examination/.test(by.get("RI")!.notes || "") && /July 1, 2021/.test(by.get("GA")!.notes || ""));
+check("the personnel-licensing states each cite their law", [["CA", /laboratory personnel/], ["FL", /483\.8/], ["HI", /personnel/], ["LA", /37:1318/], ["MT", /37-34-301/], ["NV", /NAC 652\.470/], ["NY", /8602, 8603/], ["ND", /43-48-02/], ["WV", /16-5J-10/]].every(([c, re]) => (re as RegExp).test(by.get(c as string)!.notes || "")));
 check("every row has a last-verified date", rows.every((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.last_verified || "")));
 check("no em dashes in any public text", rows.every((r) => !/\u2014/.test(JSON.stringify(r))));
 const counts = rows.reduce((m: Record<string, number>, r) => { m[r.licensure_required] = (m[r.licensure_required] || 0) + 1; return m; }, {});
