@@ -125,6 +125,8 @@ export const PT_REVIEW_NONE: PtReviewStanding = { id: null, state: "not_reviewed
 /** What a review links to. Every field but the id is null when the record is no longer on file. */
 export interface PtLinkedAction { id: number; analyte: string | null; corrective_action: string | null; status: string | null; date_initiated: string | null }
 export interface PtLinkedFinding { id: number; finding_number: string | null; accreditor: string | null; source_type: string | null; standard_ref: string | null; description: string | null; status: string | null; pt_analyte: string | null; pt_event: string | null }
+/** A PT investigation a review links to (server/ptInvestigations.ts); state is null when it is no longer on file. */
+export interface PtLinkedInvestigation { id: number; state: string | null; created_at: string | null }
 export interface PtEventReview {
   id: number;
   notes: string | null;
@@ -134,6 +136,7 @@ export interface PtEventReview {
   director_name: string | null;
   corrective_actions: PtLinkedAction[];
   findings: PtLinkedFinding[];
+  investigations: PtLinkedInvestigation[];
 }
 
 /** An event with a status back from its program and no review of what it holds now. */

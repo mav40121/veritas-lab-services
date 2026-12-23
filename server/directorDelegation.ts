@@ -23,7 +23,7 @@ export type DelegationPosition =
   | "general_supervisor";
 
 export type DelegationComplexity = "moderate" | "high";
-export type DelegationGate = "qc_period_cosign" | "finding_closure" | "equipment_record_review" | "verify_method" | "qc_program";
+export type DelegationGate = "qc_period_cosign" | "finding_closure" | "equipment_record_review" | "verify_method" | "qc_program" | "pt_program";
 
 export interface DelegationItem {
   key: string;
@@ -59,7 +59,8 @@ export const DELEGATION_CATALOG: DelegationItem[] = [
     label: "Review instrument, equipment and temperature records at least monthly and record corrective action." },
 
   // Technical Consultant / Technical Supervisor - proficiency testing
-  { key: "pt_program", group: "Proficiency testing", positions: TC_TS,
+  // Q116 (2026-12-22): gates the medical director or designee sign-off on a PT investigation (server/ptInvestigations.ts).
+  { key: "pt_program", group: "Proficiency testing", positions: TC_TS, gate: "pt_program",
     label: "Enroll in a CMS-approved PT program; test PT samples per CLIA; return results on time; ensure staff review PT reports; follow corrective action on unacceptable PT." },
 
   // Technical Consultant / Technical Supervisor - personnel and competency

@@ -30,6 +30,9 @@ export const QUALIFIED_SIGNING_ROUTES = [
   // row in that lab (shared/competencySignoff.ts, server/competencyObserver.ts). A sign-off entered from paper still needs edit.
   "/api/labs/:labId/competency/employee/:employeeId/test-system/:instrumentId/sign",
   "/api/labs/:labId/competency/observations/sign",
+  // VeritaPT(TM) PT investigation (Q116): each sign-off decides by the signer's own qualification in the lab (server/ptInvestigations.ts
+  // mayPtInvSign; the medical director or designee by mayAttestAsDirectorOrDesignee, gate pt_program). Saving the form still needs edit.
+  "/api/labs/:labId/pt/investigations/:id/sign",
 ] as const;
 
 const PATTERNS = QUALIFIED_SIGNING_ROUTES.map((route) => new RegExp(`^${route.replace(/:[A-Za-z]+/g, "\\d+")}$`));

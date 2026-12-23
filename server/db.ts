@@ -5045,6 +5045,56 @@ sqlite.exec(`
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_pt_event_reviews_lab ON pt_event_reviews(lab_id)"); } catch {}
 }
 
+// Q116 (2026-12-22): a proficiency testing investigation and corrective action record (Lifepoint Health's form; server/ptInvestigations.ts,
+// shared/ptInvestigation.ts). It keeps its event's result ids, as a review does, and the form as JSON; its three sign-offs are rows of
+// their own, never deleted: unlocking marks them revoked. A review can link investigations as its corrective action.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS pt_investigations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    result_ids_json TEXT NOT NULL DEFAULT '[]',
+    event_label TEXT,
+    program_label TEXT,
+    content_json TEXT NOT NULL DEFAULT '{}',
+    created_by_user_id INTEGER NOT NULL,
+    created_by_name TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_by_user_id INTEGER,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    locked_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS pt_investigation_signatures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    investigation_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    typed_name TEXT NOT NULL,
+    signer_via TEXT,
+    signed_at TEXT NOT NULL,
+    signed_with TEXT,
+    signed_with_provider TEXT,
+    content_sha TEXT,
+    revoked_at TEXT,
+    revoked_by_user_id INTEGER,
+    revoke_reason TEXT
+  );
+`);
+{
+  const invCols = (sqlite.prepare("PRAGMA table_info(pt_investigations)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["lab_id", "INTEGER"], ["result_ids_json", "TEXT"], ["event_label", "TEXT"], ["program_label", "TEXT"], ["content_json", "TEXT"], ["created_by_user_id", "INTEGER"], ["created_by_name", "TEXT"], ["created_at", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["locked_at", "TEXT"]] as const) {
+    if (!invCols.includes(col)) sqlite.exec(`ALTER TABLE pt_investigations ADD COLUMN ${col} ${ddl}`);
+  }
+  const sigCols = (sqlite.prepare("PRAGMA table_info(pt_investigation_signatures)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["lab_id", "INTEGER"], ["investigation_id", "INTEGER"], ["role", "TEXT"], ["user_id", "INTEGER"], ["typed_name", "TEXT"], ["signer_via", "TEXT"], ["signed_at", "TEXT"], ["signed_with", "TEXT"], ["signed_with_provider", "TEXT"], ["content_sha", "TEXT"], ["revoked_at", "TEXT"], ["revoked_by_user_id", "INTEGER"], ["revoke_reason", "TEXT"]] as const) {
+    if (!sigCols.includes(col)) sqlite.exec(`ALTER TABLE pt_investigation_signatures ADD COLUMN ${col} ${ddl}`);
+  }
+  const revCols = (sqlite.prepare("PRAGMA table_info(pt_event_reviews)").all() as { name: string }[]).map((c) => c.name);
+  if (!revCols.includes("investigation_ids_json")) sqlite.exec("ALTER TABLE pt_event_reviews ADD COLUMN investigation_ids_json TEXT NOT NULL DEFAULT '[]'");
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_pt_investigations_lab ON pt_investigations(lab_id)"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_pt_investigation_signatures_inv ON pt_investigation_signatures(investigation_id)"); } catch {}
+}
+
 // B11 (2026-11-24): the program's own report attached to a VeritaPT event, its bytes in the row as lab_certificate_documents has
 // them (server/ptDocuments.ts).
 sqlite.exec(`

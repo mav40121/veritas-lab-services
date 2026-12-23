@@ -39,6 +39,11 @@ export const SIGNATURE_PURPOSES = [
   "api_key_revoke",
   // B28: the laboratory accepting a vendor technician's signature on a maintenance entry, "Vendor PM reviewed" (server/vendorPmSigning.ts).
   "maintain_vendor_pm_review",
+  // Q116: a proficiency testing investigation's three sign-offs (server/ptInvestigations.ts): the TC or GS performing it, the
+  // laboratory administrative director, and the laboratory medical director or designee.
+  "pt_investigation_investigator",
+  "pt_investigation_admin_director",
+  "pt_investigation_medical_director",
 ] as const;
 export type SignaturePurpose = (typeof SIGNATURE_PURPOSES)[number];
 export const isSignaturePurpose = (p: unknown): p is SignaturePurpose =>
