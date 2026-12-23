@@ -24,6 +24,7 @@ import {
 } from "./calculations";
 import { evaluateLabRules, labRulesSentence, withRulesSentence } from "@shared/labAcceptanceRules";
 import { criterionStanding } from "@shared/regulatedAnalytes";
+import { shortInstrumentName } from "@shared/studyInstrumentNames";
 
 // CLAUDE.md, Regulatory language: every narrative ends with this line, and a
 // FAIL never tells the director what to do.
@@ -80,11 +81,11 @@ export function generateNarrative(results: StudyResults, study: Study): string {
     narrative = `${cv.levelResults.length} known-value samples for ${study.testName} were run on ${nAnalyzers} analyzers. `
       + `Calibration verification: each level on each analyzer was individually evaluated against ${criterion} (42 CFR §493.1255(b)(2) and §493.1253(b)(3)). `
       + (cv.overallPass ? "All levels on every analyzer satisfied this criterion. "
-        : cvFailing.length ? `One or more levels did not satisfy this criterion (${cvFailing.join(", ")}). ` : "No analyzer readings were entered. ")
+        : cvFailing.length ? `One or more levels did not satisfy this criterion (${cvFailing.map(shortInstrumentName).join(", ")}). ` : "No analyzer readings were entered. ")
       + (comps.length
         ? `Correlation: each sample on each comparison analyzer was individually evaluated against the same criterion relative to ${results.primary} (42 CFR §493.1281(a)). `
           + (mc && mc.totalCount > 0 && mc.overallPass ? "All samples on every comparison analyzer satisfied this criterion. "
-            : mcFailing.length ? `One or more samples did not satisfy this criterion (${mcFailing.join(", ")}). ` : "No comparison analyzer readings were entered. ")
+            : mcFailing.length ? `One or more samples did not satisfy this criterion (${mcFailing.map(shortInstrumentName).join(", ")}). ` : "No comparison analyzer readings were entered. ")
         : "")
       + `The comparison used ${material}, not patient specimens. ${CLOSING_SENTENCE}`;
     return narrative;

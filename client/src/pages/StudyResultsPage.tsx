@@ -73,7 +73,9 @@ import { labLocaleDate } from "@/lib/labDate";
 import { teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
 import { CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
-import { instrumentListText, studyInstrumentsText } from "@shared/studyInstrumentNames";
+import { instrumentListText, studyInstrumentsText, readableInstrumentName } from "@shared/studyInstrumentNames";
+// M6: a column saved as "nickname, model" reads "nickname (model)" wherever the screen prints it, each side of "X vs. Y" too.
+const readableLabel = (s: string) => String(s).split(" vs. ").map(readableInstrumentName).join(" vs. ");
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { LOD_FACTOR_FORMULA, lodFactorWorking } from "@shared/lodFactor";
 import { RegressionModelNote, ResidualPlotCard, PrecisionProfileCard, chosenLineSegment } from "@/components/RegressionCharts";
@@ -640,7 +642,7 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
                   />
                 )}
                 {scatterData.map(({ name, data }, idx) => (
-                  <Scatter key={name} name={name} data={data} fill={CHART_COLORS[idx % CHART_COLORS.length]} shape={SCATTER_SHAPES[idx % SCATTER_SHAPES.length]} />
+                  <Scatter key={name} name={readableLabel(name)} data={data} fill={CHART_COLORS[idx % CHART_COLORS.length]} shape={SCATTER_SHAPES[idx % SCATTER_SHAPES.length]} />
                 ))}
               </ScatterChart>
             </ResponsiveContainer>
@@ -685,7 +687,7 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
                   <th className="text-right py-2 pr-3 text-muted-foreground font-medium">% Recovery</th>
                   <th className="text-right py-2 pr-3 text-muted-foreground font-medium">{units ? `Mean difference${unit ? ` (${unit})` : ""}` : "Obs Error"}</th>
                   <th className="text-right py-2 pr-3 text-muted-foreground font-medium">{multi ? "Mean pass?" : "Pass?"}</th>
-                  {instrumentNames.map((n) => <th key={n} className="text-right py-2 pr-3 text-muted-foreground font-medium">{n}</th>)}
+                  {instrumentNames.map((n) => <th key={n} className="text-right py-2 pr-3 text-muted-foreground font-medium">{readableLabel(n)}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -742,7 +744,7 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
               <tbody>
                 {Object.entries(regression).map(([name, reg]) => (
                   <tr key={name} className="border-b border-border/40">
-                    <td className="py-2 pr-3 font-medium">{name}</td>
+                    <td className="py-2 pr-3 font-medium">{readableLabel(name)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.n}</td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.slope.toFixed(4)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.intercept.toFixed(4)}</td>
@@ -1156,7 +1158,7 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
                   <th className="text-left py-2 pr-3 text-muted-foreground font-medium">Sample</th>
                   <th className="text-right py-2 pr-3 text-muted-foreground font-medium">{primaryName} (Primary)</th>
                   {effectiveCompNames.map((n) => (
-                    <th key={n} colSpan={4} className="text-center py-2 pr-3 text-muted-foreground font-medium border-l border-border/40">{n}</th>
+                    <th key={n} colSpan={4} className="text-center py-2 pr-3 text-muted-foreground font-medium border-l border-border/40">{readableLabel(n)}</th>
                   ))}
                 </tr>
                 <tr className="border-b border-border/60 bg-muted/20">
@@ -1228,7 +1230,7 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
               <tbody>
                 {Object.entries(regression).map(([name, reg]) => (
                   <tr key={name} className="border-b border-border/40">
-                    <td className="py-2 pr-3 font-medium">{name}</td>
+                    <td className="py-2 pr-3 font-medium">{readableLabel(name)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{reg.n}</td>
                     <td className="text-right py-2 pr-3 font-mono">
                       {reg.slopeLo !== undefined
@@ -1273,7 +1275,7 @@ function MethodCompReport({ study, results }: { study: Study; results: MethodCom
               <tbody>
                 {Object.entries(blandAltman).map(([name, ba]) => (
                   <tr key={name} className="border-b border-border/40">
-                    <td className="py-2 pr-3 font-medium">{name}</td>
+                    <td className="py-2 pr-3 font-medium">{readableLabel(name)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{ba.meanDiff.toFixed(4)}</td>
                     <td className="text-right py-2 pr-3 font-mono">
                       <span className={(isUnitsCriterion(study) ? Math.abs(ba.meanDiff) <= study.cliaAllowableError : Math.abs(ba.pctMeanDiff) < study.cliaAllowableError * 100) ? "text-green-400" : "text-red-400"}>

@@ -37,7 +37,8 @@ const now = new Date().toISOString();
 const SN1 = "MU-AC10001", SN2 = "MU-AC10002", MODEL = "Abbott Alinity c";
 const ids = scratch((d) => {
   d.prepare("UPDATE users SET has_completed_onboarding = 1, onboarding_seen = 1 WHERE email = ?").run(email);
-  d.prepare("UPDATE labs SET has_completed_onboarding = 1, clia_number = '99D9999994' WHERE id = ?").run(labId);
+  // Load Demo Data shows only in the demo and practice labs (M2, 2026-12-23), so this made-up lab is a practice lab.
+  d.prepare("UPDATE labs SET has_completed_onboarding = 1, clia_number = '99D9999994', is_practice = 1 WHERE id = ?").run(labId);
   const mapId = Number(d.prepare("INSERT INTO veritamap_maps (user_id, lab_id, name, instruments, created_at, updated_at) VALUES (?, ?, 'Core lab', '[]', ?, ?)").run(reg.user.id, labId, now, now).lastInsertRowid);
   const add = (sn) => Number(d.prepare("INSERT INTO veritamap_instruments (map_id, instrument_name, role, category, serial_number, nickname, created_at) VALUES (?, ?, 'Primary', 'Chemistry', ?, NULL, ?)").run(mapId, MODEL, sn, now).lastInsertRowid);
   return { mapId, a: add(SN1), b: add(SN2) };
@@ -68,7 +69,7 @@ await section("demo data", async () => {
   await page.goto(`${BASE}/labs/${labId}/study/new`, { waitUntil: "networkidle" });
   await page.getByTestId("input-test-name").fill(NAME);
   await page.getByTestId("select-study-type").click();
-  await page.getByRole("option", { name: /^Calibration Verification \+ Correlation/ }).click();
+  await page.getByRole("option", { name: /^Calibration Verification (\/ Linearity )?\+ Correlation/ }).click();
   await page.waitForTimeout(300);
   await pick(page, 0, SN1);
   await pick(page, 1, SN2);
