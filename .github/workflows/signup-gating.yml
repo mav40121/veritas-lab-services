@@ -673,6 +673,12 @@ jobs:
         # 2026-12-23: one event review and the packet of reviews for a surveyor print the event, the results as reviewed with the
         # evaluation each saw, who reviewed, the director or designee review, the links and the CFR sentence; Staff and other labs refused.
         run: npm run test:pt-review-print
+      - name: Run VeritaCheck instrument names integration test
+        # 2026-12-23 (Lifepoint): two same-model analyzers got one column name, one data key, one set of values for both.
+        # Every save route refuses two columns of one name; distinct names keep each analyzer's values; PUTs keep the links.
+        run: npm run test:veritacheck-instrument-names
+      - name: VeritaCheck instrument column names (nickname, serial number, map, number; never two alike)
+        run: npx tsx scripts/verify-veritacheck-instrument-names.mts
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)
         run: npm run verify:pt-bias
       - name: Blood bank compatibility complexity moves in both VeritaMap tables

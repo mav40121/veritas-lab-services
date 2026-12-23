@@ -1,0 +1,16 @@
+FAIL  1. two headers, each with its own serial number  :: Lvl || Expected || Abbott Alinity c || Abbott Alinity c
+FAIL  2. typing in the first column leaves the second column empty (main showed 119 there)  :: second column L1 reads "119"
+FAIL  2. each column keeps its own values  :: first 121,129 second 121,129
+FAIL  3. Save Draft stores two different names  :: ["Abbott Alinity c","Abbott Alinity c"]
+FAIL  3. ...each analyzer's values under its own key  :: {"Abbott Alinity c":121}
+PASS  3. ...and both analyzer links
+FAIL  4. Edit: both columns come back linked to their analyzers  :: linked 0
+FAIL  5a. picking the analyzer the other column has is refused; both serials stay  :: Lvl || Expected || Abbott Alinity c || Abbott Alinity c | toast: 
+FAIL  4. Edit: each column's values come back as saved
+FAIL  edit: ran to the end  :: locator.fill: Timeout 30000ms exceeded.
+FAIL  6. dark mode: both headers show their serials  :: Lvl || Expected || Abbott Alinity c || Abbott Alinity c
+FAIL  6. 390 px: both headers show their serials  :: Lvl || Expected || Abbott Alinity c || Abbott Alinity c
+PASS  6. no page errors
+
+2 passed, 11 failed
+11 FAILED

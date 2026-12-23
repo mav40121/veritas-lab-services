@@ -40,6 +40,7 @@ import { regressionModelToStore } from "@shared/regressionModel";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { refRangeEntered } from "@shared/refRangeEntered";
 import { classifyCriterion, criterionOf } from "@shared/studyCriterion";
+import { duplicateColumnName, instrumentNamesProblem } from "@shared/studyInstrumentNames";
 import { stockLevels } from "@shared/stockLevels";
 import { sanitizeTypeDetails, parseTypeDetails, FINDING_SOURCE_TYPES } from "@shared/findingTypes";
 import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, type MonitoringPlan } from "@shared/effectivenessMeasure";
@@ -13392,6 +13393,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // Minimum bar: a test_name + study_type so the row is identifiable in the
     // Dashboard. Completed studies use the existing strict path + pass/fail
     // calc. Draft status is just a stored string; no schema change needed.
+    // Each analyzer column's values are kept under its name, so two columns of one name share one set of values (2026-12-23,
+    // shared/studyInstrumentNames.ts). Checked on every save that sends its columns; a study saved before stays readable.
+    { const dupProblem = instrumentNamesProblem(req.body?.instruments); if (dupProblem) return res.status(400).json({ error: dupProblem, code: "DUPLICATE_INSTRUMENT_NAMES" }); }
     const isDraft = req.body?.status === 'draft';
     let parsed: any;
     if (isDraft) {
@@ -13657,6 +13661,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       });
     }
 
+    // Each analyzer column's values are kept under its name, so two columns of one name share one set of values (2026-12-23,
+    // shared/studyInstrumentNames.ts). Checked on every save that sends its columns; a study saved before stays readable.
+    { const dupProblem = instrumentNamesProblem(req.body?.instruments); if (dupProblem) return res.status(400).json({ error: dupProblem, code: "DUPLICATE_INSTRUMENT_NAMES" }); }
     const isDraft = req.body?.status === 'draft';
     let payload: any;
     if (isDraft) {
@@ -13717,6 +13724,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     );
     // The edit statement above names its columns; carry the Calibration Verification + Correlation material when sent.
     if (typeof req.body?.material === "string") (db as any).$client.prepare("UPDATE studies SET material = ? WHERE id = ?").run(req.body.material.trim() || null, studyId);
+    // The VeritaMap analyzers on the study's columns, when the body carries them (an edit that re-picks an analyzer kept the old
+    // ones before; the PDF's Supporting Data reads their serial numbers from here).
+    if (req.body && "instrumentMeta" in req.body && (typeof req.body.instrumentMeta === "string" || req.body.instrumentMeta === null)) (db as any).$client.prepare("UPDATE studies SET instrument_meta = ? WHERE id = ?").run(req.body.instrumentMeta, studyId);
     // B14e: the regression model, when the body carries it (a known model on a type that has one; anything else is NULL).
     if (req.body && "regressionModel" in req.body) (db as any).$client.prepare("UPDATE studies SET regression_model = ? WHERE id = ?").run(regressionModelToStore(payload.studyType, req.body.regressionModel), studyId);
     // The same for the run details, units and comment (correlation run details, 2026-10-26; precision sends units and comment too).
@@ -13896,6 +13906,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   app.post("/api/labs/:labId/studies", authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit('veritacheck'), (req: any, res) => {
     // Drafts skip strict insertStudySchema validation; see notes on the
     // legacy POST /api/studies handler for the rationale and minimum bar.
+    // Each analyzer column's values are kept under its name, so two columns of one name share one set of values (2026-12-23,
+    // shared/studyInstrumentNames.ts). Checked on every save that sends its columns; a study saved before stays readable.
+    { const dupProblem = instrumentNamesProblem(req.body?.instruments); if (dupProblem) return res.status(400).json({ error: dupProblem, code: "DUPLICATE_INSTRUMENT_NAMES" }); }
     const isDraft = req.body?.status === 'draft';
     let parsed: any;
     if (isDraft) {
@@ -14037,6 +14050,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       });
     }
 
+    // Each analyzer column's values are kept under its name, so two columns of one name share one set of values (2026-12-23,
+    // shared/studyInstrumentNames.ts). Checked on every save that sends its columns; a study saved before stays readable.
+    { const dupProblem = instrumentNamesProblem(req.body?.instruments); if (dupProblem) return res.status(400).json({ error: dupProblem, code: "DUPLICATE_INSTRUMENT_NAMES" }); }
     const isDraft = req.body?.status === 'draft';
     // 2026-10-14 (Michael): no CLIA number needed to finalize (see POST /api/labs/:labId/studies).
     let payload: any;
@@ -14101,6 +14117,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     );
     // The edit statement above names its columns; carry the Calibration Verification + Correlation material when sent.
     if (typeof req.body?.material === "string") (db as any).$client.prepare("UPDATE studies SET material = ? WHERE id = ?").run(req.body.material.trim() || null, studyId);
+    // The VeritaMap analyzers on the study's columns, when the body carries them (an edit that re-picks an analyzer kept the old
+    // ones before; the PDF's Supporting Data reads their serial numbers from here).
+    if (req.body && "instrumentMeta" in req.body && (typeof req.body.instrumentMeta === "string" || req.body.instrumentMeta === null)) (db as any).$client.prepare("UPDATE studies SET instrument_meta = ? WHERE id = ?").run(req.body.instrumentMeta, studyId);
     // B14e: the regression model, when the body carries it (a known model on a type that has one; anything else is NULL).
     if (req.body && "regressionModel" in req.body) (db as any).$client.prepare("UPDATE studies SET regression_model = ? WHERE id = ?").run(regressionModelToStore(payload.studyType, req.body.regressionModel), studyId);
     // The same for the run details, units and comment (correlation run details, 2026-10-26; precision sends units and comment too).
@@ -36659,6 +36678,37 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // (header x-admin-secret only, read-only) compares live; GET /api/veritacheck/ecfr-clia-status gives the study picker each preset's
   // status from the last stored weekly comparison, with no live call.
   registerEcfrCliaRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, adminSecret: ADMIN_SECRET });
+
+  // GET /api/admin/veritacheck/duplicate-instrument-names (2026-12-23, Lifepoint; shared/studyInstrumentNames.ts). Studies saved
+  // with two analyzer columns of one name (case and surrounding spaces aside): their grid kept ONE set of values for both, so
+  // the second analyzer's results were never recorded on their own. Read-only, header x-admin-secret only; ids, lab ids,
+  // types and counts, no names. `sharedKey` = the repeated name is a single key in the saved values (what the bug produced).
+  app.get("/api/admin/veritacheck/duplicate-instrument-names", (req, res) => {
+    if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
+    const sqlite = (db as any).$client;
+    const rows = sqlite.prepare(
+      `SELECT s.id, s.lab_id, s.study_type, s.status, s.lifecycle_state, s.date, s.instruments, s.data_points, COALESCE(l.is_demo, 0) AS is_demo
+         FROM studies s LEFT JOIN labs l ON l.id = s.lab_id`
+    ).all() as any[];
+    const out: any[] = [];
+    for (const r of rows) {
+      let names: unknown = [];
+      try { names = JSON.parse(r.instruments || "[]"); } catch { continue; }
+      if (!Array.isArray(names)) continue;
+      const dup = duplicateColumnName(names);
+      if (!dup) continue;
+      let sharedKey = false;
+      try {
+        const dp = JSON.parse(r.data_points || "[]");
+        const first = Array.isArray(dp) ? dp.find((x: any) => x && typeof x === "object" && x.instrumentValues) : null;
+        if (first) sharedKey = Object.keys(first.instrumentValues).filter((k) => k.trim().toLowerCase() === dup.trim().toLowerCase()).length === 1;
+      } catch { /* not a grid study */ }
+      out.push({ id: r.id, labId: r.lab_id, isDemo: Number(r.is_demo) === 1, studyType: r.study_type, status: r.status, finalized: r.lifecycle_state === "finalized", date: r.date, columns: names.length, sharedKey });
+    }
+    const byLab: Record<string, number> = {};
+    for (const o of out) byLab[String(o.labId ?? "none")] = (byLab[String(o.labId ?? "none")] || 0) + 1;
+    res.json({ studies: rows.length, withDuplicateNames: out.length, onDemoLabs: out.filter((o) => o.isDemo).length, finalized: out.filter((o) => o.finalized).length, drafts: out.filter((o) => o.status === "draft").length, byLab, rows: out });
+  });
 
   // ── ADMIN: saved studies whose criterion isn't the one their preset label names, counts only (BUG-153/154, 2026-11-10) ──
   // Before the fix, a re-run from Edit was saved on the picker's first preset (ALT/SGPT), and the study PUTs didn't write
