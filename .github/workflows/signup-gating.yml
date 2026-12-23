@@ -747,6 +747,14 @@ jobs:
         # 2026-12-23: the boot backfill bumped only veritamap_instrument_tests, so every deploy re-created a complexity divergence
         # for the nightly VeritaMap consistency check (demo lab 24 map 194). server/bloodBankComplexity.ts moves both tables.
         run: npx tsx scripts/verify-bloodbank-complexity.mts
+      - name: 2027 list switches by date at midnight ET (both sides of the boundary)
+        # 2026-12-23 (Michael option 1): shared/pricing.ts priceListAt, server/pricingClock.ts, server/stripe.ts checkoutPriceId.
+        run: npx tsx scripts/verify-pricing-2027.mts
+      - name: 2027 list - checkout takes the 2026 or 2027 Stripe price by date
+        # New checkouts and seat add-ons only; existing subscriptions keep the 2026 IDs. Stripe calls are replaced in-process.
+        run: npm run test:pricing-2027
+      - name: No typed suite price on any screen, email or analytics map (both lists)
+        run: node scripts/verify-stripe-display-prices.mjs
       - name: Run VeritaResponse legacy cleanup integration test
         # #109: dry run by default; voided-run findings close or flag (the #100 rule); old QC/AAA escalations move to
         # their entry types with due dates kept; idempotent.

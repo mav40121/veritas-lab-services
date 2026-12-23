@@ -3,6 +3,7 @@ import { useSEO } from "@/hooks/useSEO";
 import { labTodayIso } from "@/lib/labDate";
 import { useIsReadOnly } from "@/components/SubscriptionBanner";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { ClinicPrice } from "@/components/ClinicPrice";
 // File import (.csv and .xlsx through ExcelJS, CLAUDE.md §6) lives in components/StudyImportDialog.tsx and
 // lib/studyImport.ts (B14c). The legacy .xls (BIFF binary) format is not supported and surfaces the parse-error message.
 import { useLocation, useSearch, useRoute, Link } from "wouter";
@@ -2367,7 +2368,7 @@ return (
                       <div className="text-xs text-muted-foreground">VeritaCheck&#174; Unlimited (single user): first year, then $499/yr</div>
                     </div>
                     <div className="bg-card border border-border rounded-lg px-4 py-2.5 text-center">
-                      <div className="text-2xl font-bold text-primary">From $999/yr</div>
+                      <div className="text-2xl font-bold text-primary">From <ClinicPrice />/yr</div>
                       <div className="text-xs text-muted-foreground">Full VeritaAssure&#174; Suite</div>
                     </div>
                   </div>

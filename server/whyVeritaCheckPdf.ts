@@ -11,6 +11,8 @@
 import { getBrowser } from "./pdfReport";
 import { stampPdfAuthor } from "./pdfMeta";
 import { setPdfContent } from "./pdfContent";
+import { annualForSeats, usd } from "@shared/pricing";
+import { priceListNow } from "./pricingClock";
 
 const TEAL = "#01696F";
 const TEAL_TINT = "#E6F2F2";
@@ -25,6 +27,9 @@ const FOOTER_TEMPLATE = `
 </div>`;
 
 function buildHtml(): string {
+  // Clinic figures are the list in force when the PDF is made (shared/pricing.ts): base, add-on seat, and the example lab
+  // (three testing technologists plus a reviewer: 3 active seats with the free medical director seat, else 4).
+  const clinic = priceListNow().tiers.waived;
   return `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>Why VeritaCheck</title>
 <style>
@@ -62,9 +67,9 @@ function buildHtml(): string {
 
   <div class="panel">
     <h3>1. Cost</h3>
-    <p>VeritaCheck&reg; Unlimited is $299 in Year 1, $499 per year after, for a single user. Per-study pricing for occasional use is $25 one-time. A lab with more than one person running studies uses a suite plan: Clinic is $999 per year with 2 active seats, and additional active seats are $500 each. Suite plans include one free medical director seat for the lab's named director, which does not count against your active seats. Other reviewers, such as the technical consultant and technical supervisor, use active seats.</p>
+    <p>VeritaCheck&reg; Unlimited is $299 in Year 1, $499 per year after, for a single user. Per-study pricing for occasional use is $25 one-time. A lab with more than one person running studies uses a suite plan: Clinic is ${usd(clinic.annual)} per year with ${clinic.seats} active seats, and additional active seats are ${usd(clinic.addOnPerSeat)} each. Suite plans include one free medical director seat for the lab's named director, which does not count against your active seats. Other reviewers, such as the technical consultant and technical supervisor, use active seats.</p>
     <p>Legacy verification software is typically licensed per seat at $800 to $3,000 per analyst per year. A community-hospital lab with three technologists and one reviewer pays $2,400 to $9,000 per year before any tech time is spent.</p>
-    <p>On VeritaAssure&reg;, a lab with three testing technologists and one reviewer pays $1,499 per year on Clinic if the reviewer is the named medical director, or $1,999 if the reviewer uses an active seat, with the full suite included.</p>
+    <p>On VeritaAssure&reg;, a lab with three testing technologists and one reviewer pays ${usd(annualForSeats(clinic, 3))} per year on Clinic if the reviewer is the named medical director, or ${usd(annualForSeats(clinic, 4))} if the reviewer uses an active seat, with the full suite included.</p>
   </div>
 
   <div class="panel">

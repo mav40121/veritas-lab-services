@@ -10,6 +10,12 @@
 // Generated initially by scripts/extract-faq-content.mjs from the page
 // sources, then hand-edited here. Do NOT re-run the generator after the pages
 // import from this file.
+//
+// Suite prices are never typed here (2026-12-23, the 2027 list): an answer
+// carries {CLINIC_ANNUAL}, {COMMUNITY_SEAT} and the like (shared/pricing.ts
+// fillPriceTokens), filled from the list in force by the page (FAQPage) and by
+// the server for the JSON-LD and noscript text (server/pricingClock.ts
+// withPriceList), so both read the same figures on either side of 1/1/2027.
 
 export interface FaqQA {
   q: string;
@@ -466,7 +472,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       },
       {
         q: "Can I add more seats later?",
-        a: "Yes. Additional active seats are priced per seat at your tier's rate: $500 on Clinic, $425 on Community, and $333 on Hospital. For a lower per-seat rate, you can move up a tier (Clinic to Community, Community to Hospital, or Hospital to System). Email info@veritaslabservices.com to change seats or tiers. Staff who only read and sign use staff logins from the Staff Seats add-on, not active seats.",
+        a: "Yes. Additional active seats are priced per seat at your tier's rate: {CLINIC_SEAT} on Clinic, {COMMUNITY_SEAT} on Community, and {HOSPITAL_SEAT} on Hospital. For a lower per-seat rate, you can move up a tier (Clinic to Community, Community to Hospital, or Hospital to System). Email info@veritaslabservices.com to change seats or tiers. Staff who only read and sign use staff logins from the Staff Seats add-on, not active seats.",
       },
       {
         q: "Can I belong to multiple labs?",
@@ -558,7 +564,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       },
       {
         q: "How does pricing scale with lab size?",
-        a: "Full Suite tiers differ by the number of active seats included, not by per-instrument or per-test volume. Clinic ($999/yr, 2 active seats) is for Certificate of Waiver labs, small clinics, and critical access hospitals. Community ($2,125/yr, 5 active seats) for community hospitals and independent labs. Hospital ($4,995/yr, 15 active seats) for regional and acute care hospital labs. System (custom quote) for health systems with multiple CLIA labs. All Full Suite plans include the full module suite.",
+        a: "Full Suite tiers differ by the number of active seats included, not by per-instrument or per-test volume. Clinic ({CLINIC_ANNUAL}/yr, 2 active seats) is for Certificate of Waiver labs, small clinics, and critical access hospitals. Community ({COMMUNITY_ANNUAL}/yr, 5 active seats) for community hospitals and independent labs. Hospital ({HOSPITAL_ANNUAL}/yr, 15 active seats) for regional and acute care hospital labs. System (custom quote) for health systems with multiple CLIA labs. All Full Suite plans include the full module suite.",
       },
       {
         q: "How is my plan tier determined?",

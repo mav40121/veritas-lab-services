@@ -8,6 +8,7 @@ import { NewsletterHoneypot, honeypotValue } from "@/components/NewsletterHoneyp
 import { useNewsletterFormToken, newsletterFormToken } from "@/lib/newsletterFormToken";
 import { NewsletterTurnstile, useNewsletterTurnstile } from "@/components/NewsletterTurnstile";
 import { useState } from "react";
+import { ClinicPrice } from "@/components/ClinicPrice";
 
 const CHAPTERS = [
   "Understanding US Lab Law",
@@ -403,7 +404,7 @@ return (
                 <div className="font-bold text-lg mb-4">Book + Full Suite</div>
                 <div className="flex items-baseline gap-1 mb-4">
                   <span className="text-sm text-muted-foreground">from</span>
-                  <span className="text-5xl font-bold text-foreground">$999</span>
+                  <span className="text-5xl font-bold text-foreground"><ClinicPrice /></span>
                   <span className="text-sm text-muted-foreground">/yr</span>
                 </div>
                 <p className="text-sm text-muted-foreground mb-6 flex-1">

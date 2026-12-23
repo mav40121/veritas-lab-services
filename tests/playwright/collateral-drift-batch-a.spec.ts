@@ -34,15 +34,23 @@ test.describe("Collateral drift Batch A: corrected copy on public pages", () => 
     expect(t).not.toContain("eleven study types");
   });
 
-  test("VeritaScan product page shows the $999 suite-entry price", async ({ page }) => {
+  // The suite-entry price is the Clinic list price in force (GET /api/pricing; $999 before 2027-01-01 00:00 ET, $1,249 after).
+  const clinicPrice = async (page: Page) => {
+    const r = await page.request.get(`${BASE}/api/pricing`);
+    return `$${Number(r.ok() ? (await r.json()).tiers.waived.annual : 999).toLocaleString("en-US")}`;
+  };
+
+  test("VeritaScan product page shows the suite-entry price in force", async ({ page }) => {
+    const price = await clinicPrice(page);
     const t = await bodyText(page, "/veritascan");
-    expect(t).toContain("$999");
+    expect(t).toContain(price);
     expect(t).not.toContain("$499");
   });
 
-  test("VeritaMap product page shows the $999 suite-entry price", async ({ page }) => {
+  test("VeritaMap product page shows the suite-entry price in force", async ({ page }) => {
+    const price = await clinicPrice(page);
     const t = await bodyText(page, "/veritamap");
-    expect(t).toContain("$999");
+    expect(t).toContain(price);
     expect(t).not.toContain("$499");
   });
 });

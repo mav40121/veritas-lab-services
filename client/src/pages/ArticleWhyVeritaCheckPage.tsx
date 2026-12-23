@@ -8,6 +8,8 @@ import { CheckCircle2, DollarSign, Timer, Layers, ShieldCheck, ChevronRight, Fil
 import { API_BASE } from "@/lib/queryClient";
 import { downloadPdfToken } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { usePriceList } from "@/lib/priceList";
+import { annualForSeats, usd } from "@shared/pricing";
 
 function Panel(props: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
@@ -26,6 +28,8 @@ function Panel(props: { icon: React.ReactNode; title: string; children: React.Re
 }
 
 export default function ArticleWhyVeritaCheckPage() {
+  // Clinic figures are the list in force (client/src/lib/priceList.ts), as in the PDF (server/whyVeritaCheckPdf.ts).
+  const clinic = usePriceList().tiers.waived;
   const { toast } = useToast();
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   useSEO({
@@ -90,13 +94,13 @@ export default function ArticleWhyVeritaCheckPage() {
           <div className="grid sm:grid-cols-2 gap-4 mb-12">
             <Panel icon={<DollarSign size={20} />} title="Cost">
               <p>
-                VeritaCheck® Unlimited is $299 in Year 1, $499 per year after, for a single user. Per-study pricing for occasional users is $25 per study, one-time. A laboratory with more than one person running studies uses a suite plan: Clinic is $999 per year with 2 active seats, and additional active seats are $500 each. Suite plans include one free medical director seat for the lab's named director, which does not count against your active seats. Other reviewers, such as the technical consultant and technical supervisor, use active seats.
+                VeritaCheck® Unlimited is $299 in Year 1, $499 per year after, for a single user. Per-study pricing for occasional users is $25 per study, one-time. A laboratory with more than one person running studies uses a suite plan: Clinic is {usd(clinic.annual)} per year with {clinic.seats} active seats, and additional active seats are {usd(clinic.addOnPerSeat)} each. Suite plans include one free medical director seat for the lab's named director, which does not count against your active seats. Other reviewers, such as the technical consultant and technical supervisor, use active seats.
               </p>
               <p>
                 Legacy verification software is typically licensed per seat at $800 to $3,000 per analyst per year, with the medical director sometimes counted as a billable seat. A community-hospital laboratory with three testing technologists and one reviewer pays the legacy tool between $2,400 and $9,000 per year before any tech time is spent on a study.
               </p>
               <p>
-                The cost differential is most visible at the point of capital justification. On VeritaAssure®, a laboratory with three testing technologists and one reviewer pays $1,499 per year on Clinic if the reviewer is the named medical director, or $1,999 if the reviewer uses an active seat, with the full suite included.
+                The cost differential is most visible at the point of capital justification. On VeritaAssure®, a laboratory with three testing technologists and one reviewer pays {usd(annualForSeats(clinic, 3))} per year on Clinic if the reviewer is the named medical director, or {usd(annualForSeats(clinic, 4))} if the reviewer uses an active seat, with the full suite included.
               </p>
             </Panel>
 
@@ -149,7 +153,7 @@ export default function ArticleWhyVeritaCheckPage() {
                   The weakest case for switching is mid-project. If the lab is in the middle of a multi-analyte verification campaign on the legacy tool, finish it on the legacy tool and re-evaluate at the next natural break.
                 </p>
                 <p>
-                  VeritaCheck® is included in every VeritaAssure® paid plan from Clinic ($999 per year) upward; standalone VeritaCheck® Unlimited is $299 in Year 1, $499 per year after. The Per-Study tier at $25 one-time exists specifically for labs that want to test the tool against a single planned study before committing.
+                  VeritaCheck® is included in every VeritaAssure® paid plan from Clinic ({usd(clinic.annual)} per year) upward; standalone VeritaCheck® Unlimited is $299 in Year 1, $499 per year after. The Per-Study tier at $25 one-time exists specifically for labs that want to test the tool against a single planned study before committing.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap gap-3">

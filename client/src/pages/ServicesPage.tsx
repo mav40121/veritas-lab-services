@@ -17,6 +17,7 @@ import {
   Calendar,
   BookOpen,
 } from "lucide-react";
+import { ClinicPrice } from "@/components/ClinicPrice";
 
 // Services page redesign (2026-05-30):
 // The page now leads with the founder's TJC Laboratory Surveyor
@@ -521,7 +522,7 @@ export default function ServicesPage() {
                         Full Suite
                       </div>
                       <div className="font-bold text-xl text-primary">
-                        from $999
+                        from <ClinicPrice />
                         <span className="text-sm font-normal text-muted-foreground">
                           /yr
                         </span>

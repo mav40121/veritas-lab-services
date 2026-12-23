@@ -355,7 +355,18 @@ Apply to every task, not just large ones.
 
 ## 10. Pricing (live in Stripe)
 
-**Published list pricing as of 2026-05-23 (MEDIUM scenario):**
+**2027 list (Michael 2026-12-23, option 1: "1, but from 1/1/27"), in force from 2027-01-01 00:00 America/New_York (`PRICING_2027_EFFECTIVE` = 2027-01-01T05:00:00.000Z, EST):**
+
+- Clinic **$1,249/yr**, 2 active seats ($625/seat shown), additional seats $600 (`price_1Upx8Y5dn6rqLgIx3iX4DOUW` base, `price_1Upx8Z5dn6rqLgIxoJGFeOtU` add-on seat)
+- Community **$2,995/yr**, 5 active seats ($599/seat shown), additional seats $550 (`price_1Upx8Y5dn6rqLgIxGhlCllHO` base, `price_1Upx8a5dn6rqLgIx1Qrw8F26` add-on seat)
+- Hospital **$7,495/yr**, 15 active seats ($500/seat shown), additional seats $450 (`price_1Upx8Z5dn6rqLgIxE1xGxtb1` base, `price_1Upx8a5dn6rqLgIxTkgCj0C9` add-on seat)
+- Unchanged in 2027: Per Study $25, VeritaCheck Unlimited $299 first year / $499 after (VCFIRSTYEAR), Staff Portal bands $149 / $399 / $799, System custom quote, Lifepoint by contract.
+- The six 2027 prices were created in live Stripe 2026-12-23 by `scripts/create-2027-stripe-prices.js` on the same Products as the 2026 prices beside them (metadata `price_list=2027`); a rerun reuses them. No existing price, product or coupon was archived or edited.
+- **The switch is by date, never by a deploy.** `shared/pricing.ts` holds both lists and `priceListAt(moment)`; the server prices by `server/pricingClock.ts` `pricingNow()` (`PRICING_TEST_NOW` moves it for a local check of either side and is ignored on Railway). New checkouts and seat add-ons take `checkoutPriceId(priceType, at)` and `getSeatPriceForTier(plan, at)` in `server/stripe.ts`, one moment per session (`metadata.priceList`). Every page the server sends carries the list in force in `<meta name="vls-price-list">` (withPriceList, also filling index.html's `{CLINIC_ANNUAL_DECIMAL}` and the FAQ's price tokens in the JSON-LD); `GET /api/pricing` gives it too. The browser reads it through `client/src/lib/priceList.ts` `usePriceList()` (and `<ClinicPrice />`) and never holds the 2027 figures before the server says they're in force. No screen, email or analytics map types a suite price: `scripts/verify-stripe-display-prices.mjs` fails on one. `GET /api/admin/pricing/in-force?at=<ISO>` (header `x-admin-secret` only, read-only, no customer data) gives the list and checkout IDs at a moment; `POST /api/admin/qa-checkout` takes `at` too. Receipts: `scripts/verify-pricing-2027.mts` (both sides of the boundary), `tests/integration/pricing-2027-checkout.test.ts`.
+- **Existing subscriptions and renewals keep the 2026 Stripe IDs below** (never delete them, never move a subscription onto a 2027 price from code); open quotes are honored to their stated dates. Moving existing customers at a later renewal is Michael's separate decision, not built.
+- The admin report's list-price ARR reads the list the account joined under (2026 list before the moment), labeled "(2026 list)" or "(2027 list)", since no purchase date is stored.
+
+**2026 list (MEDIUM scenario, published 2026-05-23; in force until 2027-01-01 00:00 ET, and what existing subscriptions ride):**
 
 - Per Study: $25 one-time (`price_1TGXPo5dn6rqLgIxsnvNa2oi`)
 - Free trial: every new account is granted 2 free study credits (the standing VeritaCheck trial). On free/per_study plans, single studies AND Instrument Verifications each consume one credit and are blocked at 0 (402/403 `STUDY_CREDITS_EXHAUSTED`). Subscription plans and the demo `lab` are uncapped via the explicit `UNLIMITED_PLANS` allowlist. Gate lives in `server/studyCredits.ts`. Shipped 2026-06-27 (PR #875); this retired the prior unlimited-free single-study behavior. See the `project_veritacheck_free_study_credits` memory.
@@ -376,7 +387,7 @@ Pricing is a flat band by staff count, not per user. Pitch line: **"You pay for 
 - **Large band:** up to 250 staff — **$799/yr**
 - **Above 250 staff:** System tier custom quote, Staff Portal included in negotiation
 
-Bands map to base tier archetypes: Small ≈ Clinic, Medium ≈ Community, Large ≈ Hospital. Each band is 14-19% of the base tier it maps to, and 7-15% of MediaLab's per-user equivalent at the same staff count. Honor system on staff count at the current scale; automated enforcement deferred until revenue justifies the build.
+Bands map to base tier archetypes: Small ≈ Clinic, Medium ≈ Community, Large ≈ Hospital. Each band is 14-19% of the 2026 base tier it maps to (11-13% of the 2027 base: $149 / $1,249, $399 / $2,995, $799 / $7,495; the bands didn't change), and 7-15% of MediaLab's per-user equivalent at the same staff count. Honor system on staff count at the current scale; automated enforcement deferred until revenue justifies the build.
 
 Stripe price IDs land in `server/stripe.ts` once the SKUs are created in the Stripe dashboard. Until then, Staff Portal add-ons are billed manually via invoice. Constants in `server/stripe.ts` reference env vars (`STRIPE_STAFF_PORTAL_SMALL_PRICE`, `STRIPE_STAFF_PORTAL_MEDIUM_PRICE`, `STRIPE_STAFF_PORTAL_LARGE_PRICE`) so the SKU creation can be done in the dashboard without a code deploy.
 

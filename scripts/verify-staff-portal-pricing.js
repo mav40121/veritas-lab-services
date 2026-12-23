@@ -80,6 +80,7 @@ assert("COPC saves over $3,800/yr vs MediaLab+evaluator stack",
   `actual savings: $${savingsVsMediaLab.toFixed(2)}`);
 
 // ── % of base tier sanity ───────────────────────────────────────────────
+// The 2026 list (shared/pricing.ts PRICE_LIST_2026). The COPC math above is a 2026 quote and stays at 2026 prices.
 
 const clinicBase = 999, hospitalBase = 4995;
 assert("Small band is 14-19% of Clinic tier",
@@ -91,6 +92,14 @@ assert("Medium band is 14-19% of Community tier",
 assert("Large band is 14-19% of Hospital tier",
   (799 / hospitalBase) >= 0.14 && (799 / hospitalBase) <= 0.19,
   `${((799 / hospitalBase) * 100).toFixed(1)}%`);
+
+// The 2027 list (PRICE_LIST_2027, from 2027-01-01 00:00 ET): the bands didn't change, so they are a smaller share
+// (CLAUDE.md section 10: about 11-13%).
+const base2027 = { clinic: 1249, community: 2995, hospital: 7495 };
+for (const [band, rate, tier] of [["Small", 149, "clinic"], ["Medium", 399, "community"], ["Large", 799, "hospital"]]) {
+  const pct = rate / base2027[tier];
+  assert(`${band} band is about 11-13% of the 2027 ${tier} tier`, Math.round(pct * 100) >= 11 && Math.round(pct * 100) <= 13, `${(pct * 100).toFixed(1)}%`);
+}
 
 console.log("");
 console.log(`${pass} passed, ${fail} failed`);

@@ -3401,13 +3401,6 @@ export const PLAN_VIEW_ONLY_SEATS: Record<string, number> = {
   free: 0,
 };
 
-export const PLAN_PRICES: Record<string, number> = {
-  clinic: 499,
-  community: 999,
-  hospital: 1999,
-  enterprise: 2999,
-};
-
 export const PLAN_BED_RANGES: Record<string, [number, number]> = {
   clinic: [0, 25],
   community: [26, 100],
@@ -3415,11 +3408,13 @@ export const PLAN_BED_RANGES: Record<string, [number, number]> = {
   enterprise: [301, Infinity],
 };
 
-export function suggestTierFromBeds(beds: number): { tier: string; label: string; price: number; seats: number } {
-  if (beds <= 25) return { tier: 'clinic', label: 'Clinic', price: 499, seats: 2 };
-  if (beds <= 100) return { tier: 'community', label: 'Community', price: 999, seats: 5 };
-  if (beds <= 300) return { tier: 'hospital', label: 'Hospital', price: 1999, seats: 15 };
-  return { tier: 'enterprise', label: 'Enterprise', price: 2999, seats: 25 };
+// Tier and seats only: the price shown with a suggestion is the list in force (shared/pricing.ts), added by the route.
+// (PLAN_PRICES, the retired 2025 list this used to return, had no other reader and was removed 2026-12-23.)
+export function suggestTierFromBeds(beds: number): { tier: string; label: string; seats: number } {
+  if (beds <= 25) return { tier: 'clinic', label: 'Clinic', seats: 2 };
+  if (beds <= 100) return { tier: 'community', label: 'Community', seats: 5 };
+  if (beds <= 300) return { tier: 'hospital', label: 'Hospital', seats: 15 };
+  return { tier: 'enterprise', label: 'System', seats: 25 };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────

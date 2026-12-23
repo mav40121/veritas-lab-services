@@ -23,12 +23,17 @@ test.describe("brand images + corrected pricing schema", () => {
     });
   }
 
-  test("homepage JSON-LD Clinic offer is $999, not the stale $499", async ({ request }) => {
+  // The Clinic offer is the list in force (shared/pricing.ts; $999 before 2027-01-01 00:00 ET, $1,249 from then), which the
+  // server fills in at send time and also gives at GET /api/pricing. A server from before that route answers 404: $999.
+  test("homepage JSON-LD Clinic offer is the list in force, not the stale $499", async ({ request }) => {
+    const pr = await request.get(`${BASE}/api/pricing`);
+    const clinic = pr.ok() ? Number((await pr.json())?.tiers?.waived?.annual) : 999;
     const res = await request.get(`${BASE}/`);
     expect(res.status()).toBe(200);
     const html = await res.text();
     const m = html.match(/"Full Suite - Clinic"[\s\S]{0,120}?"price":\s*"([\d.]+)"/);
     expect(m, "Full Suite - Clinic offer block not found").not.toBeNull();
-    expect(m![1]).toBe("999.00");
+    expect(m![1]).toBe(clinic.toFixed(2));
+    expect(m![1]).not.toBe("499.00");
   });
 });

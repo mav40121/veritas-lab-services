@@ -24,11 +24,13 @@ import { DEFAULT_TEMPLATES, REMINDER_TYPES, REMINDER_MERGE_FIELDS, type Reminder
 import { resolveStudyAccess, consumeStudyCredit, isUnlimitedPlan } from "./studyCredits";
 import { defaultReviewIntervalMonthsForState } from "./policyReviewInterval";
 import { resolveSignupPlan } from "./signupPlan";
-import { db, PLAN_SEATS, PLAN_VIEW_ONLY_SEATS, PLAN_PRICES, PLAN_BED_RANGES, suggestTierFromBeds } from "./db";
+import { db, PLAN_SEATS, PLAN_VIEW_ONLY_SEATS, PLAN_BED_RANGES, suggestTierFromBeds } from "./db";
+import { priceListAt, suiteTierOf, usd, PRICING_2027_EFFECTIVE } from "@shared/pricing";
+import { pricingNow, priceListNow } from "./pricingClock";
 import { computeUsageQty, validateTransfer, validateBatch, matchKey, countOnHand, scopeEnterpriseLocations } from "./enterpriseTransfer";
 import { sendNewsletter, verifyUnsubscribeToken, resolveRecipients, buildProductUpdateHtml, PRODUCT_UPDATE_FROM } from "./newsletter";
 import { registerScheduleRoutes } from "./schedule";
-import { stripe, PRICES, SEAT_PRICES, WEBHOOK_SECRET, FRONTEND_URL, PLAN_LIMITS, SEAT_PRICING, getSeatPrice, getSeatPriceForTier, VC_UNLIMITED_FIRST_YEAR_COUPON, getViewOnlyAddOnConfig } from "./stripe";
+import { stripe, PRICES, SEAT_PRICES, WEBHOOK_SECRET, FRONTEND_URL, PLAN_LIMITS, SEAT_PRICING, getSeatPrice, getSeatPriceForTier, checkoutPriceId, VC_UNLIMITED_FIRST_YEAR_COUPON, getViewOnlyAddOnConfig } from "./stripe";
 import { checkoutMetadataLabId, hasActiveCardSubscription, vcCheckoutRefusal, vcFirstYear, vcCheckoutCoupon, vcFirstYearFields } from "./vcCheckout";
 import crypto from "crypto";
 import { Resend } from "resend";
@@ -6595,7 +6597,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!priceType || !PRICES[priceType as keyof typeof PRICES]) {
       return res.status(400).json({ error: "Invalid price type" });
     }
-    const priceId = PRICES[priceType as keyof typeof PRICES];
+    // The price list in force at `at` (an ISO moment, for checking either side of the 2027 change), else the pricing clock.
+    const qaAt = req.body?.at ? new Date(String(req.body.at)) : pricingNow();
+    if (!Number.isFinite(qaAt.getTime())) return res.status(400).json({ error: "at is not a moment" });
+    const priceId = checkoutPriceId(priceType, qaAt) as string;
     const isSubscription = priceType !== "perStudy";
     let discountRow: any = null;
     let discountPct = 0;
@@ -6618,13 +6623,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // MEDIUM scenario: additional seats priced at the tier's per-seat rate.
       // Falls back to legacy band-based getSeatPrice for any tier not in the
       // tier-indexed map (e.g. large_hospital / System custom-quote).
-      const seatTier = getSeatPriceForTier(priceType) ?? getSeatPrice(totalSeats);
+      const seatTier = getSeatPriceForTier(priceType, qaAt) ?? getSeatPrice(totalSeats);
       if (seatTier) lineItems.push({ price: seatTier.priceId, quantity: additionalSeats });
     }
     const sessionParams: any = {
       mode: isSubscription ? "subscription" : "payment",
       line_items: lineItems,
-      metadata: { priceType, totalSeats: String(totalSeats) },
+      metadata: { priceType, totalSeats: String(totalSeats), priceList: String(priceListAt(qaAt).year) },
     };
     if (trialDays && isSubscription) {
       sessionParams.subscription_data = { trial_period_days: trialDays };
@@ -6651,9 +6656,33 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         trialDays,
         appliesTo: discountRow?.applies_to ?? null,
         partnerName: discountRow?.partner_name ?? null,
+        at: qaAt.toISOString(),
+        priceList: priceListAt(qaAt).year,
       },
       sessionParams,
     });
+  });
+
+  // GET /api/pricing (public): the Full Suite list in force by the server's pricing clock (shared/pricing.ts; 2026 list
+  // before 2027-01-01 00:00 America/New_York, 2027 list from then). Pages also get it in a meta tag (server/static.ts).
+  // No `at` here: what a later list holds stays on the server until it is in force.
+  app.get("/api/pricing", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.json(priceListNow());
+  });
+
+  // GET /api/admin/pricing/in-force?at=<ISO> (header x-admin-secret only, read-only, no customer data): the list and the
+  // new-checkout Stripe price IDs in force at a moment, for checking both sides of the 2027 change on production.
+  app.get("/api/admin/pricing/in-force", (req: any, res) => {
+    if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
+    const at = req.query.at ? new Date(String(req.query.at)) : pricingNow();
+    if (!Number.isFinite(at.getTime())) return res.status(400).json({ error: "at is not a moment" });
+    const list = priceListAt(at);
+    const checkout = Object.fromEntries((["waived", "community", "hospital"] as const).map((t) => [t, {
+      base: checkoutPriceId(t, at),
+      seat: getSeatPriceForTier(t, at)?.priceId ?? null,
+    }]));
+    res.json({ at: at.toISOString(), serverNow: pricingNow().toISOString(), effective2027: PRICING_2027_EFFECTIVE, list, checkout });
   });
 
   // Admin: create a pending seat under an owner with a fresh invite token.
@@ -7197,9 +7226,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (resend) {
         // Email 1: Requester confirmation
         try {
+          const listNow = priceListNow();
           const tierLabels: Record<string, string> = {
-            clinic: "Clinic ($999/yr)", community: "Community ($2,125/yr)",
-            hospital: "Hospital ($4,995/yr)", enterprise: "System (custom quote)",
+            clinic: `Clinic (${usd(listNow.tiers.waived.annual)}/yr)`, community: `Community (${usd(listNow.tiers.community.annual)}/yr)`,
+            hospital: `Hospital (${usd(listNow.tiers.hospital.annual)}/yr)`, enterprise: "System (custom quote)",
             veritacheck: "VeritaCheck\u00AE Unlimited ($299 first year, $499/yr after)"
           };
           const promoLine = promo_applied
@@ -21138,7 +21168,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const user = storage.getUserById(req.userId);
     if (!user) return res.status(404).json({ error: "User not found" });
 
-    const priceId = PRICES[priceType as keyof typeof PRICES];
+    // One moment for the whole session, so the base price and any seat line come from the same list (shared/pricing.ts):
+    // the 2027 Stripe prices from 2027-01-01 00:00 America/New_York, the 2026 prices before it. Existing subscriptions
+    // never pass through here, so they keep the prices they were created on.
+    const checkoutAt = pricingNow();
+    const priceId = checkoutPriceId(priceType, checkoutAt) as string;
     const isSubscription = priceType !== "perStudy";
 
     // N-005: Tier-aware post-checkout redirect.
@@ -21265,7 +21299,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         // MEDIUM scenario: additional seats priced at the tier's per-seat
         // rate via SEAT_PRICES_BY_TIER. Falls back to legacy band-based
         // getSeatPrice for any tier not in the tier-indexed map.
-        const seatTier = getSeatPriceForTier(priceType) ?? getSeatPrice(totalSeats);
+        const seatTier = getSeatPriceForTier(priceType, checkoutAt) ?? getSeatPrice(totalSeats);
         if (seatTier) {
           lineItems.push({ price: seatTier.priceId, quantity: additionalSeats });
         }
@@ -21312,6 +21346,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           ...(metadataLabId ? { labId: metadataLabId } : {}),
           priceType,
           totalSeats: String(totalSeats),
+          priceList: String(priceListAt(checkoutAt).year),
         },
       };
       if (trialDays && isSubscription) {
@@ -33801,18 +33836,20 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     let tier: string;
     let base_price: number;
 
+    // base_price is the list in force by the pricing clock (shared/pricing.ts).
+    const cliaList = priceListNow();
     if (certType.includes("waiv")) {
       tier = "waived";
-      base_price = 999;
+      base_price = cliaList.tiers.waived.annual;
     } else if (labData.specialty_count >= 16) {
       tier = "large_hospital";
       base_price = 0;   // System: custom quote, no fixed self-serve price
     } else if (labData.specialty_count >= 9) {
       tier = "hospital";
-      base_price = 4995;
+      base_price = cliaList.tiers.hospital.annual;
     } else {
       tier = "community";
-      base_price = 2125;
+      base_price = cliaList.tiers.community.annual;
     }
 
     res.json({
@@ -33895,8 +33932,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     ).get(req.userId) as { active_count: number; view_only_count: number } | undefined;
     const currentActive = (seatBreakdown?.active_count ?? 0) + 1 /* owner counts as active */;
     const currentViewOnly = seatBreakdown?.view_only_count ?? 0;
-    const nextTier = userPlan === "clinic" ? { label: "Community", price: 2125, seats: 5, plan: "community" }
-      : userPlan === "community" ? { label: "Hospital", price: 4995, seats: 15, plan: "hospital" }
+    const upList = priceListNow().tiers; // list in force (shared/pricing.ts)
+    const nextTier = userPlan === "clinic" ? { label: "Community", price: upList.community.annual, seats: upList.community.seats, plan: "community" }
+      : userPlan === "community" ? { label: "Hospital", price: upList.hospital.annual, seats: upList.hospital.seats, plan: "hospital" }
       : null; // hospital's next step is System (custom quote), not a self-serve upsell
     if (seatType === "active" && currentActive + 1 > maxActiveSeats) {
       return res.status(402).json({
@@ -36224,8 +36262,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     scored.sort((a, b) => b.score - a.score || a.hospital.name.localeCompare(b.hospital.name));
     const top5 = scored.slice(0, 5);
 
+    const bedsList = priceListNow(); // tierPrice is the list in force (shared/pricing.ts); System is a custom quote (0)
     const results = top5.map(({ hospital }) => {
       const suggestion = suggestTierFromBeds(hospital.beds);
+      const suggestedSuite = suiteTierOf(suggestion.tier);
       return {
         name: hospital.name,
         state: hospital.state,
@@ -36235,7 +36275,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         facilityType: hospital.facilityType,
         suggestedTier: suggestion.tier,
         tierLabel: suggestion.label,
-        tierPrice: suggestion.price,
+        tierPrice: suggestedSuite ? bedsList.tiers[suggestedSuite].annual : 0,
         tierSeats: suggestion.seats,
       };
     });

@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { CheckCircle2, FlaskConical, ChevronRight, ClipboardList, AlertTriangle, Shield } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { useLabRoute } from "@/hooks/useLabRoute";
+import { ClinicPrice } from "@/components/ClinicPrice";
 
 const FEATURES = [
   "Read your VeritaMap® test menu and see which analytes have required PT gaps, recommended programs, or current coverage",
@@ -183,7 +184,7 @@ return (
         <div className="container-default py-14 text-center">
           <h2 className="font-serif text-3xl font-bold mb-3">Ready to track PT the right way?</h2>
           <p className="text-muted-foreground max-w-xl mx-auto mb-8">
-            VeritaPT™ is included in Clinic ($999/yr) and above. Sign in to get started.
+            VeritaPT™ is included in Clinic (<ClinicPrice />/yr) and above. Sign in to get started.
           </p>
           {isLoggedIn ? (
             <Button asChild size="lg">

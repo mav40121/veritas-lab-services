@@ -8,6 +8,7 @@ import { useAuth } from "@/components/AuthContext";
 import { useQuery } from "@tanstack/react-query";
 import { useLabRoute } from "@/hooks/useLabRoute";
 import { joinRefNames, refSourceVerified, type RefSource } from "@shared/accreditorRefs";
+import { ClinicPrice } from "@/components/ClinicPrice";
 
 // Accreditor display profiles. Counts and chapters are sourced from the server
 // requirement files which are auto-generated from the master citation index.
@@ -270,7 +271,7 @@ export default function VeritaPolicyPage() {
         <div className="container-default text-center">
           <h2 className="text-2xl font-bold text-foreground mb-4">Ready for your next {profile.surveyTerm}?</h2>
           <p className="text-muted-foreground mb-8 max-w-xl mx-auto">
-            VeritaDC&#8482; is included in Clinic ($999/yr) and above. No additional cost.
+            VeritaDC&#8482; is included in Clinic (<ClinicPrice />/yr) and above. No additional cost.
           </p>
           <div className="flex flex-wrap gap-3 justify-center">
             <Link href={labRoute("/veritapolicy-app")}>

@@ -1,4 +1,6 @@
 import Stripe from "stripe";
+import { priceListAt, usd, PRICE_LIST_2026, PRICE_LIST_2027 } from "@shared/pricing";
+import { pricingNow } from "./pricingClock";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || "";
 
@@ -14,9 +16,9 @@ export const stripe = stripeSecretKey
 // Stripe price IDs created via scripts/create-medium-stripe-prices.js.
 export const PRICES = {
   perStudy:         "price_1TGXPo5dn6rqLgIxsnvNa2oi",   // $25 one-time
-  waived:           "price_1TaQXR5dn6rqLgIxJVoI5Hsz",   // Clinic $999/yr
-  community:        "price_1TaQXR5dn6rqLgIxHnDQt7fU",   // Community $2,125/yr
-  hospital:         "price_1TaQXR5dn6rqLgIx5XOqsLKU",   // Hospital $4,995/yr
+  waived:           "price_1TaQXR5dn6rqLgIxJVoI5Hsz",   // Clinic, 2026 list (shared/pricing.ts PRICE_LIST_2026)
+  community:        "price_1TaQXR5dn6rqLgIxHnDQt7fU",   // Community, 2026 list
+  hospital:         "price_1TaQXR5dn6rqLgIx5XOqsLKU",   // Hospital, 2026 list
   large_hospital:   "price_1TKiEg5dn6rqLgIxZ9ktBavQ",   // Legacy Enterprise $2,999/yr; System tier is custom-quote (no published price)
   veritacheck_only: "price_1TaQXR5dn6rqLgIxsi2uMrxS",   // VC Unlimited $499/yr base; Y1 discounted to $299 via VC_UNLIMITED_FIRST_YEAR_COUPON
 };
@@ -39,12 +41,41 @@ export const GRANDFATHERED_PRICES = {
 // Each tier has one rate; additional seats above the tier-included count
 // are priced at that rate. To get a lower per-seat rate, upgrade tiers.
 // Replaces the legacy band-based SEAT_PRICING for NEW checkouts.
+// 2026 list. Existing subscriptions ride these IDs at renewal whatever the date; never delete them.
 export const SEAT_PRICES_BY_TIER: Record<string, { pricePerSeat: number; priceId: string }> = {
-  waived:    { pricePerSeat: 500, priceId: "price_1TaQXS5dn6rqLgIxLlLKs1Bv" }, // Clinic    $500/seat
-  community: { pricePerSeat: 425, priceId: "price_1TaQXS5dn6rqLgIx38gjkn6t" }, // Community $425/seat
-  hospital:  { pricePerSeat: 333, priceId: "price_1TaQXT5dn6rqLgIxxFWywFOy" }, // Hospital  $333/seat
+  waived:    { pricePerSeat: PRICE_LIST_2026.tiers.waived.addOnPerSeat,    priceId: "price_1TaQXS5dn6rqLgIxLlLKs1Bv" }, // Clinic
+  community: { pricePerSeat: PRICE_LIST_2026.tiers.community.addOnPerSeat, priceId: "price_1TaQXS5dn6rqLgIx38gjkn6t" }, // Community
+  hospital:  { pricePerSeat: PRICE_LIST_2026.tiers.hospital.addOnPerSeat,  priceId: "price_1TaQXT5dn6rqLgIxxFWywFOy" }, // Hospital
   // large_hospital (System): custom quote; no published add-on rate.
 };
+
+// 2027 list (Michael 2026-12-23, option 1), for NEW checkouts and seat add-ons from shared/pricing.ts
+// PRICING_2027_EFFECTIVE (2027-01-01 00:00 America/New_York). Created in live Stripe 2026-12-23 by
+// scripts/create-2027-stripe-prices.js on the same Products as the 2026 prices beside them (metadata price_list=2027).
+// Clinic $1,249/yr, Community $2,995/yr, Hospital $7,495/yr; seats $600 / $550 / $450.
+export const PRICES_2027: Record<"waived" | "community" | "hospital", string> = {
+  waived:    "price_1Upx8Y5dn6rqLgIx3iX4DOUW",
+  community: "price_1Upx8Y5dn6rqLgIxGhlCllHO",
+  hospital:  "price_1Upx8Z5dn6rqLgIxE1xGxtb1",
+};
+export const SEAT_PRICES_BY_TIER_2027: Record<string, { pricePerSeat: number; priceId: string }> = {
+  waived:    { pricePerSeat: PRICE_LIST_2027.tiers.waived.addOnPerSeat,    priceId: "price_1Upx8Z5dn6rqLgIxoJGFeOtU" },
+  community: { pricePerSeat: PRICE_LIST_2027.tiers.community.addOnPerSeat, priceId: "price_1Upx8a5dn6rqLgIx1Qrw8F26" },
+  hospital:  { pricePerSeat: PRICE_LIST_2027.tiers.hospital.addOnPerSeat,  priceId: "price_1Upx8a5dn6rqLgIxTkgCj0C9" },
+};
+
+/**
+ * The Stripe price a NEW checkout uses for a priceType at a moment (default: the pricing clock). The three suite tiers
+ * take the 2027 IDs from the effective moment and the 2026 IDs before it; every other priceType (per study, VeritaCheck
+ * Unlimited, the legacy System price) is the same in both lists. Null for an unknown priceType.
+ */
+export function checkoutPriceId(priceType: string, at: Date = pricingNow()): string | null {
+  if (!priceType || !Object.prototype.hasOwnProperty.call(PRICES, priceType)) return null;
+  if (priceListAt(at).year === 2027 && Object.prototype.hasOwnProperty.call(PRICES_2027, priceType)) {
+    return PRICES_2027[priceType as keyof typeof PRICES_2027];
+  }
+  return PRICES[priceType as keyof typeof PRICES];
+}
 
 // Auto-applied coupon for VeritaCheck Unlimited subscriptions to deliver
 // Y1 = $299 (Y2+ = $499 list). $200 off, duration: once.
@@ -150,13 +181,18 @@ export const LEGACY_SEAT_PRICES = {
 };
 export const SEAT_PRICES = LEGACY_SEAT_PRICES; // Back-compat alias.
 
-// Plan definitions - canonical source of truth for pricing display.
+// A suite tier's list price in force now ("$1,249/yr"), from shared/pricing.ts through the pricing clock.
+function suiteListPrice(tier: "waived" | "community" | "hospital"): string {
+  return `${usd(priceListAt(pricingNow()).tiers[tier].annual)}/yr`;
+}
+
+// Plan definitions. Seat counts here; list prices come from shared/pricing.ts by date (price is a getter).
 export const PLAN_LIMITS = {
   free:             { label: "Free",                          studyCredits: 0,     maxAnalysts: 1,     price: "$0" },
   per_study:        { label: "Per Study",                     studyCredits: 1,     maxAnalysts: 1,     price: "$25/study" },
-  waived:           { label: "Clinic",                        studyCredits: 99999, maxAnalysts: 2,     price: "$999/yr" },
-  community:        { label: "Community",                     studyCredits: 99999, maxAnalysts: 5,     price: "$2,125/yr" },
-  hospital:         { label: "Hospital",                      studyCredits: 99999, maxAnalysts: 15,    price: "$4,995/yr" },
+  waived:           { label: "Clinic",                        studyCredits: 99999, maxAnalysts: 2,     get price() { return suiteListPrice("waived"); } },
+  community:        { label: "Community",                     studyCredits: 99999, maxAnalysts: 5,     get price() { return suiteListPrice("community"); } },
+  hospital:         { label: "Hospital",                      studyCredits: 99999, maxAnalysts: 15,    get price() { return suiteListPrice("hospital"); } },
   large_hospital:   { label: "System",                        studyCredits: 99999, maxAnalysts: 99999, price: "Custom" },
   veritacheck_only: { label: "VeritaCheck\u00AE Unlimited",   studyCredits: 99999, maxAnalysts: 1,     price: "$299 first year, $499/yr after" },
 } as const;
@@ -174,8 +210,10 @@ export const SEAT_PRICING = [
 // Tier-indexed lookup. USE THIS in new checkout flows. Pass the customer's
 // selected tier (waived | community | hospital); returns the per-seat
 // rate + Stripe price ID for that tier's add-on seat product.
-export function getSeatPriceForTier(plan: string): { pricePerSeat: number; priceId: string } | null {
-  return SEAT_PRICES_BY_TIER[plan] ?? null;
+// From the 2027 effective moment a new seat add-on takes the 2027 seat price (at defaults to the pricing clock).
+export function getSeatPriceForTier(plan: string, at: Date = pricingNow()): { pricePerSeat: number; priceId: string } | null {
+  const map = priceListAt(at).year === 2027 ? SEAT_PRICES_BY_TIER_2027 : SEAT_PRICES_BY_TIER;
+  return map[plan] ?? null;
 }
 
 // Legacy band-based lookup. Preserved only so existing callers don't break
