@@ -13,6 +13,7 @@ import type Database from "better-sqlite3";
 import { SYSTEM_PHASES, MANUAL_STEP_KEYS, SYSTEM_STEP_COUNT, type GuideStep } from "@shared/gettingStartedContent";
 import { needsNoPhiAcknowledgment } from "./noPhiAcknowledgment";
 import { DEMO_USER_EMAIL } from "./constants";
+import { PT_COUNTED } from "./ptCounted";
 
 export type StepStatus = "done" | "todo" | "manual";
 export interface ScoredStep extends GuideStep {
@@ -49,6 +50,8 @@ export function computeGettingStarted(sqlite: Database.Database, labId: number, 
   const owner = lab?.owner_user_id ?? userId;
   const user = sqlite.prepare(`SELECT name, email, hipaa_acknowledged, hipaa_acknowledged_at${hasCol("users", "hipaa_ack_source") ? ", hipaa_ack_source" : ""} FROM users WHERE id = ?`).get(userId) as any;
   // Count rows of a table that belong to this lab: lab_id, else account_id, else the owner's user_id.
+  // A program a test import batch made isn't an enrollment for these steps (server/ptCounted.ts).
+  const ptCountedSql = () => (hasCol("pt_enrollments_v2", "import_batch_id") ? `AND ${PT_COUNTED()}` : "");
   const scoped = (table: string, extra = ""): number => {
     if (hasCol(table, "lab_id")) return n(`SELECT COUNT(*) AS n FROM ${table} WHERE lab_id = ? ${extra}`, labId);
     if (hasCol(table, "account_id")) return n(`SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ? ${extra}`, owner);
@@ -134,7 +137,7 @@ export function computeGettingStarted(sqlite: Database.Database, labId: number, 
         return { status: results > 0 ? "done" : "todo", detail: results > 0 ? `${results} QC result(s) entered.` : "No QC results entered yet." };
       }
       case "p3.pt_track": {
-        const pt = scoped("pt_enrollments_v2");
+        const pt = scoped("pt_enrollments_v2", ptCountedSql());
         const tasks = scoped("veritatrack_tasks", hasCol("veritatrack_tasks", "active") ? "AND active = 1" : "");
         const ok = pt > 0 && tasks > 0;
         return { status: ok ? "done" : "todo", detail: `${Math.max(pt, 0)} PT enrollment(s), ${Math.max(tasks, 0)} active VeritaTrack task(s).` };
@@ -154,7 +157,7 @@ export function computeGettingStarted(sqlite: Database.Database, labId: number, 
         // staff_competency_schedules.lab_id follows the staff_labs sequence like
         // staff_employees.lab_id, so scope through the employee's lab instead.
         const comp = n("SELECT COUNT(*) AS n FROM staff_competency_schedules WHERE employee_id IN (SELECT id FROM staff_employees WHERE tier2_lab_id = ? OR lab_id IN (SELECT id FROM staff_labs WHERE tier2_lab_id = ?))", labId, labId);
-        const pt = scoped("pt_enrollments_v2");
+        const pt = scoped("pt_enrollments_v2", ptCountedSql());
         const missing = [docs > 0 ? null : "policy review interval", comp > 0 ? null : "competency cadence", pt > 0 ? null : "PT calendar"].filter(Boolean);
         return { status: missing.length === 0 ? "done" : "todo", detail: missing.length === 0 ? "Policy review, competency cadence and PT calendar all have entries." : `Missing: ${missing.join(", ")}.` };
       }

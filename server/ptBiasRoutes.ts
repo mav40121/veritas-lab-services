@@ -6,7 +6,7 @@
 import type { Express } from "express";
 import { PT_FLAG_RULES, ptBias, ptEventRuns, ptSameEventFlag, type PtBias, type PtSide } from "@shared/ptBias";
 import type { PtEvent, PtResult } from "@shared/ptEvents";
-import { ptEventsOfLab, ptStaffOwn, type PtDeps } from "./ptEvents";
+import { ptCountedEventsOfLab, ptStaffOwn, type PtDeps } from "./ptEvents";
 import { ptTrendsForLab, type PtTrend } from "./ptTrends";
 
 export type PtBiasPoint = Pick<PtResult, "id" | "your_result" | "peer_mean" | "peer_sd" | "peer_n" | "acceptable_low" | "acceptable_high" | "status" | "your_method"> & PtBias & { event_key: string; event: string; event_date: string; program: string };
@@ -17,7 +17,8 @@ const oldestFirst = (a: PtEvent, b: PtEvent) => a.event_date.localeCompare(b.eve
 
 /** Every analyte with a quantitative result, and the events whose results are all on one side. */
 export function ptBiasForLab(sqlite: any, labId: number): { analytes: PtBiasAnalyte[]; event_flags: Array<PtBiasFlag & { event: string; event_date: string; program: string }> } {
-  const events = ptEventsOfLab(sqlite, labId).sort(oldestFirst);
+  // A test import batch is in no bias chart or flag (server/ptCounted.ts); ptTrendsForLab already leaves it out.
+  const events = ptCountedEventsOfLab(sqlite, labId).sort(oldestFirst);
   const trends = new Map(ptTrendsForLab(sqlite, labId).trends.map((t) => [t.analyte, t]));
   const byAnalyte = new Map<string, Array<{ event: PtEvent; results: PtBiasPoint[] }>>();
   const event_flags: ReturnType<typeof ptBiasForLab>["event_flags"] = [];

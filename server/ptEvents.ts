@@ -113,6 +113,10 @@ export function ptResults(sqlite: any, labId: number): PtResult[] {
 
 export const ptToday = (sqlite: any, labId: number): string => labToday(labTimeZoneById(sqlite, labId));
 export const ptEventsOfLab = (sqlite: any, labId: number): PtEvent[] => withPtReviews(sqlite, labId, groupPtEvents(ptResults(sqlite, labId), ptToday(sqlite, labId)));
+/** The laboratory's events without any result from a test import batch (server/ptCounted.ts): what a report, an export, a tally or
+ *  a chart reads. The events list, the event and its investigation read ptEventsOfLab and show the batch with its label. */
+export const ptCountedEventsOfLab = (sqlite: any, labId: number): PtEvent[] =>
+  withPtReviews(sqlite, labId, groupPtEvents(ptResults(sqlite, labId).filter((r) => !r.imported?.is_test), ptToday(sqlite, labId)));
 
 /** The event holding a result of this lab, or null (another lab's result, or none). */
 export function ptEventOfResult(sqlite: any, labId: number, resultId: unknown): PtEvent | null {
@@ -193,7 +197,8 @@ export function registerPtEventRoutes(app: Express, deps: PtDeps) {
     const labId = req.scope.labId;
     if (ptStaffOwn(sqlite(), req)) return res.status(403).json({ error: "A staff login can't export the lab's proficiency testing.", code: "STAFF_OWN_ONLY" });
     const f = filtersOf(req.query);
-    const events = sortPtEvents(filterPtEvents(ptEventsOfLab(sqlite(), labId), f), f.sort, f.dir);
+    // A test import batch is left out of the workbook (server/ptCounted.ts); the screen's list keeps it, labeled.
+    const events = sortPtEvents(filterPtEvents(ptCountedEventsOfLab(sqlite(), labId), f), f.sort, f.dir);
     const programs = new Map(ptPrograms(sqlite(), labId).list.map((p) => [p.key, p.label]));
     const { buildPtEventsWorkbook } = await import("./ptEventsExport");
     const { applyLicenseToExcelJS } = await import("./licenseStamp");
