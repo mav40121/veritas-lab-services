@@ -1,0 +1,8 @@
+PASS  1. Load Demo Data puts the demo's columns in
+PASS  1. ...and the two analyzer links are gone from Setup
+PASS  1. Save Draft stores the demo's columns with no analyzer links
+PASS  2. Download PDF downloads a PDF
+PASS  2. page 1 header names both analyzers by serial
+PASS  2. the chart legend holds both names whole: the second on its own row, inside the left chart
+PASS  3. no page errors
+7 passed, 0 failed

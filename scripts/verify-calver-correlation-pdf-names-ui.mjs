@@ -113,11 +113,20 @@ await section("pdf", async () => {
   const pdfPath = path.join(OUT, "cvc-pdf-study.pdf");
   await (await dl).saveAs(pdfPath);
   check("2. Download PDF downloads a PDF", fs.readFileSync(pdfPath).subarray(0, 5).toString() === "%PDF-");
-  const py = "import sys, fitz\nd = fitz.open(sys.argv[1]); p = d[0]\nsys.stdout.buffer.write(p.get_text().encode('utf-8'))\np.get_pixmap(dpi=110).save(sys.argv[2])";
-  const page1 = execFileSync("python", ["-c", py, pdfPath, path.join(OUT, "cvc-pdf-2-page1.png")]).toString("utf-8");
+  // Page 1's text, and where each legend name sits: the first place each name appears below the accuracy chart's title and in
+  // the left half (the header above names the serials too, and the Bland-Altman chart on the right has its own legend).
+  const py = "import sys, json, fitz\nd = fitz.open(sys.argv[1]); p = d[0]\np.get_pixmap(dpi=110).save(sys.argv[2])\n"
+    + "top = min([r.y0 for r in p.search_for('Accuracy: Measured vs. Assigned')] or [0])\n"
+    + "at = lambda s: [list(r) for r in sorted([r for r in p.search_for(s) if r.y0 > top and r.x0 < p.rect.width / 2], key=lambda r: r.y0)][:1]\n"
+    + "sys.stdout.buffer.write(json.dumps({'text': p.get_text(), 'chartRight': p.rect.width / 2, 'a': at(sys.argv[3]), 'b': at(sys.argv[4])}).encode('utf-8'))";
+  const got = JSON.parse(execFileSync("python", ["-c", py, pdfPath, path.join(OUT, "cvc-pdf-2-page1.png"), `S/N ${SN1})`, `S/N ${SN2})`]).toString("utf-8"));
+  const page1 = got.text;
   const flat = page1.replace(/\s+/g, " ");
   check("2. page 1 header names both analyzers by serial", flat.includes(`Instruments: ${MODEL} (S/N ${SN1}, S/N ${SN2})`), (flat.match(/Instruments?: [^C]{0,90}/) || [""])[0]);
-  check("2. the chart legend holds both names whole", flat.includes(`● ${A}`) && flat.includes(`● ${B}`), (flat.match(/Accuracy: Measured vs\. Assigned.{0,120}/) || [""])[0]);
+  // On one row the second name ran past the chart's edge; wrapped, it sits on a row of its own below the first, inside the chart.
+  const [la, lb] = [got.a[0], got.b[0]];
+  check("2. the chart legend holds both names whole: the second on its own row, inside the left chart",
+    !!la && !!lb && lb[1] > la[1] + 3 && lb[2] <= got.chartRight, JSON.stringify({ first: la, second: lb, chartRight: got.chartRight }));
 });
 check("3. no page errors", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));
 await browser.close();
