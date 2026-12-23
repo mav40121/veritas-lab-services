@@ -2863,6 +2863,7 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_lab_members_token ON la
   ensure("is_trial",                   "ALTER TABLE labs ADD COLUMN is_trial INTEGER NOT NULL DEFAULT 0");
   ensure("is_demo",                    "ALTER TABLE labs ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0"); // representative/sample-data tenant -> UI banner + export stamp (USON demo labs)
   ensure("is_practice",                "ALTER TABLE labs ADD COLUMN is_practice INTEGER NOT NULL DEFAULT 0"); // a system's practice lab, fenced off (server/practiceLab.ts, Michael Q107 = 1)
+  ensure("qa_core_set_at",             "ALTER TABLE labs ADD COLUMN qa_core_set_at TEXT"); // when VeritaQA's core quality set was added to the lab (server/qualityCoreSetStore.ts)
   ensure("is_repository",              "ALTER TABLE labs ADD COLUMN is_repository INTEGER NOT NULL DEFAULT 0"); // shared document/policy library lab -> excluded from the readiness roll-up; not a compliance site
   ensure("preferred_pt_vendor",        "ALTER TABLE labs ADD COLUMN preferred_pt_vendor TEXT");
   // NYS CLEP Phase-0 (2026-07-10): per-lab jurisdiction regime. NY is a
@@ -8073,6 +8074,10 @@ sqlite.exec(`
     }
     if (!pmtColNames.includes("tat_threshold_minutes")) {
       try { sqlite.exec("ALTER TABLE pi_metrics ADD COLUMN tat_threshold_minutes REAL"); } catch {}
+    }
+    // VeritaQA core quality set (Michael 2026-12-22, Q117 = 1; shared/qualityCoreSet.ts): the core indicator a laboratory's copy is.
+    if (!pmtColNames.includes("core_key")) {
+      try { sqlite.exec("ALTER TABLE pi_metrics ADD COLUMN core_key TEXT"); } catch {}
     }
   }
 }

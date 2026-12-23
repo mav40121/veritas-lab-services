@@ -30,6 +30,8 @@ import { onlyLabOfAccount } from "./veritaqaLabColumn";
 import { orgEntryOf, orgMetricStates, withOrgDefinition } from "./orgQualityStore";
 import { registerLabQualityReportRoutes } from "./labQualityReport";
 import { registerQualityFindingRoutes } from "./qualityFindings";
+import { CORE_BY_KEY, checkCoreEntry } from "@shared/qualityCoreSet";
+import { addCoreSetToLab, coreSetStatus, ensureCoreSetForNewLab } from "./qualityCoreSetStore";
 import { ACCOUNT_WIDE_LABEL, entryMonths, indicatorStatus, monthKey, orgValue, rollPeriod, targetMet, versionForMonth, orgUnit, type OrgIndicatorKind } from "@shared/qualityIndicators";
 
 export const QA_LAB_BASE = "/api/labs/:labId/veritaqa/pi";
@@ -154,6 +156,9 @@ export function entryStatus(metric: any, entry: any): "green" | "yellow" | "red"
 
 function dashboardMetric(metric: any, entries: any[], priorYearEntries: any[]) {
   const isOrg = metric.org_indicator_id != null;
+  // A core indicator (shared/qualityCoreSet.ts) is entered as what was counted, so its periods add numerators and denominators
+  // too, judged against the laboratory's own thresholds.
+  const isCore = !isOrg && metric.core_key != null && CORE_BY_KEY[metric.core_key] != null;
   const roll = (es: any[]) => rollPeriod(es.map(orgEntryOf), 0);
   const monthlyValues: Record<number, any> = {};
   for (let m = 1; m <= 12; m++) {
@@ -163,7 +168,7 @@ function dashboardMetric(metric: any, entries: any[], priorYearEntries: any[]) {
   // Quarterly averages; an organization's indicator adds up its numerators and denominators instead.
   const quarters: Record<string, number | null> = {};
   for (const [qLabel, months] of [["Q1", [1, 2, 3]], ["Q2", [4, 5, 6]], ["Q3", [7, 8, 9]], ["Q4", [10, 11, 12]]] as [string, number[]][]) {
-    if (isOrg) { quarters[qLabel] = roll(entries.filter((e) => months.includes(e.month))).value; continue; }
+    if (isOrg || isCore) { quarters[qLabel] = roll(entries.filter((e) => months.includes(e.month))).value; continue; }
     const vals = months.map((m) => monthlyValues[m]?.value).filter((x): x is number => x != null);
     quarters[qLabel] = vals.length > 0 ? vals.reduce((s, x) => s + x, 0) / vals.length : null;
   }
@@ -171,8 +176,9 @@ function dashboardMetric(metric: any, entries: any[], priorYearEntries: any[]) {
   const pyVals = priorYearEntries.map((e: any) => e.value).filter((x: any): x is number => x != null);
   const avg = (vals: number[]) => (vals.length > 0 ? vals.reduce((s, x) => s + x, 0) / vals.length : null);
   const orgYear = (es: any[]) => { const r = roll(es); return { value: r.value, status: r.met == null ? null : r.met ? "green" : "red" }; };
-  const ytd = isOrg ? orgYear(entries) : { value: avg(allVals), status: indicatorStatus(avg(allVals), metric) };
-  const py = isOrg ? orgYear(priorYearEntries) : { value: avg(pyVals), status: indicatorStatus(avg(pyVals), metric) };
+  const coreYear = (es: any[]) => { const value = roll(es).value; return { value, status: indicatorStatus(value, metric) }; };
+  const ytd = isOrg ? orgYear(entries) : isCore ? coreYear(entries) : { value: avg(allVals), status: indicatorStatus(avg(allVals), metric) };
+  const py = isOrg ? orgYear(priorYearEntries) : isCore ? coreYear(priorYearEntries) : { value: avg(pyVals), status: indicatorStatus(avg(pyVals), metric) };
   const latestEntry = entries.length > 0 ? entries[entries.length - 1] : null;
   return {
     metric, monthlyValues, quarters,
@@ -218,7 +224,13 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
     next();
   };
 
-  const setLabView = (req: any, _res: any, next: any) => { req.qaLabView = makeLabView(req, hasModuleEditAccess(Number(req.scope.labId), Number(req.userId), "veritabench")); next(); };
+  const setLabView = (req: any, _res: any, next: any) => {
+    const canEdit = hasModuleEditAccess(Number(req.scope.labId), Number(req.userId), "veritabench");
+    req.qaLabView = makeLabView(req, canEdit);
+    // A laboratory created since the core quality set existed starts with it (server/qualityCoreSetStore.ts), once.
+    if (canEdit) { try { ensureCoreSetForNewLab(sqliteOf(), Number(req.scope.labId), Number(req.userId)); } catch (err: any) { console.error("[veritaqa] core set for a new lab:", err?.message || err); } }
+    next();
+  };
 
   /** The gate on the route is for the laboratory being worked in; a row of another laboratory, or account-wide, is checked here. */
   function mayEdit(req: any, v: QaView, row: any): boolean {
@@ -394,6 +406,13 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
       if (metric.org_indicator_id != null) {
         const refused = orgEntry(sqlite, metric, before, b, row);
         if (refused) return res.status(refused.status).json({ error: refused.error, code: refused.code });
+      } else if (metric.core_key != null && CORE_BY_KEY[metric.core_key]) {
+        // A core indicator: what was counted, whole numbers, a percent's numerator no larger than its denominator (shared/qualityCoreSet.ts).
+        const c = CORE_BY_KEY[metric.core_key];
+        const r = checkCoreEntry(c, b);
+        if (!r.ok) return res.status(400).json({ error: r.error, code: r.code });
+        row.numerator = r.numerator; row.denominator = r.denominator; row.value = r.value;
+        row.volume = r.denominator; row.entry_kind = c.kind; row.entry_unit = c.unit;
       }
       const now = new Date().toISOString();
       try {
@@ -622,6 +641,18 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
   // module gate on a write.
   register("/api/pi", [authMiddleware, accountOperator, planGate], [authMiddleware, requireWriteAccess, requireModuleEdit("veritabench"), planGate], accountView);
   register(QA_LAB_BASE, labRead, labEdit, labView);
+
+  // VeritaQA's core quality set in this laboratory (Michael 2026-12-22, Q117 = 1; server/qualityCoreSetStore.ts): which of the ten
+  // it holds, and "Add the core set", which adds only the missing ones, never twice, audited.
+  app.get(`${QA_LAB_BASE}/core-set`, ...labRead, (req: any, res: any) => {
+    res.json(coreSetStatus(sqliteOf(), Number(req.scope.labId)));
+  });
+  app.post(`${QA_LAB_BASE}/core-set`, ...labEdit, (req: any, res: any) => {
+    try {
+      const r = addCoreSetToLab(sqliteOf(), Number(req.scope.labId), { userId: Number(req.userId), reason: "button", ip: req.ip });
+      res.json({ ...r, status: coreSetStatus(sqliteOf(), Number(req.scope.labId)) });
+    } catch (err: any) { res.status(500).json({ error: err.message }); }
+  });
   registerLabQualityReportRoutes(app, { base: QA_LAB_BASE, read: labRead });
   registerQualityFindingRoutes(app, { base: QA_LAB_BASE, read: labRead, edit: labEdit, findingRead: labRead });
 }
