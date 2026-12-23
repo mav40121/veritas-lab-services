@@ -245,7 +245,7 @@ export function registerTwoFactorRoutes(app: any, deps: {
   app.post("/api/auth/mfa/require-system", authMiddleware, (req: any, res: any) => {
     if (req.isDemo) return res.status(403).json({ error: "demo_restricted", message: "This action is disabled in the live demo." });
     if (!isEnrolled(getMfa(sqlite, req.userId))) return res.status(409).json({ error: "Turn on two-factor for your own account first.", code: "MFA_NOT_ON" });
-    if (!systemLabs(sqlite, req.userId).length) return res.status(409).json({ error: "You don't own a lab, so there is no system to require it for.", code: "NO_SYSTEM" });
+    if (!systemLabs(sqlite, req.userId).length) return res.status(409).json({ error: "You don't own a lab or manage an organization, so there is no system to require it for.", code: "NO_SYSTEM" });
     const n = requireForSystem(req, req.userId);
     res.json({ ok: true, systemRequired: true, labs: n });
   });

@@ -1,6 +1,8 @@
 // System security settings (server/securityPolicy.ts; Michael Q27 = 1, 2026-10-25). A lab owner sets
-// these for their whole system: every lab they own and every lab in an organization they are billing
-// owner of. Everything is off until they turn it on. Saving asks for their current password.
+// these for their whole system: every lab they own, every lab in an organization they are billing
+// owner of, and (2026-12-23, Michael option 1) every lab in an organization they are an active owner or
+// admin of. It's an account setting, not a lab's. Everything is off until they turn it on. Saving asks
+// for their current password. shared/systemReachHeading.ts says what the card covers.
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient, API_BASE } from "@/lib/queryClient";
@@ -11,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2 } from "lucide-react";
+import { systemReachHeading, type ReachOrg } from "@shared/systemReachHeading";
 
 interface Settings {
   idleMinutes: number | null;
@@ -24,6 +27,8 @@ interface Status {
   canManage: boolean;
   settings: Settings & { updatedAt: string | null };
   systemLabs: { id: number; name: string }[];
+  systemOrganizations?: ReachOrg[];
+  systemLabsOutsideOrganizations?: number;
   systemPeople: number;
 }
 
@@ -53,7 +58,11 @@ export function SecuritySettingsCard() {
   if (isLoading || !data || !data.canManage || !form) return null;
 
   const labs = data.systemLabs;
-  const reach = `${labs.length === 1 ? "your lab" : `all ${labs.length} of your labs`} (${labs.map((l) => l.name).join(", ")}; ${data.systemPeople === 1 ? "1 other person" : `${data.systemPeople} other people`})`;
+  const people = data.systemPeople === 1 ? "1 other person" : `${data.systemPeople} other people`;
+  const heading = systemReachHeading(labs.length, data.systemOrganizations ?? [], data.systemLabsOutsideOrganizations ?? 0);
+  const reach = heading.systemWide
+    ? `every lab of ${heading.organizationName} (${people})`
+    : `${labs.length === 1 ? "your lab" : `all ${labs.length} of your labs`} (${labs.map((l) => l.name).join(", ")}; ${people})`;
   const changed = JSON.stringify(form) !== JSON.stringify(toForm(data.settings));
 
   async function save() {
@@ -66,7 +75,7 @@ export function SecuritySettingsCard() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { toast({ title: body?.error || "That didn't work", variant: "destructive" }); return; }
-      toast({ title: "Security settings saved", description: `They apply to everyone in ${labs.length === 1 ? "your lab" : `your ${labs.length} labs`}.` });
+      toast({ title: "Security settings saved", description: heading.systemWide ? `They apply to everyone in every lab of ${heading.organizationName}.` : `They apply to everyone in ${labs.length === 1 ? "your lab" : `your ${labs.length} labs`}.` });
       setPassword("");
       queryClient.invalidateQueries({ queryKey: ["/api/auth/security-settings"] });
     } finally { setBusy(false); }
@@ -75,13 +84,21 @@ export function SecuritySettingsCard() {
   return (
     <Card className="mt-6" data-testid="security-settings-card">
       <CardHeader>
-        <CardTitle className="text-base">Security settings for your system</CardTitle>
+        <CardTitle className="text-base" data-testid="security-settings-heading">{heading.title}</CardTitle>
+        {heading.note && <p className="text-xs text-muted-foreground" data-testid="security-settings-heading-note">{heading.note}</p>}
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-xs text-muted-foreground">
-          These apply to everyone in {reach}, including you. People who sign in with your organization's single sign-on follow your
-          identity provider's password rules instead. Everything is off until you turn it on.
+          These apply to everyone in {reach}, including you. This is a setting on your account, not on one lab: one save covers
+          every lab it lists. People who sign in with your organization's single sign-on follow your identity provider's password
+          rules instead. Everything is off until you turn it on.
         </p>
+        {heading.systemWide && (
+          <details className="text-xs text-muted-foreground" data-testid="security-settings-lab-list">
+            <summary className="cursor-pointer">Show the {labs.length} labs</summary>
+            <p className="mt-1">{labs.map((l) => l.name).join(", ")}</p>
+          </details>
+        )}
         {FIELDS.map((f) => (
           <div key={f.key} className="space-y-1">
             <Label htmlFor={`sec-${f.key}`}>{f.label}</Label>
