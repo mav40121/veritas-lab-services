@@ -4,14 +4,15 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { labDayOf } from "@/lib/labDate";
-import { PT_REVIEW_LABEL, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtReviewState } from "@shared/ptEvents";
+import { PT_REVIEW_LABEL, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtLinkedInvestigation, type PtReviewState } from "@shared/ptEvents";
+import { PT_INV_STATE_LABEL, type PtInvState } from "@shared/ptInvestigation";
 import { PtError, PtField, ptInputClass, ptRequest, usePtChanged } from "./ptUi";
 
 export interface PtReviewData {
   reviews: PtEventReview[];
   review_token: string;
   needs_link: boolean;
-  options: { corrective_actions: PtLinkedAction[]; findings: PtLinkedFinding[] } | null;
+  options: { corrective_actions: PtLinkedAction[]; investigations?: PtLinkedInvestigation[]; findings: PtLinkedFinding[] } | null;
 }
 
 const TONE: Record<PtReviewState, string> = {
@@ -20,19 +21,21 @@ const TONE: Record<PtReviewState, string> = {
 export const PtReviewChip = ({ state }: { state: PtReviewState }) => <span className={`text-xs font-medium ${TONE[state]}`} data-testid={`pt-review-${state}`}>{PT_REVIEW_LABEL[state]}</span>;
 
 const actionText = (c: PtLinkedAction) => (c.corrective_action ? `${c.analyte ? `${c.analyte}: ` : ""}${c.corrective_action} (${c.status})` : "Corrective action no longer on file");
+const investigationText = (v: PtLinkedInvestigation) => (v.state ? `PT investigation #${v.id} (${PT_INV_STATE_LABEL[v.state as PtInvState] ?? v.state})` : `PT investigation #${v.id} no longer on file`);
 const findingText = (f: PtLinkedFinding) => (f.status ? `Finding ${f.finding_number || `#${f.id}`}${f.pt_analyte ? `, ${f.pt_analyte}` : ""}${f.pt_event ? ` ${f.pt_event}` : ""} (${f.status.replace(/_/g, " ")})` : `Finding #${f.id} no longer on file`);
 
 function Form({ labId, event, data, onDone }: { labId: number; event: PtEvent; data: PtReviewData; onDone: () => void }) {
   const [notes, setNotes] = useState("");
   const [actions, setActions] = useState<number[]>([]);
   const [findings, setFindings] = useState<number[]>([]);
+  const [investigations, setInvestigations] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const changed = usePtChanged(labId);
   const save = async () => {
     setSaving(true); setError(null);
     try {
-      await ptRequest(`/api/labs/${labId}/pt/event-reviews`, { method: "POST", json: { result_id: event.id, review_token: data.review_token, notes, corrective_action_ids: actions, finding_ids: findings } });
+      await ptRequest(`/api/labs/${labId}/pt/event-reviews`, { method: "POST", json: { result_id: event.id, review_token: data.review_token, notes, corrective_action_ids: actions, finding_ids: findings, investigation_ids: investigations } });
       changed(); onDone();
     } catch (e: any) { setError(e.message); } finally { setSaving(false); }
   };
@@ -47,6 +50,13 @@ function Form({ labId, event, data, onDone }: { labId: number; event: PtEvent; d
         {!opts?.corrective_actions.length && <p className="text-muted-foreground">None on file.</p>}
         {opts?.corrective_actions.map((c) => (
           <label key={c.id} className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={actions.includes(c.id)} onChange={() => toggle(actions, setActions, c.id)} data-testid={`pt-review-action-${c.id}`} />{actionText(c)}</label>
+        ))}
+      </fieldset>
+      <fieldset className="text-xs space-y-1">
+        <legend className="font-medium mb-1">PT investigations of this event</legend>
+        {!opts?.investigations?.length && <p className="text-muted-foreground">None on file. Open one under Investigation and corrective action above.</p>}
+        {opts?.investigations?.map((v) => (
+          <label key={v.id} className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={investigations.includes(v.id)} onChange={() => toggle(investigations, setInvestigations, v.id)} data-testid={`pt-review-investigation-${v.id}`} />{investigationText(v)}</label>
         ))}
       </fieldset>
       <fieldset className="text-xs space-y-1">
@@ -90,6 +100,7 @@ export function PtReviewSection({ labId, event, data, canEdit }: { labId: number
           <p><span className="font-medium">Reviewed by {r.reviewed_by_name ?? "name not on file"}</span> on {labDayOf(r.reviewed_at)}{i > 0 ? " (earlier review)" : ""}</p>
           {r.notes && <p className="whitespace-pre-wrap">{r.notes}</p>}
           {r.corrective_actions.map((c) => <p key={`a${c.id}`}>Corrective action: {actionText(c)}</p>)}
+          {(r.investigations ?? []).map((v) => <p key={`i${v.id}`} data-testid={`pt-review-linked-investigation-${v.id}`}>Investigation: {investigationText(v)}</p>)}
           {r.findings.map((x) => <p key={`f${x.id}`}>{x.status ? <Link href={`/labs/${labId}/veritaresponse/${x.id}`} className="underline">{findingText(x)}</Link> : findingText(x)}</p>)}
           {r.director_reviewed_at
             ? <p className="text-emerald-700 dark:text-emerald-400" data-testid="pt-director-reviewed">Laboratory director or designee review: {r.director_name ?? "name not on file"}, {labDayOf(r.director_reviewed_at)}</p>
