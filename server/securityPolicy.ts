@@ -10,9 +10,10 @@
 //   inactive_days         an account with no sign-in for this long is turned off until an owner turns it back on
 //   require_symbol        new passwords must include a symbol (on top of the 8-character, 3-of-4 rule)
 //
-// Who sets them: a system owner, in Account settings. Their row covers every lab they own and every lab
-// in an organization they are billing owner of (the same reach as the two-factor system switch, see
-// server/twoFactor.ts). A person in labs of more than one system gets the strictest value of each.
+// Who sets them: a system owner, in Account settings. Their row covers every lab they own, every lab
+// in an organization they are billing owner of, and (2026-12-23, Michael option 1) every lab in an
+// organization they are an active owner or admin of (the same reach as the two-factor system switch, see
+// server/twoFactor.ts systemLabs). A person in labs of more than one system gets the strictest value of each.
 // Every setting is off until an owner turns it on, so nothing changes for anyone else.
 //
 // Not covered: the public demo sign-in, scripts' service tokens, and single sign-on sign-ins for the
@@ -20,6 +21,7 @@
 // turned off for inactivity.
 import bcrypt from "bcryptjs";
 import { passwordProblem } from "@shared/passwordRule";
+import { ORG_MANAGERS_OF, ORG_MANAGER_ROLES_SQL } from "./twoFactor";
 
 export interface SecuritySettings {
   idleMinutes: number | null;
@@ -132,7 +134,7 @@ const USER_LABS = `l.retired_at IS NULL AND (
    OR l.id IN (SELECT lab_id FROM user_seats WHERE seat_user_id = @u AND status = 'active' AND lab_id IS NOT NULL)
    OR (l.organization_id IS NOT NULL AND l.organization_id IN (SELECT organization_id FROM organization_members WHERE user_id = @u AND status = 'active')))`;
 
-/** Settings that apply to a person: the strictest across the system owners of every lab they work in. Cached 60 s. */
+/** Settings that apply to a person: the strictest across the system owners (owner, billing owner, organization owners and admins) of every lab they work in. Cached 60 s. */
 export function effectivePolicy(sqlite: any, userId: number): EffectivePolicy {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.policy;
@@ -143,7 +145,10 @@ export function effectivePolicy(sqlite: any, userId: number): EffectivePolicy {
         WHERE s.owner_user_id IN (
               SELECT l.owner_user_id FROM labs l WHERE ${USER_LABS}
               UNION
-              SELECT o.billing_owner_user_id FROM labs l JOIN organizations o ON o.id = l.organization_id WHERE ${USER_LABS})`
+              SELECT o.billing_owner_user_id FROM labs l JOIN organizations o ON o.id = l.organization_id WHERE ${USER_LABS}
+              UNION
+              SELECT om.user_id FROM labs l JOIN organization_members om ON om.organization_id = l.organization_id JOIN users omu ON omu.id = om.user_id
+               WHERE om.status = 'active' AND om.org_role IN ${ORG_MANAGER_ROLES_SQL} AND COALESCE(omu.vls_support, 0) = 0 AND ${USER_LABS})`
     ).all({ u: userId }) as any[];
   } catch {
     rows = [];
@@ -160,7 +165,8 @@ export function policyForLab(sqlite: any, labId: number): SecuritySettings {
     const rows = sqlite.prepare(
       `SELECT s.* FROM system_security_settings s, labs l
         WHERE l.id = ? AND (s.owner_user_id = l.owner_user_id
-           OR s.owner_user_id IN (SELECT o.billing_owner_user_id FROM organizations o WHERE o.id = l.organization_id))`
+           OR s.owner_user_id IN (SELECT o.billing_owner_user_id FROM organizations o WHERE o.id = l.organization_id)
+           OR (l.organization_id IS NOT NULL AND s.owner_user_id IN (${ORG_MANAGERS_OF("l.organization_id")})))`
     ).all(labId) as any[];
     return strictest(rows.map(rowToSettings));
   } catch {

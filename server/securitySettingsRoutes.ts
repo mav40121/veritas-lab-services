@@ -2,12 +2,13 @@
 //
 // HTTP surface for system security settings (server/securityPolicy.ts; Michael Q27 = 1, 2026-10-25):
 //   own account  GET /api/auth/security-settings     the owner's settings, their reach, and the policy that applies to the caller
-//   system owner PUT /api/auth/security-settings     save (current password required); covers every lab they own or bill for
+//   system owner PUT /api/auth/security-settings     save (current password required); covers every lab they own or bill for, and
+//                every lab of an organization they are an active owner or admin of (2026-12-23, Michael option 1)
 //   lab owner    GET /api/labs/:labId/account-status  who in the lab is locked out or turned off for inactivity
 //                POST /api/labs/:labId/members/:userId/reenable   unlock and turn back on
 import bcrypt from "bcryptjs";
 import { clientIp } from "./sessionAuth";
-import { systemLabs, systemPeopleCount } from "./twoFactor";
+import { systemLabs, systemPeopleCount, systemReach } from "./twoFactor";
 import {
   effectivePolicy, getOwnerSettings, validateSettings, saveOwnerSettings, isLocked, isInactive, reenableAccount, clearPolicyCache,
   type SecuritySettings,
@@ -41,13 +42,18 @@ export function registerSecuritySettingsRoutes(app: any, deps: {
   const { sqlite, storage, authMiddleware, labScopeMiddleware, logAudit } = deps;
 
   app.get("/api/auth/security-settings", authMiddleware, (req: any, res: any) => {
-    const labs = req.isDemo ? [] : systemLabs(sqlite, req.userId);
+    const reach = req.isDemo ? { labs: [], organizations: [] } : systemReach(sqlite, req.userId);
+    const labs = reach.labs.map((l) => ({ id: l.id, name: l.name }));
     const own = getOwnerSettings(sqlite, req.userId);
     const eff = req.isDemo ? null : effectivePolicy(sqlite, req.userId);
     res.json({
       canManage: labs.length > 0,
       settings: own,
       systemLabs: labs,
+      // The organizations those labs belong to, so the card can say "System-wide: applies to all N <organization> labs" when the
+      // reach is one whole organization (labs counts practice labs apart: practiceLabs).
+      systemOrganizations: reach.organizations,
+      systemLabsOutsideOrganizations: reach.labs.filter((l) => l.organizationId == null).length,
       systemPeople: labs.length ? systemPeopleCount(sqlite, req.userId) : 0,
       // What applies to the signed-in person (the browser's idle timer and password hints read this).
       effective: eff ? {
@@ -60,7 +66,7 @@ export function registerSecuritySettingsRoutes(app: any, deps: {
   app.put("/api/auth/security-settings", authMiddleware, async (req: any, res: any) => {
     if (req.isDemo) return res.status(403).json({ error: "demo_restricted", message: "This action is disabled in the live demo." });
     const labs = systemLabs(sqlite, req.userId);
-    if (!labs.length) return res.status(403).json({ error: "Only a lab owner can set security settings for their system.", code: "NO_SYSTEM" });
+    if (!labs.length) return res.status(403).json({ error: "Only a lab owner or an organization's owner or admin can set security settings for their system.", code: "NO_SYSTEM" });
     const full = sqlite.prepare("SELECT password_hash FROM users WHERE id = ?").get(req.userId) as any;
     const pw = req.body?.password;
     if (!pw || !(await bcrypt.compare(String(pw), full?.password_hash || ""))) {

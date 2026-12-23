@@ -95,13 +95,27 @@ export interface MfaRequirement {
 }
 
 /**
- * The owners whose whole-system switch covers a lab: its owner, and the billing owner of its
- * organization. Correlated scalar subquery over alias `l`; yields a comma list of user ids.
+ * Who manages a lab's system settings with its owner and its organization's billing owner (2026-12-23, Michael option 1:
+ * "let an organization admin's security settings cover every lab in the organization"): the organization's active owners and
+ * admins (organization_members org_role 'org_owner' or 'org_admin', status 'active'). A Veritas support account never counts.
+ * ORG_MANAGERS_OF(orgExpr) is the user ids managing the organization `orgExpr`; ORGS_MANAGED_BY(userExpr) is the
+ * organizations the user `userExpr` manages. Both are plain SQL subqueries.
+ */
+export const ORG_MANAGER_ROLES_SQL = "('org_owner', 'org_admin')";
+export const ORG_MANAGERS_OF = (orgExpr: string) => `SELECT om.user_id FROM organization_members om JOIN users omu ON omu.id = om.user_id
+  WHERE om.organization_id = ${orgExpr} AND om.status = 'active' AND om.org_role IN ${ORG_MANAGER_ROLES_SQL} AND COALESCE(omu.vls_support, 0) = 0`;
+export const ORGS_MANAGED_BY = (userExpr: string) => `SELECT om.organization_id FROM organization_members om JOIN users omu ON omu.id = om.user_id
+  WHERE om.user_id = ${userExpr} AND om.status = 'active' AND om.org_role IN ${ORG_MANAGER_ROLES_SQL} AND COALESCE(omu.vls_support, 0) = 0`;
+
+/**
+ * The people whose whole-system switch covers a lab: its owner, the billing owner of its organization, and the
+ * organization's active owners and admins. Correlated scalar subquery over alias `l`; yields a comma list of user ids.
  */
 const SYSTEM_OWNERS_SQL = `SELECT GROUP_CONCAT(so.id) FROM users so
   WHERE COALESCE(so.mfa_system_required, 0) = 1 AND (
         so.id = l.owner_user_id
-     OR so.id IN (SELECT o.billing_owner_user_id FROM organizations o WHERE o.id = l.organization_id))`;
+     OR so.id IN (SELECT o.billing_owner_user_id FROM organizations o WHERE o.id = l.organization_id)
+     OR (l.organization_id IS NOT NULL AND so.id IN (${ORG_MANAGERS_OF("l.organization_id")})))`;
 
 /** Labs the person works in: owner, active member, active seat, or an active member of the lab's organization. */
 function userLabRows(sqlite: any, userId: number): any[] {
@@ -140,15 +154,44 @@ export function mfaRequirement(sqlite: any, userId: number, opts: { ignoreOwnSys
   };
 }
 
-/** Labs a person's whole-system switch covers: labs they own, and labs in organizations they are billing owner of. */
+/** The labs a person's system settings cover, as a SQL condition on alias l with the user as @u. */
+const SYSTEM_LAB_SQL = `l.retired_at IS NULL AND (
+            l.owner_user_id = @u
+         OR l.organization_id IN (SELECT id FROM organizations WHERE billing_owner_user_id = @u)
+         OR l.organization_id IN (${ORGS_MANAGED_BY("@u")}))`;
+
+/**
+ * Labs a person's whole-system switch and security settings cover: labs they own, labs in organizations they are
+ * billing owner of, and labs in organizations they are an active owner or admin of.
+ */
 export function systemLabs(sqlite: any, userId: number): { id: number; name: string }[] {
-  return (sqlite.prepare(
-    `SELECT l.id, l.lab_name FROM labs l
-      WHERE l.retired_at IS NULL AND (
-            l.owner_user_id = ?
-         OR l.organization_id IN (SELECT id FROM organizations WHERE billing_owner_user_id = ?))
+  return systemReach(sqlite, userId).labs.map((l) => ({ id: l.id, name: l.name }));
+}
+
+export interface SystemReachLab { id: number; name: string; isPractice: boolean; organizationId: number | null }
+export interface SystemReachOrg { id: number; name: string; labs: number; practiceLabs: number; reachesAll: boolean }
+
+/** systemLabs with what the screen says about them: each lab's organization and whether it's a practice lab, and the organizations involved. */
+export function systemReach(sqlite: any, userId: number): { labs: SystemReachLab[]; organizations: SystemReachOrg[] } {
+  const labs = (sqlite.prepare(
+    `SELECT l.id, l.lab_name, COALESCE(l.is_practice, 0) AS is_practice, l.organization_id FROM labs l
+      WHERE ${SYSTEM_LAB_SQL}
       ORDER BY l.lab_name COLLATE NOCASE`
-  ).all(userId, userId) as any[]).map((l) => ({ id: Number(l.id), name: String(l.lab_name || "") }));
+  ).all({ u: userId }) as any[]).map((l) => ({
+    id: Number(l.id), name: String(l.lab_name || ""), isPractice: Number(l.is_practice) === 1,
+    organizationId: l.organization_id == null ? null : Number(l.organization_id),
+  }));
+  const orgIds = Array.from(new Set(labs.map((l) => l.organizationId).filter((x): x is number => x != null)));
+  const organizations = orgIds.map((id) => {
+    const o = sqlite.prepare("SELECT id, name FROM organizations WHERE id = ?").get(id) as any;
+    const all = sqlite.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(is_practice, 0)), 0) AS p FROM labs WHERE organization_id = ? AND retired_at IS NULL").get(id) as any;
+    const mine = labs.filter((l) => l.organizationId === id);
+    return {
+      id, name: String(o?.name || ""), labs: mine.filter((l) => !l.isPractice).length, practiceLabs: mine.filter((l) => l.isPractice).length,
+      reachesAll: mine.length === Number(all?.n || 0),
+    };
+  });
+  return { labs, organizations };
 }
 
 /** How many other people (not Veritas support) work in those labs: the people the switch reaches. */
@@ -181,7 +224,8 @@ export function labSystemOwner(sqlite: any, labId: number): { id: number; name: 
     `SELECT so.id, COALESCE(so.name, so.email) AS name FROM labs l, users so
       WHERE l.id = ? AND COALESCE(so.mfa_system_required, 0) = 1 AND (
             so.id = l.owner_user_id
-         OR so.id IN (SELECT o.billing_owner_user_id FROM organizations o WHERE o.id = l.organization_id))
+         OR so.id IN (SELECT o.billing_owner_user_id FROM organizations o WHERE o.id = l.organization_id)
+         OR (l.organization_id IS NOT NULL AND so.id IN (${ORG_MANAGERS_OF("l.organization_id")})))
       LIMIT 1`
   ).get(labId) as any;
   return row ? { id: Number(row.id), name: String(row.name || "") } : null;

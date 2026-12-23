@@ -111,10 +111,10 @@ import { registerSsoRoutes } from "./ssoRoutes";
 import { ssoConfigForEmail } from "./sso";
 import { signerInputRefusal, signedWithValues, verifySigner } from "./eSignature";
 import { clearEmailVerification, confirmedUserByEmail, emailVerificationOn, isUnconfirmed, registerEmailVerificationRoutes, sendVerificationEmail, startEmailVerification } from "./emailVerification";
-import { mfaRequirement, getMfa, isEnrolled, setTwoFactorEmailSender, forgetDevices } from "./twoFactor";
+import { mfaRequirement, getMfa, isEnrolled, setTwoFactorEmailSender, forgetDevices, systemReach } from "./twoFactor";
 import {
   effectivePolicy, policyForLab, getOwnerSettings, passwordProblemFor, setUserPassword, recordNewPassword, passwordExpired,
-  isLocked, recordPasswordFailure, clearPasswordFailures, isInactive,
+  isLocked, recordPasswordFailure, clearPasswordFailures, isInactive, clearPolicyCache,
 } from "./securityPolicy";
 import { registerSecuritySettingsRoutes } from "./securitySettingsRoutes";
 import { recordViewMiddleware, accessReport, accessReportExcel } from "./recordViews";
@@ -37463,7 +37463,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!user) return res.status(404).json({ error: "user not found" });
     const now = new Date().toISOString();
     const existing = sqlite
-      .prepare("SELECT id FROM organization_members WHERE organization_id = ? AND user_id = ?")
+      .prepare("SELECT id, organization_id, user_id, org_role, status FROM organization_members WHERE organization_id = ? AND user_id = ?")
       .get(orgId, uid) as any;
     if (existing) {
       sqlite
@@ -37478,7 +37478,55 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       .prepare("SELECT id, organization_id, user_id, org_role, status, created_at, updated_at FROM organization_members WHERE organization_id = ? AND user_id = ?")
       .get(orgId, uid);
     console.log(`[admin/organizations/members] org=${orgId} user=${uid} role=${role} status=${st} ${existing ? "updated" : "inserted"}`);
+    // 2026-12-23: an organization's owners and admins now carry the system reach for security settings and the two-factor
+    // switch (server/twoFactor.ts ORG_MANAGERS_OF), so a membership change is recorded and the 60 s policy cache dropped.
+    logAudit({
+      userId: 0, module: "admin", action: existing ? "update" : "create", entityType: "organization_member", entityId: Number((saved as any)?.id) || undefined,
+      entityLabel: `Veritas admin set user ${uid} as ${role} (${st}) of organization ${orgId}`, before: existing || null, after: saved, ipAddress: req.ip,
+    });
+    clearPolicyCache();
     res.json({ ok: true, member: saved, action: existing ? "updated" : "inserted" });
+  });
+
+  // GET /api/admin/security-settings/org-admin-reach (2026-12-23; header x-admin-secret only; read-only, ids and counts, no names
+  // or emails). Since an organization's active owners and admins carry the system reach (server/twoFactor.ts systemReach), this
+  // lists, per organization, every active owner or admin and what the reach gives them: labs reached by ownership and billing
+  // alone ("before") and now ("after"), whether they have saved security settings with any rule on, and whether their two-factor
+  // system switch is on. ?userId= limits it to one person.
+  app.get("/api/admin/security-settings/org-admin-reach", (req: any, res) => {
+    const secret = req.headers["x-admin-secret"] as string | undefined;
+    if (!secret || secret !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
+    const sqlite = (db as any).$client;
+    const only = req.query.userId ? Number(req.query.userId) : null;
+    const rows = sqlite.prepare(
+      `SELECT om.organization_id, om.user_id, om.org_role, om.status, COALESCE(u.vls_support, 0) AS vls, COALESCE(u.mfa_system_required, 0) AS mfa_sys,
+              o.billing_owner_user_id
+         FROM organization_members om JOIN users u ON u.id = om.user_id JOIN organizations o ON o.id = om.organization_id
+        WHERE om.org_role IN ('org_owner', 'org_admin') ${only ? "AND om.user_id = ?" : ""}
+        ORDER BY om.organization_id, om.user_id`
+    ).all(...(only ? [only] : [])) as any[];
+    const out = rows.map((r) => {
+      const before = (sqlite.prepare(
+        `SELECT COUNT(*) AS n FROM labs l WHERE l.retired_at IS NULL AND (l.owner_user_id = ? OR l.organization_id IN (SELECT id FROM organizations WHERE billing_owner_user_id = ?))`
+      ).get(r.user_id, r.user_id) as any).n;
+      const after = systemReach(sqlite, Number(r.user_id)).labs.length;
+      const st = sqlite.prepare("SELECT * FROM system_security_settings WHERE owner_user_id = ?").get(r.user_id) as any;
+      const anyRuleOn = !!st && [st.idle_minutes, st.password_expiry_days, st.password_history, st.lockout_attempts, st.inactive_days].some((v: any) => Number(v) > 0) || Number(st?.require_symbol) === 1;
+      return {
+        organizationId: Number(r.organization_id), userId: Number(r.user_id), orgRole: r.org_role, status: r.status, vlsSupport: Number(r.vls) === 1,
+        isBillingOwner: Number(r.billing_owner_user_id) === Number(r.user_id), labsBefore: Number(before), labsAfter: after,
+        hasSecuritySettings: !!st, anySecurityRuleOn: anyRuleOn, twoFactorSystemSwitchOn: Number(r.mfa_sys) === 1,
+      };
+    });
+    const widened = out.filter((x) => x.status === "active" && !x.vlsSupport && x.labsAfter > x.labsBefore);
+    res.json({
+      members: out,
+      counts: {
+        orgOwnersAndAdmins: out.length, active: out.filter((x) => x.status === "active").length,
+        reachWidened: widened.length, widenedWithSecurityRuleOn: widened.filter((x) => x.anySecurityRuleOn).length,
+        widenedWithTwoFactorSwitchOn: widened.filter((x) => x.twoFactorSystemSwitchOn).length,
+      },
+    });
   });
 
   // POST /api/admin/organizations/provision-system — Phase 3a: stand up a whole

@@ -74,6 +74,12 @@ jobs:
         # system and stay off outside it; owners unlock and turn accounts back on; every password write
         # goes through setUserPassword.
         run: npm run test:security-settings
+      - name: Run security settings organization admin integration test
+        # 2026-12-23 (Michael option 1): an organization's active owners and admins manage security settings and the two-factor
+        # system switch for every lab in the organization; strictest wins; Veritas support never counts; the card's heading.
+        run: npm run test:security-settings-org-admin
+      - name: Security settings card heading (System-wide for one whole organization)
+        run: npx tsx scripts/verify-system-reach-heading.mts
       - name: Run first-lab owner membership integration test
         # Labs are set up by Veritas staff (Q195); a provisioned owner gets an active owner row and can open the lab;
         # the boot backfill covers only pre-2026-10-14 accounts (parking lot #83, updated 2026-10-27).
