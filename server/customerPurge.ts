@@ -96,6 +96,8 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
   veritascan_item_files: del(`lab_id ${IN("labs")}`),
   // The lab's reviewed marks on our changes to checklist items (server/veritascanItemChanges.ts) go with the lab.
   veritascan_item_change_reviews: del(`lab_id ${IN("labs")}`),
+  // A leadership location's shared files (server/leadershipLocation.ts) go with the lab, bytes and all; a removed one's row too.
+  lab_shared_files: del(`lab_id ${IN("labs")}`),
   // B16b outside training (server/outsideTraining.ts): certificate files go with the lab, bytes and all; its imports and mapping too.
   outside_training_files: del(`lab_id ${IN("labs")}`),
   outside_training_imports: del(`lab_id ${IN("labs")}`),

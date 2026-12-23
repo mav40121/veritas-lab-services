@@ -72,6 +72,8 @@ export interface Membership {
   isRepository?: boolean;
   // A system's practice lab (server/practiceLab.ts): listed first, a banner on every page. Optional for deploy skew.
   isPractice?: boolean;
+  // A system's leadership location (server/leadershipLocation.ts): listed last, only Shared files and Members. Optional for deploy skew.
+  isLeadership?: boolean;
   // System/Organization entity (Phase 1). Set when this lab belongs to an org
   // (a multi-lab customer "system"); null/undefined for a standalone lab. The
   // LabSwitcher groups labs by organizationId under organizationName. Optional

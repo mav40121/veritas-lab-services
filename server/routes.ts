@@ -979,6 +979,7 @@ import { saveScanItemRows, scanActor, scanExportNotes, scanItemRowsFromBody, SCA
 import { registerVeritaScanCarryRoutes } from "./veritascanCarry";
 import { registerInspectionLinkRoutes } from "./inspectionLinks";
 import { registerScanItemFileRoutes } from "./veritascanItemFiles";
+import { leadershipModuleRefused, leadershipModuleRefusedOtherRoute, leadershipRefusalBody, registerLeadershipLocationRoutes } from "./leadershipLocation";
 import { registerVeritaScanItemChangeRoutes } from "./veritascanItemChanges";
 import { ownTrainingOrEdit, registerOutsideTrainingRoutes } from "./outsideTraining";
 import { registerNysCqRoutes } from "./nysCq";
@@ -1281,6 +1282,10 @@ function authMiddleware(req: any, res: any, next: any) {
     // lab the request could land in (server/moduleVisibility.ts hiddenModuleForOtherRoute).
     const hiddenModule = hiddenModuleForOtherRoute((db as any).$client, req);
     if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
+    // A leadership location is never a laboratory (server/leadershipLocation.ts): an older module route working in one by its
+    // active-lab header is refused; lab routes are judged in labScopeMiddleware.
+    const leadershipOther = leadershipModuleRefusedOtherRoute((db as any).$client, req);
+    if (leadershipOther) return res.status(403).json(leadershipRefusalBody(leadershipOther));
 
     // B24: export, import or delete turned off for this person (shared/functionPermissions.ts). A lab route that runs
     // labScopeMiddleware is judged there; every other route here, over every lab the request could land in.
@@ -3375,7 +3380,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // labs before first report. Refuses to update name or CLIA if the
   // corresponding lock is set (those freeze on first report, per CLAUDE.md §5).
   app.post("/api/admin/update-lab", (req, res) => {
-    const { secret, labId, labName, cliaNumber, accCap, accTjc, accCola, accAabb, accIso, timeZone, isDemo, isRepository, isPractice } = req.body || {};
+    const { secret, labId, labName, cliaNumber, accCap, accTjc, accCola, accAabb, accIso, timeZone, isDemo, isRepository, isPractice, isLeadership } = req.body || {};
     if (secret !== ADMIN_SECRET) return res.status(403).json({ error: "Forbidden" });
     if (!labId) return res.status(400).json({ error: "labId required" });
 
@@ -3422,6 +3427,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (isRepository !== undefined) { updates.push("is_repository = ?"); params.push(isRepository ? 1 : 0); }
     // A system's practice lab (server/practiceLab.ts, Michael Q107 = 1).
     if (isPractice !== undefined) { updates.push("is_practice = ?"); params.push(isPractice ? 1 : 0); }
+    // A system's leadership location (server/leadershipLocation.ts, Michael 2026-12-23).
+    if (isLeadership !== undefined) { updates.push("is_leadership = ?"); params.push(isLeadership ? 1 : 0); }
 
     if (updates.length === 0) return res.status(400).json({ error: "Nothing to update" });
 
@@ -8139,6 +8146,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         l.is_demo,
         l.is_repository,
         COALESCE(l.is_practice, 0) AS is_practice,
+        COALESCE(l.is_leadership, 0) AS is_leadership,
         l.primary_regime,
         l.nys_permit_type,
         l.organization_id,
@@ -8168,7 +8176,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         -- Client labs group is real clients only.
         OR ((SELECT COALESCE(u.vls_support, 0) FROM users u WHERE u.id = ?) = 1 AND COALESCE(l.vls_support_access, 1) = 1 AND COALESCE(l.is_demo, 0) = 0 AND l.retired_at IS NULL)
       )
-      ORDER BY COALESCE(l.is_practice, 0) DESC, COALESCE(lm.is_primary_lab, 0) DESC, l.id ASC
+      ORDER BY COALESCE(l.is_practice, 0) DESC, COALESCE(l.is_leadership, 0) ASC, COALESCE(lm.is_primary_lab, 0) DESC, l.id ASC
     `).all(req.userId, req.userId, req.userId, req.userId) as any[];
     // Which of those labs this user reaches only as Veritas support (no
     // membership, no org admin role): the switcher groups them as Client labs.
@@ -8238,6 +8246,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       isRepository: !!m.is_repository,
       // A system's practice lab (server/practiceLab.ts): listed first, a banner on every page, no email, left out of system views.
       isPractice: Number(m.is_practice) === 1,
+      // A system's leadership location (server/leadershipLocation.ts): listed last, only Shared files and Members, never a lab record.
+      isLeadership: Number(m.is_leadership) === 1,
       // System/Organization entity (Phase 1). Null when the lab is standalone
       // (not in an org). The switcher groups labs by organizationId and shows
       // organizationName as the group header. Optional on the client for deploy
@@ -8510,6 +8520,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // routes but the few lookups other modules' screens make (shared/moduleVisibility.ts KEPT_READS). Owners and admins pass.
     const hiddenModule = hiddenModuleForRequest(sqlite, req, labId, role);
     if (hiddenModule) return res.status(403).json({ error: moduleHiddenMessage(hiddenModule), code: MODULE_HIDDEN, module: hiddenModule });
+    // A leadership location runs no module (server/leadershipLocation.ts): every module's lab route is refused there, for
+    // everyone, owners, admins and Veritas support included. Shared files, Members and the lab's own settings aren't a module.
+    const leadershipModule = leadershipModuleRefused(sqlite, labId, req);
+    if (leadershipModule) return res.status(403).json(leadershipRefusalBody(leadershipModule));
 
     // B24: export, import or delete turned off for this person in this lab (server/functionPermissions.ts), for every route
     // whose path says it (shared/functionPermissions.ts routeFunction). Owners, admins and Veritas support pass.
@@ -38176,6 +38190,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       sqlite.prepare("DELETE FROM qc_api_submissions WHERE lab_id = ?").run(id);
       // B32: the lab's reviewed marks on our changes to VeritaScan items (no foreign key to labs; server/veritascanItemChanges.ts).
       sqlite.prepare("DELETE FROM veritascan_item_change_reviews WHERE lab_id = ?").run(id);
+      // A leadership location's shared files (no foreign key to labs; server/leadershipLocation.ts).
+      sqlite.prepare("DELETE FROM lab_shared_files WHERE lab_id = ?").run(id);
       // B31: VeritaDC change requests on the lab's documents (no foreign key to labs; server/policyChangeRequests.ts).
       sqlite.prepare("DELETE FROM policy_change_requests WHERE lab_id = ?").run(id);
       // B29: when the lab's monthly maintenance review summaries went out (no foreign key to labs either).
@@ -46519,6 +46535,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerInspectionLinkRoutes(app, inspectionDeps);
   // Files attached directly to a VeritaScan item, as VeritaMaintain keeps a service report (B21, server/veritascanItemFiles.ts).
   registerScanItemFileRoutes(app, inspectionDeps);
+  // A health system's leadership location: its shared files and the admin route that makes one (server/leadershipLocation.ts).
+  registerLeadershipLocationRoutes(app, { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, adminSecret: () => ADMIN_SECRET });
 
   // VeritaPT events: the list, its export and the result form (B11, server/ptEvents.ts).
   const ptDeps = { sqlite: () => (db as any).$client, authMiddleware, labScopeMiddleware, requireWriteAccess, requireModuleEdit, hasModuleEditAccess, hasPTAccess, licenseCtxFromReq };

@@ -12,12 +12,15 @@
 // someone who picked the practice lab stays in it.
 import { getPersistedActiveLabId } from "@/lib/auth";
 
-type Pickable = { labId: number; isPrimaryLab?: boolean; isPractice?: boolean };
+type Pickable = { labId: number; isPrimaryLab?: boolean; isPractice?: boolean; isLeadership?: boolean };
 
-/** The working lab when neither the URL nor the remembered lab names one: primary, else the first real lab, else the first. */
+/**
+ * The working lab when neither the URL nor the remembered lab names one: primary, else the first real lab (not a practice lab
+ * and not a system's leadership location, server/leadershipLocation.ts), else the first.
+ */
 export function defaultMembership<T extends Pickable>(memberships: T[] | null | undefined): T | null {
   if (!memberships || memberships.length === 0) return null;
-  return memberships.find((x) => x.isPrimaryLab) ?? memberships.find((x) => !x.isPractice) ?? memberships[0];
+  return memberships.find((x) => x.isPrimaryLab) ?? memberships.find((x) => !x.isPractice && !x.isLeadership) ?? memberships[0];
 }
 
 export function pickCurrentMembership<T extends Pickable>(

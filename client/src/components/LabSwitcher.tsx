@@ -283,9 +283,14 @@ export function LabSwitcher() {
                       Practice
                     </span>
                   )}
+                  {m.isLeadership && (
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300" data-testid="lab-leadership-badge">
+                      Leadership
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-muted-foreground flex items-center gap-1 flex-wrap">
-                  <span>{m.cliaNumber ? `CLIA ${m.cliaNumber}` : "CLIA not set"}</span>
+                  <span>{m.isLeadership ? "Shared files, not a laboratory" : m.cliaNumber ? `CLIA ${m.cliaNumber}` : "CLIA not set"}</span>
                   {(() => {
                     const cert = cliaCertDisplay(m.cliaCertExpirationDate);
                     if (!cert) return null;
@@ -449,9 +454,14 @@ export function LabSwitcherMobile({ onAfterSwitch }: { onAfterSwitch?: () => voi
                       Practice
                     </span>
                   )}
+                  {m.isLeadership && (
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300" data-testid="lab-leadership-badge">
+                      Leadership
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-muted-foreground flex items-center gap-1 flex-wrap mt-0.5">
-                  <span>{m.cliaNumber ? `CLIA ${m.cliaNumber}` : "CLIA not set"}</span>
+                  <span>{m.isLeadership ? "Shared files, not a laboratory" : m.cliaNumber ? `CLIA ${m.cliaNumber}` : "CLIA not set"}</span>
                   {cert && (
                     <span
                       className={cn(

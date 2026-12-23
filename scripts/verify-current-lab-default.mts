@@ -28,6 +28,11 @@ check("a real lab in the URL beats a remembered practice lab", id(pickCurrentMem
 check("a remembered lab no longer in the list is skipped: the default", id(pickCurrentMembership([practice, real], null, 999)) === 101);
 check("only a practice lab: the practice lab", id(pickCurrentMembership([practice], null, null)) === 120);
 check("memberships with no isPractice field (older server): the first, as before", id(pickCurrentMembership([{ labId: 7 }, { labId: 8 }], null, null)) === 7);
+const leadership = { labId: 130, isPrimaryLab: false, isPractice: false, isLeadership: true } as any;
+check("a leadership location listed first, no primary, nothing remembered: the real lab", id(pickCurrentMembership([leadership, real] as any, null, null)) === 101);
+check("practice lab, leadership location and a real lab: the real lab", id(pickCurrentMembership([practice, leadership, real] as any, null, null)) === 101);
+check("the leadership location remembered or in the URL: the leadership location", id(pickCurrentMembership([leadership, real] as any, null, 130)) === 130 && id(pickCurrentMembership([leadership, real] as any, 130, null)) === 130);
+check("only a leadership location: the leadership location", id(pickCurrentMembership([leadership] as any, null, null)) === 130);
 check("no memberships: null", pickCurrentMembership([], null, null) === null && pickCurrentMembership(null, null, null) === null && defaultMembership(undefined) === null);
 check("defaultMembership alone: practice first, real second -> real", id(defaultMembership([practice, real])) === 101);
 

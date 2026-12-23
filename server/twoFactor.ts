@@ -168,17 +168,17 @@ export function systemLabs(sqlite: any, userId: number): { id: number; name: str
   return systemReach(sqlite, userId).labs.map((l) => ({ id: l.id, name: l.name }));
 }
 
-export interface SystemReachLab { id: number; name: string; isPractice: boolean; organizationId: number | null }
-export interface SystemReachOrg { id: number; name: string; labs: number; practiceLabs: number; reachesAll: boolean }
+export interface SystemReachLab { id: number; name: string; isPractice: boolean; isLeadership: boolean; organizationId: number | null }
+export interface SystemReachOrg { id: number; name: string; labs: number; practiceLabs: number; leadershipLocations: number; reachesAll: boolean }
 
 /** systemLabs with what the screen says about them: each lab's organization and whether it's a practice lab, and the organizations involved. */
 export function systemReach(sqlite: any, userId: number): { labs: SystemReachLab[]; organizations: SystemReachOrg[] } {
   const labs = (sqlite.prepare(
-    `SELECT l.id, l.lab_name, COALESCE(l.is_practice, 0) AS is_practice, l.organization_id FROM labs l
+    `SELECT l.id, l.lab_name, COALESCE(l.is_practice, 0) AS is_practice, COALESCE(l.is_leadership, 0) AS is_leadership, l.organization_id FROM labs l
       WHERE ${SYSTEM_LAB_SQL}
       ORDER BY l.lab_name COLLATE NOCASE`
   ).all({ u: userId }) as any[]).map((l) => ({
-    id: Number(l.id), name: String(l.lab_name || ""), isPractice: Number(l.is_practice) === 1,
+    id: Number(l.id), name: String(l.lab_name || ""), isPractice: Number(l.is_practice) === 1, isLeadership: Number(l.is_leadership) === 1,
     organizationId: l.organization_id == null ? null : Number(l.organization_id),
   }));
   const orgIds = Array.from(new Set(labs.map((l) => l.organizationId).filter((x): x is number => x != null)));
@@ -187,7 +187,9 @@ export function systemReach(sqlite: any, userId: number): { labs: SystemReachLab
     const all = sqlite.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(is_practice, 0)), 0) AS p FROM labs WHERE organization_id = ? AND retired_at IS NULL").get(id) as any;
     const mine = labs.filter((l) => l.organizationId === id);
     return {
-      id, name: String(o?.name || ""), labs: mine.filter((l) => !l.isPractice).length, practiceLabs: mine.filter((l) => l.isPractice).length,
+      // A leadership location (server/leadershipLocation.ts) isn't a laboratory: counted apart, as a practice lab is.
+      id, name: String(o?.name || ""), labs: mine.filter((l) => !l.isPractice && !l.isLeadership).length, practiceLabs: mine.filter((l) => l.isPractice).length,
+      leadershipLocations: mine.filter((l) => l.isLeadership).length,
       reachesAll: mine.length === Number(all?.n || 0),
     };
   });

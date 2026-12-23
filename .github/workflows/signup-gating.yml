@@ -675,6 +675,11 @@ jobs:
         # Michael 2026-12-23: each CLIA role's position description starts from the eCFR text at the lab's level (VeritaMap tests);
         # the read stores nothing, Save stores the lab's own, and a saved description is never replaced.
         run: npm run test:position-descriptions-clia
+      - name: Run leadership location integration test
+        # 2026-12-23: a health system's leadership location (server/leadershipLocation.ts): fenced out of every system-wide
+        # reader, no automatic membership, no module, shared files with the no-PHI confirmation, type from the bytes, removal
+        # with a reason, Staff and view-only seats and Veritas support.
+        run: npm run test:leadership-location
       - name: Run VeritaPT investigations integration test
         # Q116: the PT investigation and corrective action record (Lifepoint's form): opened from an event, PHI refused, three sign-offs
         # in order through the one signature check, lock on the director's signature, unlock with a reason, the review link.
