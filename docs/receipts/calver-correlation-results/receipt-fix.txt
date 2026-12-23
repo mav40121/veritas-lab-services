@@ -1,0 +1,17 @@
+PASS  0. the Sodium study is stored FAIL (the second analyzer is 6 mmol/L off at 130)
+PASS  1. L2, second analyzer: its own difference and Fail
+PASS  1. L2, first analyzer: its own difference and Pass
+PASS  1. the mean's column says it judges the mean
+PASS  2. the mean difference is in mmol/L (+3.50 at L2), not a percent
+PASS  2. the recovery chart says the fixed-amount criterion is judged in the table
+PASS  3. the correlation half says Known-value samples, not Patient Samples
+PASS  4. the scatter's x axis sits around the data (starts above 100, not at 0) in whole steps
+PASS  5. a percent criterion keeps the percent error column
+PASS  5. ...and its percent band
+PASS  5. ...and each analyzer's percent difference
+PASS  6. dark mode: the failing cell still reads Fail
+PASS  6. 390 px: the page itself doesn't scroll sideways (the table scrolls in its card)
+PASS  6. no page errors
+
+14 passed, 0 failed
+ALL PASS
