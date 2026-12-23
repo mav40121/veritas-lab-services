@@ -50,7 +50,16 @@ export const PT_AAA_METHODS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "clinical_correlation", label: "Clinical correlation review (qualitative tests only)" },
   { value: "other", label: "Other documented method approved by lab director" },
 ];
-export const ptMethodLabel = (value: string): string => PT_AAA_METHODS.find((m) => m.value === value)?.label ?? value;
+/** What an ungraded result's own evaluation can be compared against: the program's referee results or intended response (the
+ *  usual check on an educational challenge, Michael 2026-12-23 with Lifepoint), then every alternative assessment method. Only
+ *  evaluations take "referee"; aa_records keep PT_AAA_METHODS. */
+export const PT_EVALUATION_METHODS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "referee", label: "Referee results / the program's intended response" },
+  ...PT_AAA_METHODS,
+];
+/** The one-click evaluation: matches the referee or intended response, acceptable. */
+export const PT_REFEREE_CRITERIA = "Within the referee range or matches the intended response";
+export const ptMethodLabel = (value: string): string => PT_EVALUATION_METHODS.find((m) => m.value === value)?.label ?? value;
 
 /** The laboratory's own evaluation of an ungraded result (server/ptEvaluations.ts). */
 export interface PtEvaluation {

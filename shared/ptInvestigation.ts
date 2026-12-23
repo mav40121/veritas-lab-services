@@ -263,12 +263,20 @@ export function ptInvMissing(c: PtInvContent): string[] {
   return out;
 }
 
+type PtInvResult = Pick<PtResult, "status" | "ungraded_reason" | "sdi"> & { evaluations?: ReadonlyArray<{ conclusion: string }> };
+
+/** An ungraded result the laboratory has evaluated as acceptable (its newest evaluation; evaluations come newest first) is settled:
+ *  it no longer calls for an investigation (Michael 2026-12-23: "Sometimes we compare to the referee, see it within range, then
+ *  just move on"). No evaluation, or an unacceptable newest one, still does. */
+export const ptUngradedSettled = (r: PtInvResult): boolean => r.status === "ungraded" && r.evaluations?.[0]?.conclusion === "pass";
+
 /** The form's initial assessment, as the event's results read it. */
-export function ptInvAssessmentOf(results: Array<Pick<PtResult, "status" | "ungraded_reason" | "sdi">>): string[] {
+export function ptInvAssessmentOf(results: PtInvResult[]): string[] {
   const out: string[] = [];
+  const open = results.filter((r) => !ptUngradedSettled(r));
   if (results.some((r) => r.status === "unacceptable")) out.push("unacceptable");
-  if (results.some((r) => r.status === "ungraded" && r.ungraded_reason !== "educational")) out.push("ungraded");
-  if (results.some((r) => r.status === "ungraded" && r.ungraded_reason === "educational")) out.push("educational");
+  if (open.some((r) => r.status === "ungraded" && r.ungraded_reason !== "educational")) out.push("ungraded");
+  if (open.some((r) => r.status === "ungraded" && r.ungraded_reason === "educational")) out.push("educational");
   const graded = results.filter((r) => r.status === "acceptable" || r.status === "unacceptable");
   if (graded.some((r) => r.status === "unacceptable")) out.push("below_100");
   const withSdi = results.filter((r) => r.sdi != null && Number.isFinite(Number(r.sdi)));
@@ -277,7 +285,7 @@ export function ptInvAssessmentOf(results: Array<Pick<PtResult, "status" | "ungr
 }
 
 /** Whether an event calls for an investigation (any line of the form's initial assessment). One can always be opened by hand. */
-export const ptInvCalledFor = (results: Array<Pick<PtResult, "status" | "ungraded_reason" | "sdi">>): boolean => ptInvAssessmentOf(results).length > 0;
+export const ptInvCalledFor = (results: PtInvResult[]): boolean => ptInvAssessmentOf(results).length > 0;
 
 const fmt = (v: unknown): string => (v == null || v === "" ? "" : String(v));
 
@@ -288,7 +296,7 @@ export function ptInvPrefill(e: { event_date: string; program: string; results: 
   const vendor = String(e.program || "").trim().split(/\s+/)[0]?.toUpperCase() ?? "";
   if ((PT_INV_VENDORS as readonly string[]).includes(vendor) && vendor !== "OTHER") c.vendor = vendor;
   c.assessment = ptInvAssessmentOf(e.results);
-  const needs = e.results.filter((r) => r.status === "unacceptable" || r.status === "ungraded");
+  const needs = e.results.filter((r) => r.status === "unacceptable" || (r.status === "ungraded" && !ptUngradedSettled(r)));
   const rows = needs.length ? needs : e.results;
   c.samples = rows.slice(0, PT_INV_MAX_SAMPLES).map((r) => ({
     ...emptyPtInvSample(),

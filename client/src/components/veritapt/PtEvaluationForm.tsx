@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { labDayOf } from "@/lib/labDate";
-import { PT_AAA_METHODS, PT_CONCLUSION_LABEL, ptMethodLabel, ptUngradedReasonText, type PtResult } from "@shared/ptEvents";
+import { PT_CONCLUSION_LABEL, PT_EVALUATION_METHODS, PT_REFEREE_CRITERIA, ptMethodLabel, ptUngradedReasonText, type PtResult } from "@shared/ptEvents";
 import { PtError, PtField, ptInputClass, ptRequest, usePtChanged } from "./ptUi";
 
 function Form({ labId, result, today, onDone }: { labId: number; result: PtResult; today: string; onDone: () => void }) {
@@ -24,7 +24,7 @@ function Form({ labId, result, today, onDone }: { labId: number; result: PtResul
         <PtField label="What it was compared against">
           <select className={ptInputClass} value={f.method} onChange={set("method")} data-testid="pt-evaluation-method">
             <option value="">Select...</option>
-            {PT_AAA_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            {PT_EVALUATION_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
         </PtField>
         <PtField label="Date of the evaluation"><input type="date" max={today} className={ptInputClass} value={f.performed_date} onChange={set("performed_date")} data-testid="pt-evaluation-date" /></PtField>
@@ -46,8 +46,41 @@ function Form({ labId, result, today, onDone }: { labId: number; result: PtResul
   );
 }
 
+// One click for the usual case (Michael 2026-12-23, with Lifepoint: "Sometimes we compare to the referee, see it within range, then
+// just move on"): compared against the program's referee results or intended response, acceptable. The full form stays for the rest.
+function QuickAccept({ labId, result, today, onDone }: { labId: number; result: PtResult; today: string; onDone: () => void }) {
+  const [date, setDate] = useState(today);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = usePtChanged(labId);
+  const save = async () => {
+    setSaving(true); setError(null);
+    try {
+      await ptRequest(`/api/labs/${labId}/pt/results/${result.id}/evaluations`, {
+        method: "POST",
+        json: { method: "referee", method_notes: "", acceptance_criteria: PT_REFEREE_CRITERIA, result_summary: note, conclusion: "pass", performed_date: date },
+      });
+      changed(); onDone();
+    } catch (e: any) { setError(e.message); } finally { setSaving(false); }
+  };
+  return (
+    <div className="space-y-2 pt-2" data-testid={`pt-quick-accept-form-${result.id}`}>
+      <p className="text-xs">Records that {result.analyte} was compared against the referee results or the program's intended response and is acceptable.</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <PtField label="Date of the evaluation"><input type="date" max={today} className={ptInputClass} value={date} onChange={(e) => setDate(e.target.value)} data-testid="pt-quick-accept-date" /></PtField>
+        <PtField label="Note (optional)"><input className={ptInputClass} value={note} onChange={(e) => setNote(e.target.value)} data-testid="pt-quick-accept-note" /></PtField>
+        <Button size="sm" disabled={saving} onClick={save} data-testid="pt-quick-accept-save">{saving ? "Saving..." : "Record acceptable"}</Button>
+        <Button size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+      <PtError error={error} />
+    </div>
+  );
+}
+
 export function PtUngradedResults({ labId, results, today, canEdit }: { labId: number; results: PtResult[]; today: string; canEdit: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [quick, setQuick] = useState<number | null>(null);
   const ungraded = results.filter((r) => r.status === "ungraded");
   if (!ungraded.length) return null;
   return (
@@ -69,7 +102,14 @@ export function PtUngradedResults({ labId, results, today, canEdit }: { labId: n
           ))}
           {canEdit && (open === r.id
             ? <Form labId={labId} result={r} today={today} onDone={() => setOpen(null)} />
-            : <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(r.id)} data-testid={`pt-evaluate-${r.id}`}>{r.evaluation_open ? "Record the laboratory's evaluation" : "Record another evaluation"}</Button>)}
+            : quick === r.id
+              ? <QuickAccept labId={labId} result={r} today={today} onDone={() => setQuick(null)} />
+              : (
+                <div className="flex flex-wrap gap-2">
+                  {r.evaluation_open && <Button size="sm" className="h-7 text-xs" onClick={() => setQuick(r.id)} data-testid={`pt-quick-accept-${r.id}`}>Acceptable: matches the referee or intended response</Button>}
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(r.id)} data-testid={`pt-evaluate-${r.id}`}>{r.evaluation_open ? "Record the laboratory's evaluation" : "Record another evaluation"}</Button>
+                </div>
+              ))}
         </div>
       ))}
     </section>
