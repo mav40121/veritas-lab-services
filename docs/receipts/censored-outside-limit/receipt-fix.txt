@@ -1,0 +1,11 @@
+PASS  1. stored verdict: FAIL with "<17" at 120 under Exclude
+PASS  4. stored verdict: PASS with ">118" at 120 (could be within; Exclude drops it as before)
+PASS  2. level 1's row says why it failed
+PASS  2. the analyzer's cell reads <17
+PASS  2. the results page reads FAIL
+PASS  3. the PDF's level row says "<17 cannot be within 116 to 124"
+PASS  4. no reason line on a study the rule doesn't touch
+PASS  4. no page errors
+
+8 passed, 0 failed
+ALL PASS

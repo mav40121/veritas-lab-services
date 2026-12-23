@@ -720,6 +720,11 @@ jobs:
         run: npx tsx scripts/verify-edit-keeps-censored.mts
       - name: VeritaCheck count of censored values an Edit save dropped
         run: npm run test:edit-censored-drops
+      - name: VeritaCheck censored result outside its level's limit (M1)
+        # Server and screen agree; held rows; the counts read.
+        run: npm run test:censored-outside-limit
+      - name: VeritaCheck censored result outside its level's limit, the math (M1)
+        run: npx tsx scripts/verify-censored-outside-limit.mts
       - name: VeritaCheck instrument column names (nickname, serial number, map, number; never two alike)
         run: npx tsx scripts/verify-veritacheck-instrument-names.mts
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)

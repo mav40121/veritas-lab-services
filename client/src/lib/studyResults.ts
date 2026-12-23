@@ -18,6 +18,7 @@ import { evaluateManualDiff } from "../../../shared/rumke";
 import type { Study } from "../../../shared/schema";
 import { savedRegressionModel } from "../../../shared/regressionModel";
 import { instrumentListText } from "@shared/studyInstrumentNames";
+import { calVerCensoredFails, linearityCensoredFails, censoredFailSentence } from "../../../shared/censoredLimit";
 
 // 2026-06-11: a saved study's data_points may contain censored ("<17") values
 // (Censoring Level 2). The on-screen results are RE-COMPUTED from data_points
@@ -70,7 +71,8 @@ export function computeStudyResults(study: Study): StudyResults {
   // calculate* engine runs, so the screen matches the PDF (which resolves the
   // same way server-side). Falls back to "exclude" (the default) when unset.
   const viewCensoringPolicy = ((study as any).censoringPolicy || (study as any).censoring_policy || "exclude") as CensoringPolicy;
-  const rawDataPoints = deepResolveCensored(JSON.parse(study.dataPoints), viewCensoringPolicy);
+  const savedDataPoints = JSON.parse(study.dataPoints);
+  const rawDataPoints = deepResolveCensored(savedDataPoints, viewCensoringPolicy);
   let results: StudyResults;
   if (study.studyType === "precision") {
     results = calculatePrecision(
@@ -250,13 +252,18 @@ export function computeStudyResults(study: Study): StudyResults {
     const absUnit = ((study as any).cliaAbsoluteUnit ?? null) as string | null;
     const inLevels = Array.isArray(levels) ? levels : [];
     const FP_EPS = 1e-9;
+    // M1: a censored replicate that can't be within its level's limit fails that level, found on the data as saved.
+    const linCensored = linearityCensoredFails(savedDataPoints, tea, teaIsPercentage, absFloor);
+    const censoredByLevel = new Map<number, string[]>();
+    for (const c of linCensored) censoredByLevel.set(c.index, [...(censoredByLevel.get(c.index) || []), c.reason]);
     // Per-level rows
-    const perLevel = inLevels.map(lv => {
+    const perLevel = inLevels.map((lv, lvIndex) => {
       const reps = (lv.replicates || []).filter(v => v !== undefined && v !== null && !isNaN(v as number)) as number[];
       const n = reps.length;
       const assigned = lv.assigned_value;
       if (n === 0 || assigned === null || assigned === undefined || assigned === 0) {
-        return { name: lv.name, assigned_value: assigned ?? null, n, mean: null, sd: null, pctRecovery: null, absBias: null, allowance: null, verdict: "incomplete" };
+        const cr = censoredByLevel.get(lvIndex);
+        return { name: lv.name, assigned_value: assigned ?? null, n, mean: null, sd: null, pctRecovery: null, absBias: null, allowance: null, verdict: cr ? "fail" : "incomplete", ...(cr ? { censoredReasons: cr } : {}) };
       }
       const mean = reps.reduce((s, v) => s + v, 0) / n;
       const variance = n > 1 ? reps.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1) : 0;
@@ -266,8 +273,9 @@ export function computeStudyResults(study: Study): StudyResults {
       const pctAllowance = teaIsPercentage ? Math.abs(assigned) * tea : 0;
       const absAllowance = teaIsPercentage ? (absFloor ?? 0) : tea;
       const allowance = Math.max(pctAllowance, absAllowance);
-      const pass = absBias <= allowance + FP_EPS;
-      return { name: lv.name, assigned_value: assigned, n, mean, sd: sdv, pctRecovery, absBias, allowance, verdict: pass ? "pass" : "fail" };
+      const censoredReasons = censoredByLevel.get(lvIndex);
+      const pass = absBias <= allowance + FP_EPS && !censoredReasons;
+      return { name: lv.name, assigned_value: assigned, n, mean, sd: sdv, pctRecovery, absBias, allowance, verdict: pass ? "pass" : "fail", ...(censoredReasons ? { censoredReasons } : {}) };
     });
     // Regression on usable levels (assigned + replicates present)
     const usablePts = perLevel
@@ -295,7 +303,7 @@ export function computeStudyResults(study: Study): StudyResults {
     const levelsFailed = judged.filter(l => l.verdict === "fail").length;
     const maxAbsBias = judged.length ? Math.max(...judged.map(l => l.absBias as number)) : 0;
     const slopePass = teaIsPercentage ? slopeBiasPct <= tea * 100 + FP_EPS : levelsFailed === 0;
-    const overallPass = usablePts.length >= 3 && slopePass && r2Pass;
+    const overallPass = usablePts.length >= 3 && slopePass && r2Pass && linCensored.length === 0;
     const critUnit = criterionForm(study).unit || units || "";
     const teaTxt = teaIsPercentage ? `${(tea * 100).toFixed(1)}%${absFloor ? ` or ${absFloor} ${absUnit || ""}` : ""}` : `±${tea}${critUnit ? ` ${critUnit}` : ""}`;
     const levelTxt = `largest difference ${maxAbsBias.toFixed(3)}${critUnit ? ` ${critUnit}` : ""}`;
@@ -324,6 +332,7 @@ export function computeStudyResults(study: Study): StudyResults {
           ? `Linearity verified across ${usablePts.length} levels: |slope - 1| × 100 = ${slopeBiasPct.toFixed(2)}% (within TEa ${teaTxt}) and r² = ${r2.toFixed(4)} (≥ 0.95).`
           : `Linearity not verified: |slope - 1| × 100 = ${slopeBiasPct.toFixed(2)}% ${slopePass ? "within" : "exceeds"} TEa ${teaTxt}; r² = ${r2.toFixed(4)} ${r2Pass ? "meets" : "below"} 0.95.`,
     } as any;
+    (results as any).summary += censoredFailSentence(linCensored);
   } else if (study.studyType === "reportable_range") {
     // CLIA §493.1255 AMR verification. Per-level dual-criterion bias against
     // TEa identical to accuracy_bias. Adds claimed_range_low / claimed_range_high
@@ -441,10 +450,13 @@ export function computeStudyResults(study: Study): StudyResults {
   } else if (study.studyType === "cal_ver_correlation") {
     // Calibration Verification + Correlation: both halves from the one data entry (first analyzer = primary).
     const f = criterionForm(study);
-    results = calculateCalVerCorrelation(rawDataPoints as DataPoint[], instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit, savedRegressionModel(study));
+    // M1: a censored result that can't be within its level's limit, found on the data as saved (shared/censoredLimit.ts).
+    const fails = calVerCensoredFails(savedDataPoints, instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor);
+    results = calculateCalVerCorrelation(rawDataPoints as DataPoint[], instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor, f.unit, savedRegressionModel(study), fails);
   } else {
     const f = criterionForm(study);
-    results = calculateStudy(rawDataPoints as DataPoint[], instrumentNames, study.cliaAllowableError, study.studyType as "cal_ver" | "method_comparison", f.teaIsPercentage, f.absoluteFloor, f.unit);
+    const fails = study.studyType === "cal_ver" ? calVerCensoredFails(savedDataPoints, instrumentNames, study.cliaAllowableError, f.teaIsPercentage, f.absoluteFloor) : [];
+    results = calculateStudy(rawDataPoints as DataPoint[], instrumentNames, study.cliaAllowableError, study.studyType as "cal_ver" | "method_comparison", f.teaIsPercentage, f.absoluteFloor, f.unit, fails);
   }
   return results;
 }

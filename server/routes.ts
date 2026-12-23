@@ -390,6 +390,7 @@ import { lotCohortsFor, pairInCohort } from "@shared/lotToLotCohort";
 import { cms116DirectorName } from "@shared/cms116Form";
 import { calculateRefInterval } from "../client/src/lib/calculations";
 import { deepResolveCensored, computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
+import { calVerCensoredFails, linearityCensoredFails } from "@shared/censoredLimit";
 import { heldForVerdictRuleDecision, refIntervalHoldReasons } from "./verdictRuleHold";
 import { computePTCoagStatus, ptCoagStatusByResultsPageRule } from "./ptCoagVerdict";
 // Shown wherever a self-serve path used to create a lab (2026-10-14, Michael Q195 = 1).
@@ -487,6 +488,10 @@ export function computeStudyStatus(studyType: string, dataPointsJson: string, in
     }
 
     if (studyType === "cal_ver") {
+      // M1 (Michael 2026-12-23, option 1): a censored result that can't be within its level's limit ("<17" at 120 with
+      // ±4 mmol/L) fails, whatever the censoring setting; read on the data as saved (shared/censoredLimit.ts, the rule the
+      // results page and the PDF use).
+      if (calVerCensoredFails(safeJsonParse(dataPointsJson, []), instrumentNames, cliaAllowableError, teaIsPercentage, cliaAbsoluteFloor).length) return "fail";
       // Dual-criterion S493 rule: |observed - assigned| <= max(percent_allowance, absolute_floor)
       const dataPoints = (Array.isArray(rawData) ? rawData : []) as { level: number; expectedValue: number | null; instrumentValues: Record<string, number | null> }[];
       const valid = dataPoints.filter(dp => dp && dp.expectedValue != null && dp.instrumentValues && instrumentNames.some(n => dp.instrumentValues[n] != null));
@@ -810,6 +815,8 @@ export function computeStudyStatus(studyType: string, dataPointsJson: string, in
       // replicates: number[] }] }.
       const levels = (rawData?.levels || []) as Array<{ name?: string; assigned_value?: number | null; replicates?: number[] }>;
       if (!Array.isArray(levels) || levels.length < 3) return "fail";
+      // M1: a censored replicate that can't be within its level's limit fails the study (shared/censoredLimit.ts).
+      if (linearityCensoredFails(rawData, cliaAllowableError, teaIsPercentage, cliaAbsoluteFloor).length) return "fail";
       const pts: { x: number; y: number }[] = [];
       for (const lvl of levels) {
         const assigned = Number(lvl?.assigned_value ?? NaN);
@@ -937,7 +944,8 @@ export function recomputeAllStudyStatuses(): { fixed: number; skipped: number } 
     if (isUnitsRuleStudy(study as any)) continue;
     // BUG-157 and BUG-155 (2026-11-10): a one-cohort lot-to-lot row the corrected cohort rule reads differently, and a
     // reference range row the results page's rule could judge differently from the old stored reading, stay as saved
-    // until Michael has GET /api/admin/veritacheck/lot-abnormal-refrange-counts and decides (server/verdictRuleHold.ts).
+    // until Michael has GET /api/admin/veritacheck/lot-abnormal-refrange-counts and decides (server/verdictRuleHold.ts). M1 (2026-12-23):
+    // a study holding a censored result that can't be within its level's limit is held the same way (censored-limit-counts).
     if (heldForVerdictRuleDecision(study as any)) continue;
     // BUG-150 (2026-11-09): a saved draft has no verdict yet. Without this, every deploy turned every draft into a PASS or FAIL
     // and the dashboard stopped listing it as a draft. It gets its verdict when it is finished.
@@ -36652,6 +36660,46 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       }
     }
     res.json({ lotToLot, refInterval, byLab });
+  });
+
+  // ── ADMIN: M1 (Michael 2026-12-23, option 1). Saved calibration verification, combined and linearity studies holding a censored
+  // result that can't be within its level's limit (server/verdictRuleHold.ts censored_outside_limit, held at boot), and how many
+  // saved verdicts the rule would change. Header x-admin-secret only; counts and lab ids, no names. Read-only: nothing is written.
+  app.get("/api/admin/veritacheck/censored-limit-counts", (req, res) => {
+    if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
+    const sqlite = (db as any).$client;
+    const rows = sqlite.prepare(
+      `SELECT s.lab_id, s.study_type, s.status, s.lifecycle_state, s.clia_allowable_error, s.tea_is_percentage, s.clia_absolute_floor,
+              s.data_points, s.instruments, s.censoring_policy, l.is_demo
+         FROM studies s LEFT JOIN labs l ON l.id = s.lab_id
+        WHERE s.study_type IN ('cal_ver', 'cal_ver_correlation', 'linearity')`
+    ).all() as any[];
+    const out = { studies: 0, drafts: 0, signed: 0, onDemoLabs: 0, savedPass: 0, savedFail: 0, newRulePass: 0, newRuleFail: 0, wouldChange: 0, passToFail: 0, failToPass: 0, signedWouldChange: 0, notEvaluable: 0,
+      byType: {} as Record<string, number>, byPolicy: {} as Record<string, number> };
+    const byLab: Record<string, { isDemo: boolean | null; studies: number; drafts: number; signed: number; wouldChange: number }> = {};
+    for (const r of rows) {
+      if (heldForVerdictRuleDecision(r) !== "censored_outside_limit") continue;
+      const lab = String(r.lab_id ?? "none");
+      byLab[lab] = byLab[lab] || { isDemo: r.lab_id == null || r.is_demo == null ? null : r.is_demo === 1, studies: 0, drafts: 0, signed: 0, wouldChange: 0 };
+      out.studies++; byLab[lab].studies++;
+      out.byType[r.study_type] = (out.byType[r.study_type] || 0) + 1;
+      const policy = r.censoring_policy || "exclude";
+      out.byPolicy[policy] = (out.byPolicy[policy] || 0) + 1;
+      if (r.is_demo === 1) out.onDemoLabs++;
+      const signed = r.lifecycle_state === "finalized";
+      if (signed) { out.signed++; byLab[lab].signed++; }
+      if (r.status === "draft") { out.drafts++; byLab[lab].drafts++; continue; }
+      if (r.status === "pass") out.savedPass++; else if (r.status === "fail") out.savedFail++;
+      const next = computeStudyStatus(r.study_type, r.data_points, r.instruments, r.clia_allowable_error, r.tea_is_percentage !== 0, r.clia_absolute_floor ?? null, r.censoring_policy ?? "exclude");
+      if (lastStudyStatusWasError()) { out.notEvaluable++; continue; }
+      if (next === "pass") out.newRulePass++; else out.newRuleFail++;
+      if (next !== r.status) {
+        out.wouldChange++; byLab[lab].wouldChange++;
+        if (r.status === "pass") out.passToFail++; else if (r.status === "fail") out.failToPass++;
+        if (signed) out.signedWouldChange++;
+      }
+    }
+    res.json({ ...out, byLab });
   });
 
   // ── ADMIN: verification slots and verifications on file whose study, analyzer or analyte isn't the verification's own, counts only

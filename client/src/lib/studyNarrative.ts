@@ -105,7 +105,7 @@ export function generateNarrative(results: StudyResults, study: Study): string {
         const reg = (cv.regression || {})[`${n} vs. Assigned`];
         const rows = cv.levelResults.filter((r) => r.instruments[n]);
         if (rows.some((r) => r.instruments[n].passFail !== "Pass")) failing.push(n);
-        const errs = rows.map((r) => units ? Math.abs(r.instruments[n].value - r.assignedValue) : Math.abs((r.instruments[n].obsError ?? 0) * 100));
+        const errs = rows.filter((r) => r.instruments[n].inStats !== false).map((r) => units ? Math.abs(r.instruments[n].value - r.assignedValue) : Math.abs((r.instruments[n].obsError ?? 0) * 100));
         const maxE = errs.length ? Math.max(...errs) : 0;
         const maxStr = units ? `${maxE.toFixed(2)} ${unit}`.trim() : `${maxE.toFixed(1)}%`;
         return `${n}: slope ${(reg?.slope ?? 1).toFixed(3)}, intercept ${(reg?.intercept ?? 0).toFixed(3)}, maximum observed error ${maxStr}`;
