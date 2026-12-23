@@ -1,0 +1,16 @@
+PASS  1. two headers, each with its own serial number
+PASS  2. typing in the first column leaves the second column empty (main showed 119 there)
+PASS  2. each column keeps its own values
+PASS  3. Save Draft stores two different names
+PASS  3. ...each analyzer's values under its own key
+PASS  3. ...and both analyzer links
+PASS  4. Edit: both columns come back linked to their analyzers
+PASS  5a. picking the analyzer the other column has is refused; both serials stay
+PASS  4. Edit: each column's values come back as saved
+PASS  5b. typing the other column's name is refused and goes back
+PASS  6. dark mode: both headers show their serials
+PASS  6. 390 px: both headers show their serials
+PASS  6. no page errors
+
+13 passed, 0 failed
+ALL PASS

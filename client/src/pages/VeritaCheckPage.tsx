@@ -66,6 +66,8 @@ import { LabCriterionPanel, type LabCriterionApply } from "@/components/LabCrite
 import { LabRulesPanel } from "@/components/LabRulesPanel"; // B26
 import { RunSchedulePanel } from "@/components/RunSchedulePanel";
 import { FileStack } from "lucide-react";
+// A study's analyzer columns: each says which analyzer it is, and no two share a name (data is keyed by it; 2026-12-23).
+import { analyzerColumnName, columnsForEdit, duplicateColumnName, nameTaken, uniqueColumnName } from "@shared/studyInstrumentNames";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
 // Retained for potential future use; VeritaCheck picker no longer renders this catalog.
@@ -84,6 +86,24 @@ function labInstrumentLabel(inst: { instrument_name: string; nickname?: string |
     return suffix ? `${inst.nickname}, ${inst.instrument_name} (${suffix})` : `${inst.nickname}, ${inst.instrument_name}`;
   }
   return suffix ? `${inst.instrument_name} (${suffix})` : inst.instrument_name;
+}
+
+// A typed instrument name, kept in the box while it is typed and given to the study when the box is left or Enter is pressed.
+// Renaming on every keystroke moved the column's values from key to key, and a half-typed name that matched another column
+// (typing "Alinity 2" passes "Alinity") would merge the two. A refused name goes back to the one the column had.
+function InstrumentNameInput({ name, onCommit, placeholder, testId }: { name: string; onCommit: (v: string) => boolean; placeholder: string; testId: string }) {
+  const [text, setText] = useState(name);
+  useEffect(() => { setText(name); }, [name]);
+  const commit = () => {
+    const v = text.trim();
+    if (!v) { setText(name); return; }
+    if (v !== name && !onCommit(v)) setText(name);
+  };
+  return (
+    <Input value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+      placeholder={placeholder} className="text-sm" data-testid={testId} />
+  );
 }
 
 // 2026-06-10 (PR B): a data-entry cell may hold a censored result
@@ -430,7 +450,9 @@ export default function VeritaCheckPage() {
   };
   const rawInitialStudyType = (prePopStudyType && studyTypeMap[prePopStudyType]) || "cal_ver";
   const initialStudyType = rawInitialStudyType;
-  const initialInstruments = prePopInst1 && prePopInst2 ? [prePopInst1, prePopInst2] : prePopInst1 ? [prePopInst1, "Instrument 2"] : ["Instrument 1", "Instrument 2"];
+  const initialInstruments = prePopInst1 && prePopInst2
+    ? [prePopInst1, uniqueColumnName(prePopInst2, [prePopInst1])]
+    : prePopInst1 ? [prePopInst1, uniqueColumnName("Instrument 2", [prePopInst1])] : ["Instrument 1", "Instrument 2"];
 
   const [studyType, setStudyType] = useState<"cal_ver" | "cal_ver_correlation" | "method_comparison" | "precision" | "lot_to_lot" | "pt_coag" | "qc_range" | "multi_analyte_coag" | "ref_interval" | "sensitivity" | "carryover" | "accuracy_bias" | "linearity" | "reportable_range" | "manual_diff" | "heparin_range">(initialStudyType);
   const [instrumentNames, setInstrumentNames] = useState<string[]>(initialInstruments);
@@ -506,7 +528,7 @@ export default function VeritaCheckPage() {
   const hasAmbiguousDuplicates = useMemo(() => {
     const seen = new Map<string, number>();
     for (const i of veritaMapInstruments) {
-      if (i.nickname) continue;
+      if (i.nickname || i.serial_number) continue; // a nickname or a serial number tells them apart (studyInstrumentNames.ts)
       const k = `${i.map_id}::${i.instrument_name}`;
       seen.set(k, (seen.get(k) || 0) + 1);
       if ((seen.get(k) || 0) > 1) return true;
@@ -581,9 +603,31 @@ export default function VeritaCheckPage() {
       }
       const instrumentsRaw = editStudy.instruments;
       const instrumentsParsed = typeof instrumentsRaw === "string" ? JSON.parse(instrumentsRaw || "[]") : (instrumentsRaw ?? []);
+      // A study saved with two columns of one name kept ONE set of values for both (2026-12-23). The repeat reopens as its own
+      // column with no values, so the second analyzer's results are entered again instead of copying the first's.
+      let editRenamed: Array<{ from: string; to: string }> = [];
       if (Array.isArray(instrumentsParsed) && instrumentsParsed.length > 0) {
-        setInstrumentNames(instrumentsParsed);
+        const cols = columnsForEdit(instrumentsParsed.map(String));
+        editRenamed = cols.renamed;
+        setInstrumentNames(cols.names);
+        if (editRenamed.length) {
+          toast({
+            title: "Two instruments in this study had the same name",
+            description: `Their results were recorded once for both. ${editRenamed.map((r) => `The second "${r.from}" is now "${r.to}"`).join("; ")}, with no values: enter that analyzer's own results before you save.`,
+            variant: "destructive",
+          });
+        }
       }
+      // The VeritaMap analyzers the study was saved with, back on their columns, so the picker shows them and a save keeps them.
+      try {
+        const metaRaw = editStudy.instrumentMeta ?? editStudy.instrument_meta;
+        const meta = typeof metaRaw === "string" ? JSON.parse(metaRaw || "{}") : (metaRaw ?? {});
+        const links: Record<number, LabInstrument | null> = {};
+        for (const [k, m] of Object.entries(meta || {}) as [string, any][]) {
+          if (m?.instrument_id) links[Number(k)] = { id: Number(m.instrument_id), instrument_name: String(m.model ?? ""), nickname: m.nickname ?? null, serial_number: m.serial_number ?? null };
+        }
+        if (Object.keys(links).length) setLinkedInstruments(links);
+      } catch { /* a study saved with no analyzer links */ }
       const dpRaw = editStudy.data_points ?? editStudy.dataPoints;
       const dpParsed = typeof dpRaw === "string" ? JSON.parse(dpRaw || "[]") : (dpRaw ?? []);
       // The acceptance criterion as saved (BUG-153: the picker stayed on its first preset, ALT/SGPT, and only the custom
@@ -601,7 +645,9 @@ export default function VeritaCheckPage() {
       // (BUG-146: Edit read only the grid, carryover, accuracy/bias, linearity and reportable range).
       const read = readStudyForms(editStudy);
       if (read.grid) {
-        setDataPoints(read.grid.points as EntryDataPoint[]);
+        setDataPoints((read.grid.points as EntryDataPoint[]).map((dp) => editRenamed.length
+          ? { ...dp, instrumentValues: { ...dp.instrumentValues, ...Object.fromEntries(editRenamed.map((r) => [r.to, null])) } }
+          : dp));
         // The row count comes with the rows, so method comparison's "default to 20 samples" step can't trim a
         // saved study of more than 20 samples back to 20.
         setNumLevels(read.grid.points.length);
@@ -1207,17 +1253,30 @@ export default function VeritaCheckPage() {
     next?.focus();
   };
 
-  const updateInstrumentName = (idx: number, name: string) => {
+  const updateInstrumentName = (idx: number, name: string): boolean => {
     const oldName = instrumentNames[idx];
+    if (name === oldName) return true;
+    // Each column's values are kept under its name, so two columns of one name would share one set of values.
+    if (nameTaken(name, instrumentNames.filter((_, i) => i !== idx))) {
+      toast({ title: `Another instrument in this study is already named "${name.trim()}"`, description: "Give each instrument its own name, such as its nickname or serial number, so its results are kept apart.", variant: "destructive" });
+      return false;
+    }
     const newNames = [...instrumentNames]; newNames[idx] = name; setInstrumentNames(newNames);
     setDataPoints(prev => prev.map(dp => { const vals = { ...dp.instrumentValues }; vals[name] = vals[oldName] ?? null; delete vals[oldName]; return { ...dp, instrumentValues: vals }; }));
     // Clear VeritaMap link when manually typing
     setLinkedInstruments(prev => { const next = { ...prev }; delete next[idx]; return next; });
+    return true;
   };
 
   const selectLabInstrument = (idx: number, inst: LabInstrument) => {
-    const displayName = inst.nickname ? `${inst.nickname}, ${inst.instrument_name}` : inst.instrument_name;
-    updateInstrumentName(idx, displayName);
+    const elsewhere = Object.entries(linkedInstruments).find(([k, v]) => Number(k) !== idx && v?.id === inst.id);
+    if (elsewhere) {
+      toast({ title: "That analyzer is already in this study", description: `It is instrument ${Number(elsewhere[0]) + 1}. Pick the other analyzer for this column.`, variant: "destructive" });
+      return;
+    }
+    // Nickname, else serial number, else the map's name or a number: never the bare model twice (shared/studyInstrumentNames.ts).
+    const displayName = analyzerColumnName(inst, instrumentNames.filter((_, i) => i !== idx));
+    if (!updateInstrumentName(idx, displayName)) return;
     setLinkedInstruments(prev => ({ ...prev, [idx]: inst }));
   };
 
@@ -1226,9 +1285,9 @@ export default function VeritaCheckPage() {
   const MAX_INSTRUMENTS = 10;
   const addInstrument = () => {
     if (instrumentNames.length >= MAX_INSTRUMENTS) { toast({ title: `Maximum ${MAX_INSTRUMENTS} instruments supported` }); return; }
-    const newName = studyType === "method_comparison"
+    const newName = uniqueColumnName(studyType === "method_comparison"
       ? `Comparison ${instrumentNames.length}`
-      : `Instrument ${instrumentNames.length + 1}`;
+      : `Instrument ${instrumentNames.length + 1}`, instrumentNames);
     setInstrumentNames([...instrumentNames, newName]);
     setDataPoints(prev => prev.map(dp => ({ ...dp, instrumentValues: { ...dp.instrumentValues, [newName]: null } })));
   };
@@ -1252,6 +1311,14 @@ export default function VeritaCheckPage() {
     const name = instrumentNames[idx];
     setInstrumentNames(instrumentNames.filter((_, i) => i !== idx));
     setDataPoints(prev => prev.map(dp => { const vals = { ...dp.instrumentValues }; delete vals[name]; return { ...dp, instrumentValues: vals }; }));
+    setLinkedInstruments(prev => {
+      const next: Record<number, LabInstrument | null> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const i = Number(k);
+        if (i < idx) next[i] = v; else if (i > idx) next[i - 1] = v;
+      }
+      return next;
+    });
   };
 
   // Per-cell raw-text buffer for the censoring data grids. A cell STORES a
@@ -1343,6 +1410,8 @@ export default function VeritaCheckPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (study: InsertStudy) => {
+      const dupName = duplicateColumnName(instrumentNames);
+      if (dupName) throw new Error(`Two instruments in this study are both named "${dupName}". Give each its own name, such as its nickname or serial number, so its results are kept apart.`);
       // Attach linked VeritaMap instrument metadata
       const hasLinks = Object.values(linkedInstruments).some(v => v != null);
       if (hasLinks) {
@@ -1353,6 +1422,9 @@ export default function VeritaCheckPage() {
           }
         }
         study = { ...study, instrumentMeta: JSON.stringify(meta) };
+      } else if (isEditing) {
+        // Every column typed by hand now: the edit drops the analyzers the study was saved with (the PUT writes what it is sent).
+        study = { ...study, instrumentMeta: null } as InsertStudy;
       }
       if (study.studyType === "cal_ver_correlation") study = { ...study, material: material.trim() || null } as InsertStudy;
       study = { ...study, ...labCriterionBody } as InsertStudy; // B14a: an owner's or admin's reason under the lock
@@ -2565,7 +2637,7 @@ return (
                                   }
                                 }}
                               >
-                                <SelectTrigger className="h-9"><SelectValue placeholder="Select instrument..." /></SelectTrigger>
+                                <SelectTrigger className="h-9" data-testid={`select-lab-instrument-${idx}`}><SelectValue placeholder="Select instrument..." /></SelectTrigger>
                                 <SelectContent>
                                   {groupedInstruments.map(group => (
                                     <SelectGroup key={`mc-grp-${group.mapId}`}>
@@ -2591,7 +2663,7 @@ return (
                                 </div>
                               )}
                               {!linkedInstruments[idx] && (
-                                <Input value={name} onChange={e => updateInstrumentName(idx, e.target.value)} placeholder="e.g., Beckman Coulter AU5800" className="text-sm" />
+                                <InstrumentNameInput name={name} onCommit={(v) => updateInstrumentName(idx, v)} placeholder="e.g., Beckman Coulter AU5800" testId={`input-instrument-name-${idx}`} />
                               )}
                             </div>
                             {idx > 0 && instrumentNames.length > 2 && <Button variant="ghost" size="icon" onClick={() => removeInstrument(idx)} className="text-muted-foreground hover:text-destructive shrink-0 w-8 h-8"><Trash2 size={13} /></Button>}
@@ -2616,7 +2688,7 @@ return (
                                 }
                               }}
                             >
-                              <SelectTrigger className="h-9"><SelectValue placeholder="Select instrument..." /></SelectTrigger>
+                              <SelectTrigger className="h-9" data-testid={`select-lab-instrument-${idx}`}><SelectValue placeholder="Select instrument..." /></SelectTrigger>
                               <SelectContent>
                                 {groupedInstruments.map(group => (
                                   <SelectGroup key={`gen-grp-${group.mapId}`}>
@@ -2642,7 +2714,7 @@ return (
                               </div>
                             )}
                             {!linkedInstruments[idx] && (
-                              <Input value={name} onChange={e => updateInstrumentName(idx, e.target.value)} placeholder={`Instrument ${idx + 1}`} className="text-sm" />
+                              <InstrumentNameInput name={name} onCommit={(v) => updateInstrumentName(idx, v)} placeholder={`Instrument ${idx + 1}`} testId={`input-instrument-name-${idx}`} />
                             )}
                           </div>
                           {instrumentNames.length > 1 && <Button variant="ghost" size="icon" onClick={() => removeInstrument(idx)} className="text-muted-foreground hover:text-destructive shrink-0 w-8 h-8"><Trash2 size={13} /></Button>}
