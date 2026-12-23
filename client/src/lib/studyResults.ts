@@ -17,6 +17,7 @@ import { evaluateHeparinRange } from "../../../shared/heparinRange";
 import { evaluateManualDiff } from "../../../shared/rumke";
 import type { Study } from "../../../shared/schema";
 import { savedRegressionModel } from "../../../shared/regressionModel";
+import { instrumentListText } from "@shared/studyInstrumentNames";
 
 // 2026-06-11: a saved study's data_points may contain censored ("<17") values
 // (Censoring Level 2). The on-screen results are RE-COMPUTED from data_points
@@ -433,7 +434,7 @@ export function computeStudyResults(study: Study): StudyResults {
         const inData = Array.from(new Set(dp.flatMap((p) => Object.keys((p && p.instrumentValues) || {}))));
         if (dp.length > 0 && inData.length > 0 && !instrumentNames.some((n) => inData.includes(n))) {
           (results as any).notEvaluable = { listed: instrumentNames, inData };
-          (results as any).summary = `Not evaluable: none of this study's listed analyzers (${instrumentNames.join(", ")}) has values in its data, which is recorded for ${inData.join(", ")}. Correct the analyzer list so it matches the data; no verdict is shown until then.`;
+          (results as any).summary = `Not evaluable: none of this study's listed analyzers (${instrumentListText(instrumentNames)}) has values in its data, which is recorded for ${inData.join(", ")}. Correct the analyzer list so it matches the data; no verdict is shown until then.`;
         }
       }
     }

@@ -72,6 +72,8 @@ import { evaluateManualDiff } from "@shared/rumke";
 import { labLocaleDate } from "@/lib/labDate";
 import { teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
+import { CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
+import { instrumentListText, studyInstrumentsText } from "@shared/studyInstrumentNames";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { LOD_FACTOR_FORMULA, lodFactorWorking } from "@shared/lodFactor";
 import { RegressionModelNote, ResidualPlotCard, PrecisionProfileCard, chosenLineSegment } from "@/components/RegressionCharts";
@@ -157,9 +159,9 @@ function StudyHeader({ study, results }: { study: Study; results: StudyResults }
         <h1 className="text-xl font-bold">{study.testName}</h1>
         <div className="flex items-center gap-3 mt-1 flex-wrap">
           <Badge variant="outline" className="text-xs whitespace-normal text-left max-w-full">
-            {study.studyType === "cal_ver" ? "Calibration Verification (CLSI EP06)" : study.studyType === "cal_ver_correlation" ? "Calibration Verification + Correlation (CLSI EP06 + EP09)" : study.studyType === "precision" ? "Precision Verification (EP15)" : study.studyType === "lot_to_lot" ? "Reagent Lot Verification (EP26)" : study.studyType === "pt_coag" ? "PT/INR Geometric Mean Calculator (H47)" : study.studyType === "qc_range" ? "QC Lot Verification (C24-Ed4)" : study.studyType === "multi_analyte_coag" ? "Multi-Analyte Lot Comparison (Coag)" : study.studyType === "ref_interval" ? "Reference Range Verification" : study.studyType === "sensitivity" ? "Analytical Sensitivity (EP17-A2)" : study.studyType === "carryover" ? "Carryover Verification (EP10-A3)" : study.studyType === "accuracy_bias" ? "Accuracy / Bias: Single Instrument vs Target (EP15-A3)" : study.studyType === "linearity" ? "Linearity (EP06)" : study.studyType === "reportable_range" ? "Reportable Range (CLIA §493.1253(b)(1)(i)(C))" : "Method Comparison: Multi-Instrument Correlation (EP09 + EP15-A3)"}
+            {study.studyType === "cal_ver" ? "Calibration Verification (CLSI EP06)" : study.studyType === "cal_ver_correlation" ? CAL_VER_CORRELATION_TITLE : study.studyType === "precision" ? "Precision Verification (EP15)" : study.studyType === "lot_to_lot" ? "Reagent Lot Verification (EP26)" : study.studyType === "pt_coag" ? "PT/INR Geometric Mean Calculator (H47)" : study.studyType === "qc_range" ? "QC Lot Verification (C24-Ed4)" : study.studyType === "multi_analyte_coag" ? "Multi-Analyte Lot Comparison (Coag)" : study.studyType === "ref_interval" ? "Reference Range Verification" : study.studyType === "sensitivity" ? "Analytical Sensitivity (EP17-A2)" : study.studyType === "carryover" ? "Carryover Verification (EP10-A3)" : study.studyType === "accuracy_bias" ? "Accuracy / Bias: Single Instrument vs Target (EP15-A3)" : study.studyType === "linearity" ? "Linearity (EP06)" : study.studyType === "reportable_range" ? "Reportable Range (CLIA §493.1253(b)(1)(i)(C))" : "Method Comparison: Multi-Instrument Correlation (EP09 + EP15-A3)"}
           </Badge>
-          <span className="text-sm text-muted-foreground">{study.instrument}</span>
+          <span className="text-sm text-muted-foreground" data-testid="study-instruments-line">{studyInstrumentsText(study)}</span>
           <span className="text-sm text-muted-foreground">·</span>
           <span className="text-sm text-muted-foreground">{study.date}</span>
           <span className="text-sm text-muted-foreground">·</span>
@@ -544,11 +546,11 @@ function UserSpecs({ study, instrumentNames }: { study: Study; instrumentNames: 
       <CardContent>
         <div className="grid sm:grid-cols-2 gap-x-8 gap-y-2 text-xs">
           {[
-            ["Study Type", study.studyType === "cal_ver" ? "Calibration Verification (CLSI EP06)" : study.studyType === "cal_ver_correlation" ? "Calibration Verification + Correlation (CLSI EP06 + EP09)" : study.studyType === "precision" ? "Precision Verification (EP15)" : study.studyType === "lot_to_lot" ? "Reagent Lot Verification (EP26)" : study.studyType === "pt_coag" ? "PT/INR Geometric Mean Calculator (H47)" : study.studyType === "qc_range" ? "QC Lot Verification (C24-Ed4)" : study.studyType === "multi_analyte_coag" ? "Multi-Analyte Lot Comparison (Coag)" : study.studyType === "ref_interval" ? "Reference Range Verification" : study.studyType === "sensitivity" ? "Analytical Sensitivity (EP17-A2)" : study.studyType === "carryover" ? "Carryover Verification (EP10-A3)" : study.studyType === "accuracy_bias" ? "Accuracy / Bias: Single Instrument vs Target (EP15-A3)" : study.studyType === "linearity" ? "Linearity (EP06)" : study.studyType === "reportable_range" ? "Reportable Range (CLIA §493.1253(b)(1)(i)(C))" : "Method Comparison: Multi-Instrument Correlation (EP09 + EP15-A3)"],
+            ["Study Type", study.studyType === "cal_ver" ? "Calibration Verification (CLSI EP06)" : study.studyType === "cal_ver_correlation" ? CAL_VER_CORRELATION_TITLE : study.studyType === "precision" ? "Precision Verification (EP15)" : study.studyType === "lot_to_lot" ? "Reagent Lot Verification (EP26)" : study.studyType === "pt_coag" ? "PT/INR Geometric Mean Calculator (H47)" : study.studyType === "qc_range" ? "QC Lot Verification (C24-Ed4)" : study.studyType === "multi_analyte_coag" ? "Multi-Analyte Lot Comparison (Coag)" : study.studyType === "ref_interval" ? "Reference Range Verification" : study.studyType === "sensitivity" ? "Analytical Sensitivity (EP17-A2)" : study.studyType === "carryover" ? "Carryover Verification (EP10-A3)" : study.studyType === "accuracy_bias" ? "Accuracy / Bias: Single Instrument vs Target (EP15-A3)" : study.studyType === "linearity" ? "Linearity (EP06)" : study.studyType === "reportable_range" ? "Reportable Range (CLIA §493.1253(b)(1)(i)(C))" : "Method Comparison: Multi-Instrument Correlation (EP09 + EP15-A3)"],
             [study.studyType === "precision" ? "Adopted Precision Acceptance Criterion (CV%)" : "Adopted Acceptance Criterion (TEa)", teaDisplayWithPreset],
             ["Analyst", study.analyst],
             ["Date", study.date],
-            ["Instruments / Methods", instrumentNames.join(", ")],
+            ["Instruments / Methods", instrumentListText(instrumentNames)],
             // Correlation run details (2026-10-26): specimen type, units, each analyzer's lots and date run, comment.
             ...(hasRunDetails(study.studyType) ? runDetailRows(study as any, instrumentNames) : []),
             // BUG-158: the lots a lot-to-lot or PT/INR Module 3 study was run on, with their expiration dates.

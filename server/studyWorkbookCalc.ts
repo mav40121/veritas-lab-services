@@ -48,6 +48,8 @@ export class SheetModel {
   cells = new Map<string, WCell>();
   merges: string[] = [];
   widths = new Map<number, number>();
+  /** Every table's heading row and its first and last column, for the auto-filter and row banding (CLAUDE.md section 6). */
+  heads: Array<{ row: number; c0: number; c1: number }> = [];
   r = 1;
   maxCol = 1;
   constructor(public name: string, public span = 10) {}
@@ -69,6 +71,7 @@ export class SheetModel {
   }
   head(cols: string[], c0 = 1) {
     cols.forEach((h, i) => this.put(this.r, c0 + i, { kind: "head", v: h }));
+    if (cols.length) this.heads.push({ row: this.r, c0, c1: c0 + cols.length - 1 });
     this.r++;
   }
   /** One statistic on its own row: label in A, the cell in B, how it is worked out in C. Skipped when cell is null. */

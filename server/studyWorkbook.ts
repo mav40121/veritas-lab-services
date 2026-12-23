@@ -22,10 +22,12 @@ import { labLocalDate } from "./dateLocal";
 import { timeZoneLabel } from "@shared/labTimeZone";
 import { aboutRowHeight } from "./excelAboutRow";
 import { changeHistoryIntro } from "@shared/studyChangeHistoryText";
+import { CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
+import { studyInstrumentsText } from "@shared/studyInstrumentNames";
 
 export const STUDY_TYPE_TITLE: Record<string, string> = {
   cal_ver: "Calibration Verification / Linearity (CLSI EP06)",
-  cal_ver_correlation: "Calibration Verification + Correlation (CLSI EP06, EP09)",
+  cal_ver_correlation: CAL_VER_CORRELATION_TITLE,
   precision: "Precision Verification (EP15)",
   method_comparison: "Correlation / Method Comparison",
   lot_to_lot: "Reagent Lot Verification (CLSI EP26)",
@@ -159,7 +161,7 @@ function dataSheet(study: any, meta: StudyExportMeta): SheetModel {
   const g = new SheetModel("Data", 10);
   g.put(g.r++, 1, { kind: "section", v: `Data as entered: ${study.testName} (study ${meta.studyId})` });
   g.merges.push(`A1:${colLetter(10)}1`);
-  g.note("Every point the study holds, including any the laboratory excluded (shaded, with the reason). A value entered as below or above a limit is shown as typed (for example <17); the Calculations sheet applies the study's censoring policy to it.");
+  g.note("Every point the study holds, including any the laboratory excluded (in gray, with the reason). A value entered as below or above a limit is shown as typed (for example <17); the Calculations sheet applies the study's censoring policy to it.");
   let dp: any = null;
   try { dp = JSON.parse(study.dataPoints || "null"); } catch { dp = study.dataPoints; }
   if (study.studyType === "sensitivity" && dp && typeof dp === "object" && dp.input) dp = dp.input; // the saved results are worked out again
@@ -183,6 +185,11 @@ function criterionText(study: any): string {
   return `${base}${floor}${preset ? ` (${preset})` : ""}`;
 }
 
+/** How many analyzers the study lists (its instruments list, else one). */
+function instrumentCount(study: any): number {
+  try { const n = JSON.parse(study.instruments || "[]"); return Array.isArray(n) && n.length ? n.length : 1; } catch { return 1; }
+}
+
 function summarySheet(study: any, results: any, meta: StudyExportMeta, keyStats: KeyStat[], calcName: string): SheetModel {
   const g = new SheetModel("Summary", 4);
   g.put(g.r++, 1, { kind: "section", v: `${STUDY_TYPE_TITLE[study.studyType] || "VeritaCheck study"}: ${study.testName}` });
@@ -195,7 +202,7 @@ function summarySheet(study: any, results: any, meta: StudyExportMeta, keyStats:
     ["Study id", String(meta.studyId)],
     ["Test", String(study.testName ?? "")],
     ["Study type", STUDY_TYPE_TITLE[study.studyType] || String(study.studyType)],
-    ["Analyzer", String(study.instrument ?? "")],
+    [instrumentCount(study) > 1 ? "Analyzers" : "Analyzer", studyInstrumentsText(study)],
     ["Analyst", String(study.analyst ?? "")],
     ["Study date", String(study.date ?? "")],
     ["Acceptance criterion", ["pt_coag", "qc_range", "multi_analyte_coag", "ref_interval", "carryover", "sensitivity", "manual_diff", "heparin_range"].includes(study.studyType) ? "Set by the study type" : criterionText(study)],
@@ -308,6 +315,7 @@ function writeSheet(ws: any, g: SheetModel, widths: { first: number; rest: numbe
         x.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF0A3A3D" } };
         x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE6F2F2" } };
         x.alignment = { vertical: "middle", horizontal: "left", wrapText: false };
+        x.border = THIN;
         ws.getRow(Number(addr.replace(/^[A-Z]+/, ""))).height = 20;
         break;
       case "head":
@@ -340,24 +348,58 @@ function writeSheet(ws: any, g: SheetModel, widths: { first: number; rest: numbe
         break;
       case "input":
         x.value = sv(cell.v) as any;
-        x.font = { name: "Calibri", size: 10, color: { argb: "FF28251D" } };
-        x.alignment = { vertical: "middle", horizontal: typeof cell.v === "number" ? "right" : "left" };
+        // An excluded point (status set by recordTable) reads in the standard's muted gray, never an off-shade fill.
+        x.font = { name: "Calibri", size: 10, color: { argb: cell.status ? "FF7A7974" : "FF28251D" }, italic: !!cell.status };
+        x.alignment = { vertical: "middle", horizontal: typeof cell.v === "number" ? "right" : "left", wrapText: true };
         x.border = THIN;
-        if (cell.status) x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F3F3" } };
         break;
       case "label":
         x.value = noDash(String(cell.v ?? ""));
         x.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF28251D" } };
         x.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        x.border = THIN;
         break;
       default:
         x.value = sv(cell.v) as any;
         x.font = { name: "Calibri", size: 10, bold, color: { argb: color } };
         x.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
-        if (cell.status === "fail" && cell.kind === "text") { x.font = { name: "Calibri", size: 10, color: { argb: "FF28251D" } }; x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F3F3" } }; }
+        if (!cell.wide) x.border = THIN;
+        if (cell.status === "fail" && cell.kind === "text") x.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF7A7974" } };
+    }
+  }
+  // CLAUDE.md section 6: alternating rows on a table with no formula in it (the Data sheet's tables, the laboratory rules and the
+  // change history), odd white, even #EBF3F8. A table holding formulas keeps #EBF3F8 for its formula cells only, the mark the
+  // About sheet explains, so banding there would hide which cells are formulas.
+  for (const t of tableRanges(g)) {
+    let hasCalc = false;
+    for (let r = t.row + 1; r <= t.end && !hasCalc; r++) for (let c = t.c0; c <= t.c1; c++) if (g.cells.get(A1(r, c))?.kind === "calc") { hasCalc = true; break; }
+    if (hasCalc) continue;
+    for (let r = t.row + 2; r <= t.end; r += 2) for (let c = t.c0; c <= t.c1; c++) {
+      const x = ws.getCell(A1(r, c));
+      x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEBF3F8" } };
+      if (!x.border) x.border = THIN;
     }
   }
   for (const m of g.merges) { try { ws.mergeCells(m); } catch { /* an overlapping merge is skipped */ } }
+}
+
+/** Each table on a sheet: its heading row, columns, and last row (the row before the next heading, section or note). */
+function tableRanges(g: SheetModel): Array<{ row: number; c0: number; c1: number; end: number }> {
+  const lastRow = Math.max(0, ...Array.from(g.cells.keys()).map((a) => Number(a.replace(/^[A-Z]+/, ""))));
+  const breaks = new Set<number>();
+  for (const [addr, c] of Array.from(g.cells.entries())) if (c.kind === "section" || c.kind === "note" || c.kind === "head") breaks.add(Number(addr.replace(/^[A-Z]+/, "")));
+  return g.heads.map((h) => {
+    let end = h.row;
+    while (end < lastRow && !breaks.has(end + 1)) end++;
+    return { ...h, end };
+  });
+}
+/** The sheet's auto-filter (Excel takes one a sheet): every column of its longest table, from its heading row to its last row. */
+function autoFilterRange(g: SheetModel): { from: { row: number; column: number }; to: { row: number; column: number } } | null {
+  const ts = tableRanges(g);
+  if (!ts.length) return null;
+  const t = ts.reduce((a, b) => (b.end - b.row > a.end - a.row || (b.end - b.row === a.end - a.row && b.c1 - b.c0 > a.c1 - a.c0) ? b : a));
+  return { from: { row: t.row, column: t.c0 }, to: { row: t.end, column: t.c1 } };
 }
 
 export interface BuiltWorkbook { buffer: Buffer; formulaCells: number; valueCells: number }
@@ -372,7 +414,7 @@ export async function buildStudyWorkbook(study: any, results: any, meta: StudyEx
   const labName = meta.labName || "Lab name not on file";
   const clia = meta.cliaNumber || "Not on file";
   const identity = `${labName}    CLIA: ${clia}`;
-  const protect = { selectLockedCells: true, selectUnlockedCells: true, formatCells: false, formatColumns: true, formatRows: false, insertRows: false, insertColumns: false, insertHyperlinks: false, deleteRows: false, deleteColumns: false, sort: false, autoFilter: false, pivotTables: false };
+  const protect = { selectLockedCells: true, selectUnlockedCells: true, formatCells: false, formatColumns: true, formatRows: false, insertRows: false, insertColumns: false, insertHyperlinks: false, deleteRows: false, deleteColumns: false, sort: false, autoFilter: true, pivotTables: false };
   const stampSheet = (ws: any, title: string) => {
     ws.headerFooter.oddHeader = `&L&"Calibri,Regular"&10${hf(title)}&R&"Calibri,Regular"&10${hf(identity)}`;
     ws.headerFooter.oddFooter = `&L&"Calibri,Regular"&9${hf(identity)}&C&"Calibri,Regular"&9&P of &N&R&"Calibri,Regular"&9${hf(`Study ${meta.studyId}, exported ${meta.exportedAtText}`)}`;
@@ -397,13 +439,12 @@ export async function buildStudyWorkbook(study: any, results: any, meta: StudyEx
   };
   put("VeritaCheck® Study Workbook", "title");
   put(`Prepared for: ${identity}`, "id");
-  put("About this workbook", "section");
-  put(`${EXPORTED_COPY_LINE} ${exportStampText(meta)} It holds one VeritaCheck® study: ${study.testName}, ${STUDY_TYPE_TITLE[study.studyType] || study.studyType}, dated ${study.date}.`, "body");
   put("Disclaimer", "section");
   put("This workbook is a working copy for review. It is not the laboratory's signed record and it is not a regulatory submission. The study's PDF in VeritaCheck carries the director's review and signature. VeritaCheck® is a statistical tool for qualified laboratory professionals; results require interpretation by the laboratory director or designee and do not constitute medical advice.", "body");
   put("How to use it", "section");
+  put(`${EXPORTED_COPY_LINE} ${exportStampText(meta)} It holds one VeritaCheck® study: ${study.testName}, ${STUDY_TYPE_TITLE[study.studyType] || study.studyType}, dated ${study.date}.`, "body");
   put(`Summary lists the study and its headline statistics: as the report prints them, beside the same statistic worked out by a formula in this workbook. Data shows every point the study holds as entered, including any the laboratory excluded and the reason. Calculations lists the values the report used (after exclusions and the censoring policy) and, under them, a live Excel formula for each statistic.${Array.isArray(study._changeHistory) ? " Change history is the PDF's change history: who changed what and when, each save before signing with every field and data point it changed, before and after." : ""}`, "body");
-  put("Shaded cells hold live formulas: select one to see how the number is worked out. Each opens showing the value VeritaCheck reported, and Excel recalculates it on opening; the two agree to the precision the report prints. Cells in italics are values VeritaCheck worked out by a method with no single Excel formula (for example a weighted Deming or Passing-Bablok line, or the variance components of a nested ANOVA); the note beside or under each names the method. The sheets are protected so the record cannot be changed by accident; copy the cells you need into your own workbook to work with them.", "body");
+  put("Each sheet's main table has a filter on every column (the arrows in its heading row). On Summary and Calculations, shaded cells hold live formulas: select one to see how the number is worked out. Each opens showing the value VeritaCheck reported, and Excel recalculates it on opening; the two agree to the precision the report prints. Cells in italics are values VeritaCheck worked out by a method with no single Excel formula (for example a weighted Deming or Passing-Bablok line, or the variance components of a nested ANOVA); the note beside or under each names the method. A table with no formulas in it (the Data sheet's, the laboratory rules, the change history) alternates white and light blue rows for reading, and an excluded point reads in gray. The sheets are protected so the record cannot be changed by accident; the filters still work, and you can copy the cells you need into your own workbook to work with them.", "body");
   put("Source", "section");
   put(`VeritaCheck® study ${meta.studyId}, read from the laboratory's record at export time (${meta.exportedAtText}). The lab name and CLIA number come from the laboratory's account settings. The statistics are worked out by the same calculation the results page and the PDF use.`, "body");
   put("Coverage gaps", "section");
@@ -423,6 +464,8 @@ export async function buildStudyWorkbook(study: any, results: any, meta: StudyEx
     const ws = wb.addWorksheet(g.name);
     writeSheet(ws, g, widths);
     ws.views = [{ state: "frozen", xSplit: 1, ySplit: 1, topLeftCell: "B2", activeCell: "A1" }];
+    const filter = autoFilterRange(g);
+    if (filter) ws.autoFilter = filter;
     stampSheet(ws, `VeritaCheck® ${g.name}`);
     for (const c of Array.from(g.cells.values())) { if (c.kind === "calc") formulaCells++; if (c.kind === "value") valueCells++; }
   }

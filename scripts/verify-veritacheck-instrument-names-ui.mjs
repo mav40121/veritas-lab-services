@@ -79,7 +79,7 @@ await section("new study", async () => {
   await page.goto(`${BASE}/labs/${labId}/study/new`, { waitUntil: "networkidle" });
   await page.getByTestId("input-test-name").fill(NAME);
   await page.getByTestId("select-study-type").click();
-  await page.getByRole("option", { name: /^Calibration Verification \+ Correlation/ }).click();
+  await page.getByRole("option", { name: /^Calibration Verification (\/ Linearity )?\+ Correlation/ }).click();
   await page.waitForTimeout(300);
   await pick(page, 0, SN1);
   await pick(page, 1, SN2);

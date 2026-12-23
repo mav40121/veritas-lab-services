@@ -28,6 +28,8 @@ import { CoverageSummaryCard } from "@/components/CoverageSummaryCard";
 import { GettingStartedCard } from "@/components/GettingStartedCard";
 import { StaffMyWorkCard } from "@/components/StaffMyWorkCard";
 import { useIsStaffLogin } from "@/hooks/useStaffLogin";
+import { CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
+import { studyInstrumentsText } from "@shared/studyInstrumentNames";
 
 export default function Dashboard() {
   const labRoute = useLabRoute();
@@ -333,7 +335,7 @@ export default function Dashboard() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-sm truncate">{study.testName}</span>
                     <Badge variant="outline" className="text-xs shrink-0">
-                      {study.studyType === "cal_ver" ? "Calibration Verification (CLSI EP06)" : study.studyType === "cal_ver_correlation" ? "Calibration Verification + Correlation (CLSI EP06 + EP09)" : study.studyType === "precision" ? "Precision (EP15)" : study.studyType === "lot_to_lot" ? "Reagent Lot Verification (EP26)" : study.studyType === "pt_coag" ? "PT/Coag" : study.studyType === "qc_range" ? "QC Lot Verification (C24-Ed4)" : study.studyType === "multi_analyte_coag" ? "Multi-Analyte Lot Comparison" : study.studyType === "ref_interval" ? "Reference Range Verification" : study.studyType === "sensitivity" ? "Sensitivity (EP17-A2)" : study.studyType === "carryover" ? "Carryover (EP10-A3)" : study.studyType === "accuracy_bias" ? "Accuracy / Bias: Single Instrument vs Target (EP15-A3)" : study.studyType === "linearity" ? "Linearity (EP06)" : study.studyType === "reportable_range" ? "Reportable Range (CLIA §493.1255)" : study.studyType === "manual_diff" ? "Manual Differential (Rümke 95% CI, CLSI H20)" : study.studyType === "heparin_range" ? "Heparin Therapeutic Range (aPTT vs Anti-Xa)" : "Method Comparison: Multi-Instrument Correlation (EP09 + EP15-A3)"}
+                      {study.studyType === "cal_ver" ? "Calibration Verification (CLSI EP06)" : study.studyType === "cal_ver_correlation" ? CAL_VER_CORRELATION_TITLE : study.studyType === "precision" ? "Precision (EP15)" : study.studyType === "lot_to_lot" ? "Reagent Lot Verification (EP26)" : study.studyType === "pt_coag" ? "PT/Coag" : study.studyType === "qc_range" ? "QC Lot Verification (C24-Ed4)" : study.studyType === "multi_analyte_coag" ? "Multi-Analyte Lot Comparison" : study.studyType === "ref_interval" ? "Reference Range Verification" : study.studyType === "sensitivity" ? "Sensitivity (EP17-A2)" : study.studyType === "carryover" ? "Carryover (EP10-A3)" : study.studyType === "accuracy_bias" ? "Accuracy / Bias: Single Instrument vs Target (EP15-A3)" : study.studyType === "linearity" ? "Linearity (EP06)" : study.studyType === "reportable_range" ? "Reportable Range (CLIA §493.1255)" : study.studyType === "manual_diff" ? "Manual Differential (Rümke 95% CI, CLSI H20)" : study.studyType === "heparin_range" ? "Heparin Therapeutic Range (aPTT vs Anti-Xa)" : "Method Comparison: Multi-Instrument Correlation (EP09 + EP15-A3)"}
                     </Badge>
                     <span className={`text-xs font-semibold ${isDraft ? "text-amber-500" : study.status === "pass" ? "pass-badge" : "fail-badge"}`}>
                       {(study.status || "").toUpperCase()}
@@ -356,7 +358,7 @@ export default function Dashboard() {
                     ) : null}
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5 flex gap-3 flex-wrap">
-                    <span>{study.instrument || (isDraft ? "(no instrument yet)" : "-")}</span>
+                    <span>{studyInstrumentsText(study) || (isDraft ? "(no instrument yet)" : "-")}</span>
                     <span>·</span>
                     <span>{study.date}</span>
                     <span>·</span>

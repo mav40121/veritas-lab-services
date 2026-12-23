@@ -68,6 +68,8 @@ import { RunSchedulePanel } from "@/components/RunSchedulePanel";
 import { FileStack } from "lucide-react";
 // A study's analyzer columns: each says which analyzer it is, and no two share a name (data is keyed by it; 2026-12-23).
 import { analyzerColumnName, columnsForEdit, duplicateColumnName, nameTaken, uniqueColumnName } from "@shared/studyInstrumentNames";
+import { CAL_VER_CORRELATION_NAME, CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
+import { useSampleDataAllowed } from "@/hooks/useSampleDataAllowed";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
 // Retained for potential future use; VeritaCheck picker no longer renders this catalog.
@@ -235,6 +237,7 @@ export default function VeritaCheckPage() {
   // #84 Phase 3: running a study is VeritaCheck setup; a view-only login
   // (e.g. a Staff login) can open the page but not save or run.
   const studyReadOnly = useIsReadOnly("veritacheck");
+  const sampleDataOk = useSampleDataAllowed();
   const labRoute = useLabRoute();
   const [, navigate] = useLocation();
   const search = useSearch();
@@ -2549,7 +2552,7 @@ return (
                         <SelectContent>
                           <SelectItem value="cal_ver">Calibration Verification (CLSI EP06)</SelectItem>
                           <SelectItem value="method_comparison">Method Comparison: Multi-Instrument Correlation (CLSI EP09 + EP15-A3)</SelectItem>
-                          <SelectItem value="cal_ver_correlation">Calibration Verification + Correlation (CLSI EP06 + EP09)</SelectItem>
+                          <SelectItem value="cal_ver_correlation">{CAL_VER_CORRELATION_TITLE}</SelectItem>
                           <SelectItem value="precision">Precision Verification (CLSI EP15-A3)</SelectItem>
                           <SelectItem value="lot_to_lot">Reagent Lot Verification (CLSI EP26)</SelectItem>
                           <SelectItem value="pt_coag">PT/INR Geometric Mean Calculator (CLSI H47)</SelectItem>
@@ -4647,8 +4650,9 @@ return (
                 </CardContent>
               </Card>
               )}
-              <div className={`mt-4 flex items-center gap-3${studyType === "heparin_range" ? " hidden" : ""}`}>
-                <Button variant="outline" size="sm" onClick={() => {
+              {/* M2 (Michael 2026-12-23): the sample data only in the public demo and practice labs (client/src/lib/sampleData.ts). */}
+              {sampleDataOk && <div className={`mt-4 flex items-center gap-3${studyType === "heparin_range" ? " hidden" : ""}`} data-testid="sample-data-row">
+                <Button variant="outline" size="sm" data-testid="button-load-demo-data" onClick={() => {
                   setTestName("GC1 CREAT"); setAnalyst("SED"); setDate("2025-02-06");
                   // Creatinine preset (index 19): ±10% or ±0.2 mg/dL, dual-criterion (greater).
                   // Was previously setCliaPreset(0) which loaded ALT/SGPT (±15%) by mistake.
@@ -4670,7 +4674,7 @@ return (
                   <FlaskConical size={13} className="mr-1.5" />Load Demo Data
                 </Button>
                 <span className="text-xs text-muted-foreground">Demo Creatinine Data</span>
-              </div>
+              </div>}
             </TabsContent>
           </Tabs>
 
@@ -4683,9 +4687,9 @@ return (
             // The same minimum the Run Study button and the count below use (studyMinimums.ts, BUG-156).
             const minLevels = minFilledFor(studyType, precisionLevels);
             const unit = filledUnitFor(studyType);
-            const studyTypeLabel = studyType === "cal_ver" ? "Calibration Verification"
-              : studyType === "cal_ver_correlation" ? "Calibration Verification + Correlation"
-              : studyType === "method_comparison" ? "Method Comparison"
+            const studyTypeLabel = studyType === "cal_ver" ? "Calibration Verification / Linearity"
+              : studyType === "cal_ver_correlation" ? CAL_VER_CORRELATION_NAME
+              : studyType === "method_comparison" ? "Correlation / Method Comparison"
               : studyType === "precision" ? "Precision Verification"
               : studyType === "lot_to_lot" ? "Reagent Lot Verification"
               : studyType === "pt_coag" ? "PT/INR Geometric Mean Calculator"

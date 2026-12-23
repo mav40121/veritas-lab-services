@@ -41,7 +41,8 @@ function build(names: string[], teaFraction: number, teaIsPct: 0 | 1, unit: stri
 
 const a = build([FRED, BARNEY, WILMA], 4, 0, "mmol/L");
 const keyStats = a.page1.slice(a.page1.indexOf("Key Statistics Summary"), a.page1.indexOf("STUDY NARRATIVE") > 0 ? a.page1.indexOf("STUDY NARRATIVE") : undefined);
-check("1. page 1 names both comparison analyzers", a.page1.includes("(Barney)") && a.page1.includes("(Wilma)") && a.page1.includes("Wilma"), "");
+// M6 (2026-12-23): a name saved as "nickname, model" prints "nickname (model)", as on screen; it printed "model (nickname)".
+check("1. page 1 names both comparison analyzers, nickname first", a.page1.includes("Barney (Roche cobas 8000") && a.page1.includes("Wilma (Roche cobas 8000") && !a.page1.includes("(Barney)") && !a.page1.includes("(Wilma)"), "");
 const slopeB = (a.results.regression as any)[`${BARNEY} vs. Primary (Deming)`].slope, slopeW = (a.results.regression as any)[`${WILMA} vs. Primary (Deming)`].slope;
 check("2. page 1 key statistics have a row per comparison with its own Deming slope",
   keyStats.includes("Barney") && keyStats.includes("Wilma") && keyStats.includes(slopeB.toFixed(4)) && keyStats.includes(slopeW.toFixed(4)),

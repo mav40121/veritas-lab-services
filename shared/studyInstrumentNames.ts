@@ -7,9 +7,10 @@
 // and the study was graded as if both analyzers gave the same results.
 //
 // The rule, used by the page and checked again by the server on every save:
-//   - a picked analyzer's column says which analyzer it is: "nickname, model" when it has a nickname (the form the PDF's
-//     abbreviateInstrumentName reads), else "model (S/N serial)", else the model, and if that is still taken, the model with
-//     its map's name, then "#2", "#3"...;
+//   - a picked analyzer's column says which analyzer it is: "nickname (model, S/N serial)" when it has a nickname, else
+//     "model (S/N serial)", else the model, and if that is still taken, the model with its map's name, then "#2", "#3"...
+//     (coordinator 2026-12-23, M6: the nickname form was "nickname, model", which in any list joined with commas read as two
+//     analyzers; a name saved in that form is shown "nickname (model)" by readableInstrumentName and is never rewritten);
 //   - no two columns of a study share a name, compared without case or surrounding spaces (two keys that differ only there
 //     would print as the same analyzer).
 
@@ -27,9 +28,59 @@ export function analyzerBaseName(inst: AnalyzerForName): string {
   const model = String(inst.instrument_name ?? "").trim();
   const nick = String(inst.nickname ?? "").trim();
   const sn = String(inst.serial_number ?? "").trim();
-  if (nick) return `${nick}, ${model}`;
+  if (nick) return `${nick} (${model}${sn ? `, S/N ${sn}` : ""})`;
   if (sn) return `${model} (S/N ${sn})`;
   return model;
+}
+
+/** Where the first ", " outside parentheses starts, or -1. */
+function topLevelComma(s: string): number {
+  let depth = 0;
+  for (let i = 0; i < s.length - 1; i++) {
+    const c = s[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (c === "," && s[i + 1] === " " && depth === 0) return i;
+  }
+  return -1;
+}
+
+/** A name saved in the older "nickname, model" form, split; null for any other name. The nickname is 20 characters or fewer,
+ * the rule the PDF used to read it by. */
+function olderNicknameForm(name: string): { nickname: string; model: string } | null {
+  const s = String(name ?? "").trim();
+  const i = topLevelComma(s);
+  if (i <= 0) return null;
+  const nickname = s.slice(0, i).trim(), model = s.slice(i + 2).trim();
+  return nickname && model && nickname.length <= 20 ? { nickname, model } : null;
+}
+
+/** An analyzer's name as a list or a heading shows it: "nickname (model)" for a name saved in the older "nickname, model" form,
+ * so it never reads as two analyzers; any other name as it is. */
+export function readableInstrumentName(name: string): string {
+  const old = olderNicknameForm(name);
+  return old ? `${old.nickname} (${old.model})` : String(name ?? "").trim();
+}
+
+/** The short form a chart legend or a narrative names an analyzer by: an older "nickname, model" name's nickname; any other
+ * name (a model, "model (S/N ...)", "nickname (model, S/N ...)") as it is. */
+export function shortInstrumentName(name: string): string {
+  const old = olderNicknameForm(name);
+  return old ? old.nickname : String(name ?? "").trim();
+}
+
+/** Several analyzers on one line: each readable, separated by "; " so a name holding a comma never reads as two. */
+export function instrumentListText(names: readonly string[]): string {
+  return names.map((n) => readableInstrumentName(n)).filter(Boolean).join("; ");
+}
+
+/** A saved study's analyzers on one line: its instruments list when it has one, else its instrument field exactly as saved
+ * (that field can hold several names joined by ", ", so it is never read as one "nickname, model" name). */
+export function studyInstrumentsText(study: { instruments?: unknown; instrument?: unknown }): string {
+  let list: unknown = study?.instruments;
+  if (typeof list === "string") { try { list = JSON.parse(list || "[]"); } catch { list = []; } }
+  const names = Array.isArray(list) ? list.map((n) => String(n ?? "")).filter((n) => n.trim()) : [];
+  return names.length ? instrumentListText(names) : String(study?.instrument ?? "").trim();
 }
 
 /** Whether `name` is already one of `taken` (case and surrounding spaces aside). */

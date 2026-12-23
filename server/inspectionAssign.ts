@@ -26,6 +26,7 @@ import { readSignMailer } from "./policyReadSign";
 import { exportAllPlanBypass } from "./exportAllContext";
 import { assignablePeople, assignablePerson, type AssignablePerson } from "./assignablePeople";
 import { carriedPendingSql, ensureScanRows } from "./veritascanItems";
+import { CAL_VER_CORRELATION_NAME } from "@shared/studyTypeNames";
 
 const SCAN_ITEM_BY_ID = new Map<number, { id: number; domain: string; question: string }>((SCAN_ITEMS as any[]).map((i) => [Number(i.id), i]));
 export const scanItem = (id: unknown) => SCAN_ITEM_BY_ID.get(Number(id)) ?? null;
@@ -92,7 +93,7 @@ export function scanItemsAssignedEmail(o: { labId: number; labName: string; scan
 // ── The finding's study ─────────────────────────────────────────────────────
 
 const STUDY_NAMES: Record<string, string> = {
-  cal_ver: "Calibration Verification / Linearity", cal_ver_correlation: "Calibration Verification / Linearity and Correlation / Method Comparison",
+  cal_ver: "Calibration Verification / Linearity", cal_ver_correlation: CAL_VER_CORRELATION_NAME,
   method_comparison: "Correlation / Method Comparison", correlation: "Correlation / Method Comparison", precision: "Precision",
   ref_interval: "Reference Range Verification", pt_coag: "PT/INR Geometric Mean Calculator", lot_to_lot: "Reagent Lot Verification",
   qc_range: "QC Lot Verification", multi_analyte_coag: "Multi-Analyte Lot Comparison", carryover: "Carryover Verification",

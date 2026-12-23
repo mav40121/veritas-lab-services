@@ -17,6 +17,7 @@ import { authHeaders } from "@/lib/auth";
 import { BulkAddToSignoffGroup } from "@/components/BulkAddToSignoffGroup";
 import { OutsideRecordsDialog, VoidOutsideRecordDialog } from "@/components/OutsideRecordsDialog";
 import { ChevronLeft, ListChecks, GitCompare, Download, ArrowUpDown, Unlink, ClipboardCheck } from "lucide-react";
+import { CAL_VER_CORRELATION_NAME } from "@shared/studyTypeNames";
 
 type LinearityStatus = "covered" | "review" | "missing" | "exempt";
 type CalVerStatus = "missing" | "failed" | "completed_unsigned" | "review" | "exempt";
@@ -69,7 +70,7 @@ const UNMAPPED_TYPE_LABEL: Record<string, string> = {
   correlation: "Correlation / Method Comparison",
   cal_ver: "Calibration Verification / Linearity",
   linearity: "Calibration Verification / Linearity",
-  cal_ver_correlation: "Calibration Verification + Correlation",
+  cal_ver_correlation: CAL_VER_CORRELATION_NAME,
 };
 const unmappedTypeLabel = (t: string) => UNMAPPED_TYPE_LABEL[t] || t;
 

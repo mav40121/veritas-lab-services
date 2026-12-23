@@ -41,7 +41,7 @@ import { regressionModelToStore } from "@shared/regressionModel";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { refRangeEntered } from "@shared/refRangeEntered";
 import { classifyCriterion, criterionOf } from "@shared/studyCriterion";
-import { duplicateColumnName, instrumentNamesProblem } from "@shared/studyInstrumentNames";
+import { analyzerBaseName, duplicateColumnName, instrumentNamesProblem, readableInstrumentName, studyInstrumentsText } from "@shared/studyInstrumentNames";
 import { stockLevels } from "@shared/stockLevels";
 import { sanitizeTypeDetails, parseTypeDetails, FINDING_SOURCE_TYPES } from "@shared/findingTypes";
 import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, type MonitoringPlan } from "@shared/effectivenessMeasure";
@@ -1023,6 +1023,7 @@ import { registerExportAllRoutes, exportRowCounts } from "./exportAll";
 import { findBackfillItems, clearBackfillItems, summarizeByLab } from "./competencyBackfillCleanup";
 import { checkUploadForPhi, checkUploadedFileForPhi } from "./phiUploadCheck";
 import { noteUploadedVersionText } from "./policyVersionText";
+import { CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
 const VERITASCAN_ITEM_BY_ID: Record<number, any> = Object.fromEntries(
   VERITASCAN_SCAN_ITEMS.map((it: any) => [it.id, it])
 );
@@ -13010,7 +13011,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const studyTypeLabel = (st: string): string => {
       switch (st) {
         case "cal_ver": return "Calibration Verification (CLSI EP06)";
-        case "cal_ver_correlation": return "Calibration Verification + Correlation (CLSI EP06, EP09)";
+        case "cal_ver_correlation": return CAL_VER_CORRELATION_TITLE;
         case "method_comparison":
         case "correlation": return "Correlation / Method Comparison";
         case "precision": return "Precision (EP15)";
@@ -13202,19 +13203,25 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         row.getCell(3).value = s.testName || "";
         row.getCell(4).value = studyTypeLabel(s.studyType);
         // Resolve VeritaMap-linked instrument display for Excel
-        let excelInstrument = s.instrument || "";
+        // Every analyzer the study lists, each as its column is named ("nickname (model, S/N ...)", "model (S/N ...)"), "; "
+        // between them (M6, 2026-12-23: this cell named only the first analyzer, joined its parts with commas, and put the
+        // nickname after the model). A column linked to VeritaMap reads the map's analyzer; any other, its saved name.
+        let excelInstrument = studyInstrumentsText(s as any);
         if (s.instrumentMeta) {
           try {
             const meta = typeof s.instrumentMeta === "string" ? JSON.parse(s.instrumentMeta) : s.instrumentMeta;
-            const entry = meta["0"];
-            if (entry?.instrument_id) {
-              const row2 = ownMapInstrument((db as any).$client, { lab_id: exportActiveLabId, user_id: payload.userId }, entry.instrument_id);
-              const d = row2 || entry;
-              const parts: string[] = [];
-              if (d.nickname) { parts.push(`${d.instrument_name || d.model} (${d.nickname})`); } else { parts.push(d.instrument_name || d.model); }
-              if (d.serial_number) parts.push(`S/N ${d.serial_number}`);
-              excelInstrument = parts.join(", ");
+            let names: string[] = [];
+            try { const n = JSON.parse((s as any).instruments || "[]"); if (Array.isArray(n)) names = n.map(String); } catch { /* no list */ }
+            const count = Math.max(names.length, ...Object.keys(meta || {}).map((k) => Number(k) + 1).filter(Number.isFinite), 0);
+            const shown: string[] = [];
+            for (let i = 0; i < count; i++) {
+              const entry = meta?.[String(i)];
+              const row2 = entry?.instrument_id ? ownMapInstrument((db as any).$client, { lab_id: exportActiveLabId, user_id: payload.userId }, entry.instrument_id) : null;
+              const d = row2 || (entry?.instrument_id ? entry : null);
+              const name = d ? analyzerBaseName({ instrument_name: d.instrument_name || d.model || "", nickname: d.nickname, serial_number: d.serial_number }) : readableInstrumentName(names[i] || "");
+              if (name.trim()) shown.push(name);
             }
+            if (shown.length) excelInstrument = shown.join("; ");
           } catch {}
         }
         row.getCell(5).value = excelInstrument;
