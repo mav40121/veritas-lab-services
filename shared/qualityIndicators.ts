@@ -55,6 +55,24 @@ export interface OrgIndicatorVersion {
   direction: Direction;
   frequency: OrgFrequency;
   department: string;
+  /**
+   * Laboratories may enter the value itself (the percent, the rate or the ratio) instead of the numerator and denominator, for an
+   * LIS that gives no counts (Lifepoint, Johnson 2026-12-23). 1 or true allows it; a count never takes it (its one number is the
+   * value already). Stored as entered and marked; nothing is worked back into counts.
+   */
+  direct_entry?: boolean | number | null;
+}
+
+/** Whether this version lets a laboratory enter the value itself. */
+export const directEntryAllowed = (v: Pick<OrgIndicatorVersion, "kind" | "direct_entry"> | null | undefined): boolean =>
+  !!v && v.kind !== "count" && (v.direct_entry === true || Number(v.direct_entry) === 1);
+
+/** The highest value an entered value may take: a percent can't pass 100. */
+export function directValueProblem(kind: OrgIndicatorKind, value: number | null): string | null {
+  if (value == null || !Number.isFinite(value)) return kind === "percent" ? "Enter the percent, 0 to 100." : "Enter the value, 0 or more.";
+  if (value < 0) return kind === "percent" ? "Enter the percent, 0 to 100." : "Enter the value, 0 or more.";
+  if (kind === "percent" && value > 100) return "A percent can't be more than 100.";
+  return null;
 }
 
 export const monthKey = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}`;
@@ -186,7 +204,14 @@ export interface OrgEntry {
   target: number | null;
   direction: string | null;
   target_yellow?: number | null;
+  /** "direct": the laboratory entered the value itself (value), with no numerator or denominator. Absent or "counts": counted. */
+  mode?: "counts" | "direct" | null;
+  value?: number | null;
 }
+
+const isDirect = (e: OrgEntry) => e.mode === "direct";
+/** An entry's own value: the one entered, or the one its numerator and denominator make. */
+export const entryValue = (e: OrgEntry): number | null => (isDirect(e) ? (e.value != null && Number.isFinite(e.value) ? e.value : null) : e.kind ? orgValue(e.kind, e.numerator, e.denominator) : null);
 
 export interface PeriodResult {
   /** "no_entry": nothing was entered, so there is no value, and it counts as neither met nor missed. */
@@ -206,23 +231,43 @@ export interface PeriodResult {
   target_yellow?: number | null;
   /** Why there is no value or no met or missed, in words. */
   note: string | null;
+  /** "sum": numerators and denominators added (or one entry's counts). "average": at least one entry was the value itself. */
+  basis?: "sum" | "average";
+  /** How many of the entries were the value itself. */
+  direct?: number;
+  /** How the value was arrived at when it isn't a plain sum, in words. */
+  basis_note?: string | null;
 }
 
 export const TARGET_CHANGED = "The target changed during the period.";
 
-/** A laboratory's number for a period: the sum of numerators over the sum of denominators, never an average of percents. */
+/**
+ * A laboratory's number for a period: the sum of numerators over the sum of denominators, never an average of percents. When any
+ * month was entered as the value itself (an indicator that allows it), there are no counts to add, so the period's value is the
+ * average of its months' values, and basis_note says so; months entered as counts count with the value their counts make.
+ */
 export function rollPeriod(entries: OrgEntry[], expected: number): PeriodResult {
-  const got = entries.filter((e) => e.kind != null && e.numerator != null && (e.kind === "count" || e.denominator != null));
-  const empty: PeriodResult = { state: "no_entry", entered: 0, expected, value: null, numerator: null, denominator: null, kind: null, unit: null, target: null, direction: null, met: null, note: null };
+  const got = entries.filter((e) => e.kind != null && (isDirect(e) ? entryValue(e) != null : e.numerator != null && (e.kind === "count" || e.denominator != null)));
+  const empty: PeriodResult = { state: "no_entry", entered: 0, expected, value: null, numerator: null, denominator: null, kind: null, unit: null, target: null, direction: null, met: null, note: null, basis: "sum", direct: 0, basis_note: null };
   if (!got.length) return empty;
   const kinds = new Set(got.map((e) => `${e.kind}|${e.unit ?? ""}`));
   if (kinds.size > 1) return { ...empty, state: "entered", entered: got.length, note: "The kind of indicator changed during the period, so its months aren't added together." };
   const kind = got[0].kind as OrgIndicatorKind;
-  const numerator = got.reduce((s, e) => s + (e.numerator as number), 0);
-  const denominator = kind === "count" ? null : got.reduce((s, e) => s + (e.denominator as number), 0);
-  const value = orgValue(kind, numerator, denominator);
+  const direct = got.filter(isDirect).length;
+  let value: number | null, numerator: number | null, denominator: number | null, basis_note: string | null = null;
+  if (direct > 0) {
+    const vals = got.map(entryValue) as number[];
+    value = vals.reduce((s, x) => s + x, 0) / vals.length;
+    numerator = null; denominator = null;
+    basis_note = got.length === 1 ? "Entered as the value itself."
+      : `Average of ${got.length} months' values, not a total: ${direct} entered as the value itself${got.length - direct ? `, ${got.length - direct} as counts` : ""}.`;
+  } else {
+    numerator = got.reduce((s, e) => s + (e.numerator as number), 0);
+    denominator = kind === "count" ? null : got.reduce((s, e) => s + (e.denominator as number), 0);
+    value = orgValue(kind, numerator, denominator);
+  }
   const targets = new Set(got.map((e) => `${e.target ?? ""}|${e.direction ?? ""}|${e.target_yellow ?? ""}`));
-  const base = { state: "entered" as const, entered: got.length, expected, value, numerator, denominator, kind, unit: got[0].unit };
+  const base = { state: "entered" as const, entered: got.length, expected, value, numerator, denominator, kind, unit: got[0].unit, basis: (direct > 0 ? "average" : "sum") as "sum" | "average", direct, basis_note };
   if (targets.size > 1) return { ...base, target: null, direction: null, met: null, note: TARGET_CHANGED };
   const { target, direction } = got[0];
   if (target == null) return { ...base, target: null, direction, met: null, note: "No target set." };
@@ -231,19 +276,38 @@ export function rollPeriod(entries: OrgEntry[], expected: number): PeriodResult 
   return { ...base, target, direction, target_yellow, met: targetMet(value, target, direction), band: bandOf(value, target, target_yellow, direction), note: null };
 }
 
-export interface TotalResult { shown: boolean; reason: string | null; labs_counted: number; value: number | null; numerator: number | null; denominator: number | null; unit: string | null }
+export interface TotalResult {
+  shown: boolean; reason: string | null; labs_counted: number; value: number | null; numerator: number | null; denominator: number | null; unit: string | null;
+  /** "sum" when every laboratory's period is counts; "average" when any laboratory entered the value itself. */
+  basis?: "sum" | "average";
+  /** For an average: how it was made, in words. */
+  note?: string | null;
+}
 
-/** Across laboratories: sums only, and only when every laboratory counted entered the same kind of indicator. */
+/**
+ * Across laboratories: sums only, and only when every laboratory counted entered the same kind of indicator. When any laboratory
+ * entered the value itself, there is nothing to add, so the total is the average of the laboratories' values and says so; it is
+ * never mixed in silently.
+ */
 export function totalAcross(rows: PeriodResult[]): TotalResult {
-  const none: TotalResult = { shown: false, reason: null, labs_counted: 0, value: null, numerator: null, denominator: null, unit: null };
+  const none: TotalResult = { shown: false, reason: null, labs_counted: 0, value: null, numerator: null, denominator: null, unit: null, basis: "sum", note: null };
   const entered = rows.filter((r) => r.state === "entered");
   if (!entered.length) return { ...none, reason: "No entries in this period." };
   if (entered.some((r) => r.kind == null)) return { ...none, labs_counted: entered.length, reason: "Not totaled: the kind of indicator changed during the period in at least one laboratory." };
   if (new Set(entered.map((r) => `${r.kind}|${r.unit ?? ""}`)).size > 1) return { ...none, labs_counted: entered.length, reason: "Not totaled: the laboratories entered different kinds of indicator." };
   const kind = entered[0].kind as OrgIndicatorKind;
+  const averaged = entered.filter((r) => r.basis === "average");
+  if (averaged.length) {
+    const withValue = entered.filter((r) => r.value != null);
+    if (!withValue.length) return { ...none, labs_counted: entered.length, reason: "Not totaled: no laboratory's value could be worked out." };
+    const value = withValue.reduce((s, r) => s + (r.value as number), 0) / withValue.length;
+    const counted = withValue.length - averaged.filter((r) => r.value != null).length;
+    const note = `Average of ${withValue.length} ${withValue.length === 1 ? "laboratory's value" : "laboratories' values"}, not a total: ${averaged.length} entered the value itself, ${counted} entered counts.`;
+    return { shown: true, reason: null, labs_counted: entered.length, value, numerator: null, denominator: null, unit: entered[0].unit, basis: "average", note };
+  }
   const numerator = entered.reduce((s, r) => s + (r.numerator as number), 0);
   const denominator = kind === "count" ? null : entered.reduce((s, r) => s + (r.denominator as number), 0);
-  return { shown: true, reason: null, labs_counted: entered.length, value: orgValue(kind, numerator, denominator), numerator, denominator, unit: entered[0].unit };
+  return { shown: true, reason: null, labs_counted: entered.length, value: orgValue(kind, numerator, denominator), numerator, denominator, unit: entered[0].unit, basis: "sum", note: null };
 }
 
 /** The words a report prints for met, missed and neither. */

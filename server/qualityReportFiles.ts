@@ -7,7 +7,7 @@
 import { getBrowser } from "./pdfReport";
 import { stampPdfAuthor } from "./pdfMeta";
 import { setPdfContent } from "./pdfContent";
-import type { SystemReport, SystemReportIndicator } from "./orgQuality";
+import type { SystemReport, SystemReportIndicator, SystemReportRow } from "./orgQuality";
 import type { LabReport, LabReportRow } from "./labQualityReport";
 import { MONTH_SHORT, ORG_FREQUENCY_LABEL, ORG_KIND_LABEL, monthKey, trimNumber, valueText, type OrgFrequency, type OrgIndicatorKind } from "@shared/qualityIndicators";
 import { aboutRowHeight } from "./excelAboutRow";
@@ -75,11 +75,13 @@ const changeText = (i: SystemReportIndicator) => i.changes.map((c) => `The defin
 const kindLine = (i: SystemReportIndicator) => `${ORG_KIND_LABEL[i.kind as OrgIndicatorKind] ?? i.kind}. Entered ${ORG_FREQUENCY_LABEL[i.frequency as OrgFrequency]?.toLowerCase() ?? i.frequency}.`;
 const numLine = (i: SystemReportIndicator) => i.kind === "count" ? `Counts: ${i.numerator_text ?? ""}` : `Numerator: ${i.numerator_text ?? ""}. Denominator: ${i.denominator_text ?? ""}`;
 export const totalText = (i: SystemReportIndicator): string =>
-  i.total.shown ? `${valueText(i.total.value, i.total.unit)}` : i.total.reason ?? "";
+  i.total.shown ? `${valueText(i.total.value, i.total.unit)}${i.total.basis === "average" ? " (average)" : ""}` : i.total.reason ?? "";
+/** A laboratory's note in the report: why it isn't judged, then how its value was made when it isn't a plain sum. */
+const rowNote = (x: SystemReportRow) => [x.result.note, x.result.basis_note].filter(Boolean).join(" ");
 
 // ── Across an organization's laboratories ────────────────────────────────────
 
-export const SYSTEM_REPORT_NOTE = "Totals add up numerators and denominators; percents are never averaged. A laboratory with no entry is shown as No entry and counts as neither met nor missed. Targets are the organization's own. Watch: past the target, within the organization's yellow band.";
+export const SYSTEM_REPORT_NOTE = "Totals add up numerators and denominators. Where a laboratory entered the value itself instead of counts, there is nothing to add, so the total is the average of the laboratories' values and says so. A laboratory with no entry is shown as No entry and counts as neither met nor missed. Targets are the organization's own. Watch: past the target, within the organization's yellow band.";
 
 const cols = (widths: number[]) => widths.map((w) => `<col style="width:${w}%">`).join("");
 const SYSTEM_COLUMNS = cols([25, 9, 10, 11, 14, 8, 7, 16]);
@@ -90,8 +92,8 @@ export function systemReportHTML(r: SystemReport): string {
     <table${i.rows.length <= 12 ? ` class="keep"` : ""}><colgroup>${SYSTEM_COLUMNS}</colgroup><thead><tr><th class="cap" colspan="8">${esc(i.name)} <span class="muted">(${esc(i.department)})</span></th></tr>
     <tr><th>Laboratory</th><th class="r">${i.kind === "count" ? "Count" : "Numerator"}</th><th class="r">Denominator</th><th class="r">Value</th><th>Target</th><th>Result</th><th class="c">Entries</th><th>Note</th></tr></thead><tbody>
     <tr class="def"><td colspan="8">${i.definition ? `${esc(i.definition)} ` : ""}${esc(numLine(i))}. ${esc(kindLine(i))}${i.changes.length ? ` <b>${esc(changeText(i))}</b>` : ""}</td></tr>
-    ${i.rows.map((x, k) => `<tr${k % 2 ? ` class="alt"` : ""}><td>${esc(x.lab_name)}${x.off_since ? ` <span class="note">off since ${esc(x.off_since)}</span>` : ""}</td><td class="r">${n(x.result.numerator)}</td><td class="r">${n(x.result.denominator)}</td><td class="r">${x.result.state === "no_entry" ? `<span class="muted">No entry</span>` : esc(valueText(x.result.value, x.result.unit))}</td><td>${esc(x.target_text)}</td><td style="font-weight:700;color:${resultColor(x.result_text)}">${esc(x.result_text)}</td><td class="c">${x.result.entered} of ${x.result.expected}</td><td class="note">${esc(x.result.note ?? "")}</td></tr>`).join("")}
-    <tr class="total"><td>Total, ${i.total.labs_counted} of ${i.rows.length} ${i.rows.length === 1 ? "laboratory" : "laboratories"} with an entry</td>${i.total.shown ? `<td class="r">${n(i.total.numerator)}</td><td class="r">${n(i.total.denominator)}</td><td class="r">${esc(valueText(i.total.value, i.total.unit))}</td><td colspan="4"></td>` : `<td colspan="7">${esc(i.total.reason ?? "")}</td>`}</tr>
+    ${i.rows.map((x, k) => `<tr${k % 2 ? ` class="alt"` : ""}><td>${esc(x.lab_name)}${x.off_since ? ` <span class="note">off since ${esc(x.off_since)}</span>` : ""}</td><td class="r">${n(x.result.numerator)}</td><td class="r">${n(x.result.denominator)}</td><td class="r">${x.result.state === "no_entry" ? `<span class="muted">No entry</span>` : esc(valueText(x.result.value, x.result.unit))}</td><td>${esc(x.target_text)}</td><td style="font-weight:700;color:${resultColor(x.result_text)}">${esc(x.result_text)}</td><td class="c">${x.result.entered} of ${x.result.expected}</td><td class="note">${esc(rowNote(x))}</td></tr>`).join("")}
+    <tr class="total"><td>Total, ${i.total.labs_counted} of ${i.rows.length} ${i.rows.length === 1 ? "laboratory" : "laboratories"} with an entry</td>${i.total.shown ? `<td class="r">${n(i.total.numerator)}</td><td class="r">${n(i.total.denominator)}</td><td class="r">${esc(totalText(i))}</td><td colspan="4" class="note">${esc(i.total.note ?? "")}</td>` : `<td colspan="7">${esc(i.total.reason ?? "")}</td>`}</tr>
     </tbody></table>`).join("");
   return doc(`
     <div class="bar"><h1>Quality Indicators Across Laboratories</h1><div>Prepared for: ${esc(r.organization.name)}, ${r.labs.length} ${r.labs.length === 1 ? "laboratory" : "laboratories"}</div></div>
@@ -107,7 +109,7 @@ export const systemReportFilename = (r: SystemReport, ext: "pdf" | "xlsx") => `V
 
 // ── One laboratory ──────────────────────────────────────────────────────────
 
-export const LAB_REPORT_NOTE = "Met: within the target. Watch: outside the target, within the laboratory's yellow threshold. Missed: beyond it. No entry: nothing was entered that month; it counts as neither met nor missed. Not judged: no single target applies. A period total is shown only for an indicator entered as a numerator and a denominator; values entered alone are listed by month and not averaged. Targets are the laboratory's own.";
+export const LAB_REPORT_NOTE = "Met: within the target. Watch: outside the target, within the laboratory's yellow threshold. Missed: beyond it. No entry: nothing was entered that month; it counts as neither met nor missed. Not judged: no single target applies. A period total is shown only for an indicator entered as a numerator and a denominator; values entered alone are listed by month and not averaged, except an organization's indicator whose months were entered as the value itself, whose period is the average of its months and says so. Targets are the laboratory's own.";
 /** The month columns of a quarter or a year say it in a letter as well as a color, so a black and white print reads the same. */
 export const LAB_REPORT_KEY = "Month columns: W after a number is Watch, M is Missed. A number with no letter met its target, or has no target set.";
 export const STATUS_LETTER: Record<string, string> = { yellow: "W", red: "M" };
@@ -133,7 +135,7 @@ export function labReportHTML(r: LabReport): string {
     const tr = `<tr${k % 2 ? ` class="alt"` : ""}>`;
     if (month) {
       const m = x.months[0];
-      const notes = [m.notes, m.root_cause ? `Root cause: ${m.root_cause}` : "", m.corrective_action ? `Corrective action: ${m.corrective_action}` : "", m.findings.length ? `Linked: ${m.findings.map((f) => f.label).join("; ")}` : ""].filter(Boolean);
+      const notes = [m.entered_as_value ? "Entered as the value itself." : "", m.notes, m.root_cause ? `Root cause: ${m.root_cause}` : "", m.corrective_action ? `Corrective action: ${m.corrective_action}` : "", m.findings.length ? `Linked: ${m.findings.map((f) => f.label).join("; ")}` : ""].filter(Boolean);
       return `${tr}<td>${rowName(x)}</td><td>${esc(x.target_text)}</td><td class="r">${m.value == null ? `<span class="muted">No entry</span>` : esc(m.value_text)}</td><td class="r">${n(m.numerator)}</td><td class="r">${n(m.denominator ?? m.volume)}</td><td style="font-weight:700;color:${resultColor(x.result_text)}">${esc(x.result_text)}</td><td class="note" style="color:${TEXT}">${notes.map(esc).join("<br>")}</td></tr>`;
     }
     return `${tr}<td>${rowName(x)}</td><td>${esc(x.target_text)}</td>${x.months.map(monthCell).join("")}<td class="r"><b>${esc(x.period_text)}</b></td><td style="font-weight:700;color:${resultColor(x.result_text)}">${esc(x.result_text)}</td></tr>`;
@@ -239,12 +241,12 @@ export function systemReportExcel(r: SystemReport): Promise<Buffer> {
       {
         name: "By laboratory", freeze: 2, resultColumn: 10,
         columns: [{ header: "Indicator", width: 34 }, { header: "Laboratory", width: 30 }, { header: "CLIA", width: 14 }, { header: "Department", width: 20 }, { header: "Numerator or count", width: 13, align: "right" }, { header: "Denominator", width: 13, align: "right" }, { header: "Value", width: 11, align: "right" }, { header: "Unit", width: 11 }, { header: "Target", width: 20 }, { header: "Result", width: 12, align: "center" }, { header: "Entries", width: 10, align: "center" }, { header: "Expected entries", width: 11, align: "center" }, { header: "Note", width: 40 }],
-        rows: r.indicators.flatMap((i) => i.rows.map((x) => [i.name, x.lab_name, x.clia_number ?? "Not on file", i.department, x.result.numerator, x.result.denominator, round(x.result.value), x.result.unit ?? i.unit, x.target_text, x.result_text, x.result.entered, x.result.expected, [x.off_since ? `Off since ${x.off_since}.` : "", x.result.note ?? ""].filter(Boolean).join(" ") || null])),
+        rows: r.indicators.flatMap((i) => i.rows.map((x) => [i.name, x.lab_name, x.clia_number ?? "Not on file", i.department, x.result.numerator, x.result.denominator, round(x.result.value), x.result.unit ?? i.unit, x.target_text, x.result_text, x.result.entered, x.result.expected, [x.off_since ? `Off since ${x.off_since}.` : "", rowNote(x)].filter(Boolean).join(" ") || null])),
       },
       {
         name: "Totals", freeze: 1,
         columns: [{ header: "Indicator", width: 34 }, { header: "Department", width: 20 }, { header: "Laboratories turned on", width: 13, align: "center" }, { header: "Laboratories with an entry", width: 14, align: "center" }, { header: "Numerator or count", width: 13, align: "right" }, { header: "Denominator", width: 13, align: "right" }, { header: "Total", width: 11, align: "right" }, { header: "Unit", width: 11 }, { header: "Note", width: 52 }],
-        rows: r.indicators.map((i) => [i.name, i.department, i.labs_on, i.total.labs_counted, i.total.numerator, i.total.denominator, round(i.total.value), i.total.shown ? i.total.unit : null, i.total.reason]),
+        rows: r.indicators.map((i) => [i.name, i.department, i.labs_on, i.total.labs_counted, i.total.numerator, i.total.denominator, round(i.total.value), i.total.shown ? i.total.unit : null, i.total.reason ?? i.total.note ?? null]),
       },
       {
         name: "Definitions", freeze: 1,
@@ -271,7 +273,7 @@ export function labReportExcel(r: LabReport): Promise<Buffer> {
       {
         name: "Indicators", freeze: 1, resultColumn: 8,
         columns: [{ header: "Indicator", width: 36 }, { header: "Department", width: 22 }, { header: "Belongs to", width: 26 }, { header: "Unit", width: 10 }, { header: "Target", width: 20 }, { header: "Numerator or count", width: 13, align: "right" }, { header: "Denominator", width: 13, align: "right" }, { header: "Result", width: 14, align: "center" }, { header: "Period total", width: 13, align: "right" }, { header: "Months entered", width: 11, align: "center" }, { header: "Months met", width: 11, align: "center" }, { header: "Note", width: 40 }],
-        rows: all.map(({ s, d, x }) => [x.name, d.name, s.account_wide ? s.title : x.organization ? `Organization: ${x.organization}` : "This laboratory", x.unit || null, x.target_text, x.period?.numerator ?? null, x.period?.denominator ?? null, x.result_text, round(x.period?.value ?? null), x.entered, x.met, [x.off_since ? `Turned off ${x.off_since}.` : "", x.period?.note ?? ""].filter(Boolean).join(" ") || null]),
+        rows: all.map(({ s, d, x }) => [x.name, d.name, s.account_wide ? s.title : x.organization ? `Organization: ${x.organization}` : "This laboratory", x.unit || null, x.target_text, x.period?.numerator ?? null, x.period?.denominator ?? null, x.result_text, round(x.period?.value ?? null), x.entered, x.met, [x.off_since ? `Turned off ${x.off_since}.` : "", x.period?.note ?? "", x.period?.basis === "average" ? x.period?.basis_note ?? "" : ""].filter(Boolean).join(" ") || null]),
       },
       {
         name: "Months", freeze: 2, resultColumn: 9,

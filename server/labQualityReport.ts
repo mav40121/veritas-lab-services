@@ -20,7 +20,7 @@ import { ACCOUNT_WIDE_LABEL, TARGET_CHANGED, entryMonths, expectedEntries, indic
 
 const sqliteOf = () => (db as any).$client;
 
-export interface LabReportMonth { month: number; value: number | null; value_text: string; volume: number | null; numerator: number | null; denominator: number | null; status: "green" | "yellow" | "red" | null; due: boolean; notes: string | null; root_cause: string | null; corrective_action: string | null; findings: FindingLink[] }
+export interface LabReportMonth { month: number; /** An organization indicator month entered as the value itself, not counts. */ entered_as_value?: boolean; value: number | null; value_text: string; volume: number | null; numerator: number | null; denominator: number | null; status: "green" | "yellow" | "red" | null; due: boolean; notes: string | null; root_cause: string | null; corrective_action: string | null; findings: FindingLink[] }
 export interface LabReportRow {
   metric_id: number; name: string; unit: string; target_text: string; organization: string | null; off_since: string | null; inactive: boolean;
   months: LabReportMonth[]; entered: number; expected: number; met: number; judged: number;
@@ -53,7 +53,7 @@ export function buildLabReport(sqlite: any, view: QaLabView, lab: { id: number; 
     const months: LabReportMonth[] = period.months.map((month) => {
       const e = own.find((x) => x.month === month);
       return {
-        month, value: e?.value ?? null, value_text: e?.value == null ? "" : valueText(e.value, isOrg ? e.entry_unit : m.unit === "%" ? "%" : null), volume: e?.volume ?? null, numerator: e?.numerator ?? null, denominator: e?.denominator ?? null,
+        month, entered_as_value: e?.entry_mode === "direct", value: e?.value ?? null, value_text: e?.value == null ? "" : valueText(e.value, isOrg ? e.entry_unit : m.unit === "%" ? "%" : null), volume: e?.volume ?? null, numerator: e?.numerator ?? null, denominator: e?.denominator ?? null,
         status: e ? entryStatus(m, e) : null, due: due.has(month), notes: e?.notes ?? null, root_cause: e?.root_cause ?? null, corrective_action: e?.corrective_action ?? null, findings: e ? links.get(Number(e.id)) ?? [] : [],
       };
     });
@@ -80,7 +80,7 @@ export function buildLabReport(sqlite: any, view: QaLabView, lab: { id: number; 
     group.rows.push({
       metric_id: m.id, name: v?.name ?? m.name, unit: v ? orgUnit(v.kind, v.unit) : m.unit ?? "", target_text, organization: isOrg ? m.org.organization_name ?? "Organization" : null,
       off_since: offSince, inactive: !m.active, months, entered, expected, met, judged,
-      period: roll, period_text: roll && roll.value != null ? valueText(roll.value, roll.unit) : "", result_text,
+      period: roll, period_text: roll && roll.value != null ? `${valueText(roll.value, roll.unit)}${roll.basis === "average" && roll.entered > 1 ? " avg" : ""}` : "", result_text,
     });
     indicators++;
     if (entered) withEntries++;

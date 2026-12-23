@@ -32,7 +32,7 @@ import { registerLabQualityReportRoutes } from "./labQualityReport";
 import { registerQualityFindingRoutes } from "./qualityFindings";
 import { CORE_BY_KEY, checkCoreEntry } from "@shared/qualityCoreSet";
 import { addCoreSetToLab, coreSetStatus, ensureCoreSetForNewLab } from "./qualityCoreSetStore";
-import { ACCOUNT_WIDE_LABEL, entryMonths, indicatorStatus, monthKey, orgValue, rollPeriod, targetMet, versionForMonth, orgUnit, type OrgIndicatorKind, bandOf } from "@shared/qualityIndicators";
+import { ACCOUNT_WIDE_LABEL, entryMonths, indicatorStatus, monthKey, orgValue, rollPeriod, targetMet, versionForMonth, orgUnit, type OrgIndicatorKind, bandOf, directEntryAllowed, directValueProblem } from "@shared/qualityIndicators";
 
 export const QA_LAB_BASE = "/api/labs/:labId/veritaqa/pi";
 const sqliteOf = () => (db as any).$client;
@@ -373,7 +373,7 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
       if (!row) return res.status(404).json({ error: "Metric not found" });
       try {
         const metric = withOrgDefinition(row, orgMetricStates(sqlite, [row]).get(Number(row.id)), labToday().slice(0, 7));
-        const entries = sqlite.prepare("SELECT year, month, value, volume, notes, numerator, denominator, entry_kind, entry_unit, target_value, target_direction FROM pi_entries WHERE metric_id = ? AND year = ? ORDER BY month ASC").all(row.id, year) as any[];
+        const entries = sqlite.prepare("SELECT year, month, value, volume, notes, numerator, denominator, entry_mode, entry_kind, entry_unit, target_value, target_direction FROM pi_entries WHERE metric_id = ? AND year = ? ORDER BY month ASC").all(row.id, year) as any[];
         const dept = sqlite.prepare("SELECT name FROM pi_departments WHERE id = ?").get(row.department_id) as any;
         const labId = req.scope?.labId ? Number(req.scope.labId) : null;
         const labRow: any = labId != null
@@ -398,7 +398,7 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
 
     // POST an entry (metric_id + year + month unique). The metric must be one this person reaches before anything is written
     // (audit #1, 2026-07-12; tests/integration/veritaqa-by-lab.test.ts section 4).
-    const ENTRY_FIELDS = ["value", "volume", "notes", "numerator", "denominator"];
+    const ENTRY_FIELDS = ["value", "volume", "notes", "numerator", "denominator", "entry_mode"];
     app.post(`${base}/entries`, ...edit, (req: any, res: any) => {
       const sqlite = sqliteOf(), v = viewOf(req), b = req.body || {};
       if (!b.metric_id || !b.year || !b.month) return res.status(400).json({ error: "metric_id, year, and month are required" });
@@ -406,7 +406,7 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
       if (!metric) return res.status(404).json({ error: "Metric not found" });
       if (!mayEdit(req, v, metric)) return editRefused(res);
       const before = sqlite.prepare("SELECT * FROM pi_entries WHERE metric_id = ? AND year = ? AND month = ?").get(metric.id, b.year, b.month) as any;
-      const row: any = { value: b.value ?? null, volume: b.volume ?? null, notes: b.notes ?? null, numerator: null, denominator: null, entry_kind: null, entry_unit: null, target_value: null, target_direction: null, target_yellow: null, org_version: null };
+      const row: any = { value: b.value ?? null, volume: b.volume ?? null, notes: b.notes ?? null, numerator: null, denominator: null, entry_mode: null, entry_kind: null, entry_unit: null, target_value: null, target_direction: null, target_yellow: null, org_version: null };
       if (metric.org_indicator_id != null) {
         const refused = orgEntry(sqlite, metric, before, b, row);
         if (refused) return res.status(refused.status).json({ error: refused.error, code: refused.code });
@@ -421,10 +421,10 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
       const now = new Date().toISOString();
       try {
         sqlite.prepare(`
-          INSERT INTO pi_entries (metric_id, account_id, lab_id, year, month, value, volume, notes, numerator, denominator, entry_kind, entry_unit, target_value, target_direction, target_yellow, org_version, created_at, updated_at)
-          VALUES (@metric_id, @account_id, @lab_id, @year, @month, @value, @volume, @notes, @numerator, @denominator, @entry_kind, @entry_unit, @target_value, @target_direction, @target_yellow, @org_version, @now, @now)
+          INSERT INTO pi_entries (metric_id, account_id, lab_id, year, month, value, volume, notes, numerator, denominator, entry_mode, entry_kind, entry_unit, target_value, target_direction, target_yellow, org_version, created_at, updated_at)
+          VALUES (@metric_id, @account_id, @lab_id, @year, @month, @value, @volume, @notes, @numerator, @denominator, @entry_mode, @entry_kind, @entry_unit, @target_value, @target_direction, @target_yellow, @org_version, @now, @now)
           ON CONFLICT(metric_id, year, month) DO UPDATE SET
-            value = excluded.value, volume = excluded.volume, notes = excluded.notes, numerator = excluded.numerator, denominator = excluded.denominator,
+            value = excluded.value, volume = excluded.volume, notes = excluded.notes, numerator = excluded.numerator, denominator = excluded.denominator, entry_mode = excluded.entry_mode,
             entry_kind = excluded.entry_kind, entry_unit = excluded.entry_unit, target_value = excluded.target_value, target_direction = excluded.target_direction, target_yellow = excluded.target_yellow, org_version = excluded.org_version,
             updated_at = excluded.updated_at
         `).run({ ...row, metric_id: metric.id, account_id: metric.account_id, lab_id: metric.lab_id ?? null, year: b.year, month: b.month, now });
@@ -682,7 +682,9 @@ const pickPlan = (plans: any[], scope: unknown): any | null =>
 
 /**
  * An organization's indicator takes a numerator and a denominator (a count takes only its count), and keeps the kind and target
- * in force when it was entered: the version for the entry's own month, taken once. A later correction keeps them.
+ * in force when it was entered: the version for the entry's own month, taken once. A later correction keeps them. Where the
+ * version for that month allows it (directEntryAllowed), the laboratory may send direct_value, the value itself, instead: it is
+ * stored as entered with entry_mode 'direct' and no numerator or denominator; nothing is worked back into counts.
  */
 function orgEntry(sqlite: any, metric: any, before: any, b: any, row: any): { status: number; code: string; error: string } | null {
   const state = orgMetricStates(sqlite, [metric]).get(Number(metric.id));
@@ -694,6 +696,23 @@ function orgEntry(sqlite: any, metric: any, before: any, b: any, row: any): { st
   const kind = (before?.entry_kind ?? v.kind) as OrgIndicatorKind;
   if (!before && !entryMonths(v.frequency).includes(month)) return { status: 400, code: "WRONG_MONTH", error: v.frequency === "yearly" ? "This indicator is entered once a year, in December." : "This indicator is entered once a quarter, in March, June, September and December." };
   const num = (x: unknown) => (x == null || x === "" ? null : Number(x));
+  const keepTarget = () => {
+    row.entry_kind = kind;
+    row.entry_unit = before?.entry_kind ? before.entry_unit : orgUnit(v.kind, v.unit);
+    row.target_value = before?.entry_kind ? before.target_value : v.target;
+    row.target_direction = before?.entry_kind ? before.target_direction : v.direction;
+    row.target_yellow = before?.entry_kind ? (before.target_yellow ?? null) : (v.target_yellow ?? null);
+    row.org_version = before?.entry_kind ? before.org_version : v.version;
+  };
+  if (b.direct_value !== undefined && b.direct_value !== null && b.direct_value !== "") {
+    if (!directEntryAllowed({ kind, direct_entry: v.direct_entry })) return { status: 400, code: "DIRECT_NOT_ALLOWED", error: kind === "count" ? "Enter the count." : "This indicator is entered as counts: enter the numerator and the denominator." };
+    const value = num(b.direct_value);
+    const problem = directValueProblem(kind, value);
+    if (problem) return { status: 400, code: "DIRECT_VALUE_INVALID", error: problem };
+    row.numerator = null; row.denominator = null; row.value = value; row.volume = null; row.entry_mode = "direct";
+    keepTarget();
+    return null;
+  }
   const numerator = num(b.numerator), denominator = num(b.denominator);
   if (numerator == null || !Number.isFinite(numerator) || numerator < 0) return { status: 400, code: "NUMERATOR_REQUIRED", error: kind === "count" ? "Enter the count, 0 or more." : "Enter the numerator, 0 or more." };
   if (kind !== "count" && (denominator == null || !Number.isFinite(denominator) || denominator <= 0)) return { status: 400, code: "DENOMINATOR_REQUIRED", error: "Enter a denominator above 0, or leave the month with no entry." };
@@ -702,11 +721,7 @@ function orgEntry(sqlite: any, metric: any, before: any, b: any, row: any): { st
   row.denominator = kind === "count" ? null : denominator;
   row.value = orgValue(kind, numerator, denominator);
   row.volume = row.denominator != null && Number.isInteger(row.denominator) ? row.denominator : null;
-  row.entry_kind = kind;
-  row.entry_unit = before?.entry_kind ? before.entry_unit : orgUnit(v.kind, v.unit);
-  row.target_value = before?.entry_kind ? before.target_value : v.target;
-  row.target_direction = before?.entry_kind ? before.target_direction : v.direction;
-  row.target_yellow = before?.entry_kind ? (before.target_yellow ?? null) : (v.target_yellow ?? null);
-  row.org_version = before?.entry_kind ? before.org_version : v.version;
+  row.entry_mode = "counts";
+  keepTarget();
   return null;
 }

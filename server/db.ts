@@ -11999,8 +11999,11 @@ sqlite.exec(`
     ["changed_by_user_id", "INTEGER"], ["changed_at", "TEXT"],
     // The organization's yellow (watch) band beside its target (Michael 2026-12-22, Q117 = 1; shared/qualityIndicators.ts bandOf).
     ["target_yellow", "REAL"],
+    // Laboratories may enter the value itself instead of counts (Johnson 2026-12-23; shared/qualityIndicators.ts directEntryAllowed).
+    ["direct_entry", "INTEGER NOT NULL DEFAULT 0"],
   ]);
-  addMissing("pi_entries", sqlite.prepare("PRAGMA table_info(pi_entries)").all() as { name: string }[], [["target_yellow", "REAL"]]);
+  // An entry of the value itself ('direct') or of counts ('counts'; NULL on rows from before, which are counts).
+  addMissing("pi_entries", sqlite.prepare("PRAGMA table_info(pi_entries)").all() as { name: string }[], [["target_yellow", "REAL"], ["entry_mode", "TEXT"]]);
   addMissing("org_quality_indicator_labs", sqlite.prepare("PRAGMA table_info(org_quality_indicator_labs)").all() as { name: string }[], [
     ["turned_on_at", "TEXT"], ["turned_on_by_user_id", "INTEGER"], ["turned_off_at", "TEXT"], ["turned_off_by_user_id", "INTEGER"],
   ]);

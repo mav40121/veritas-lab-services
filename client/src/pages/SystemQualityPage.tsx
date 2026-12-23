@@ -21,7 +21,7 @@ import { ArrowLeft, BarChart3, Download, Edit2, FileText, ListChecks, Lock, Plus
 import { PeriodPicker, RESULT_COLOR, firstPeriod } from "@/components/veritaqa/LabReportTab";
 import {
   ORG_FREQUENCIES, ORG_FREQUENCY_LABEL, ORG_INDICATOR_KINDS, ORG_KIND_LABEL, orgUnit, targetText, valueText,
-  type OrgIndicatorKind, type OrgIndicatorVersion, type OrgFrequency, type PeriodResult, type TotalResult, bandTargetText } from "@shared/qualityIndicators";
+  type OrgIndicatorKind, type OrgIndicatorVersion, type OrgFrequency, type PeriodResult, type TotalResult, bandTargetText, directEntryAllowed } from "@shared/qualityIndicators";
 
 interface OrgLab { lab_id: number; lab_name: string | null; clia_number: string | null; can_turn_on: boolean }
 interface OrgIndicator { id: number; current: OrgIndicatorVersion | null; versions: (OrgIndicatorVersion & { changed_at: string })[]; labs: { lab_id: number; on: boolean; turned_on_at: string; turned_off_at: string | null; entries: number }[] }
@@ -167,14 +167,14 @@ function ReportView({ org, initialGroup, onIndicators }: { org: Organization; in
                             <td className="px-2 py-2 text-right font-mono">{num(x.result.denominator)}</td>
                             <td className="px-2 py-2 text-right font-mono">{x.result.state === "no_entry" ? <span className="font-sans text-muted-foreground">No entry</span> : valueText(x.result.value, x.result.unit)}</td>
                             <td className="px-2 py-2 text-xs">{x.target_text}</td>
-                            <td className={`px-2 py-2 text-xs font-semibold ${RESULT_COLOR[x.result_text] || ""}`}>{x.result_text}{x.result.note && <div className="font-normal text-muted-foreground">{x.result.note}</div>}</td>
+                            <td className={`px-2 py-2 text-xs font-semibold ${RESULT_COLOR[x.result_text] || ""}`}>{x.result_text}{x.result.note && <div className="font-normal text-muted-foreground">{x.result.note}</div>}{x.result.basis_note && <div className="font-normal text-muted-foreground" data-testid={`system-quality-basis-${i.id}-${x.lab_id}`}>{x.result.basis_note}</div>}</td>
                             <td className="px-2 py-2 text-center text-xs">{x.result.entered} of {x.result.expected}</td>
                           </tr>
                         ))}
                         <tr className="bg-[#E6F2F2] dark:bg-teal-950/40 font-semibold" data-testid={`system-quality-total-${i.id}`}>
                           <td className="px-2 py-2">Total <span className="text-xs font-normal">({i.total.labs_counted} of {i.rows.length} with an entry)</span></td>
                           {i.total.shown ? (
-                            <><td className="px-2 py-2 text-right font-mono">{num(i.total.numerator)}</td><td className="px-2 py-2 text-right font-mono">{num(i.total.denominator)}</td><td className="px-2 py-2 text-right font-mono">{valueText(i.total.value, i.total.unit)}</td><td colSpan={3} /></>
+                            <><td className="px-2 py-2 text-right font-mono">{num(i.total.numerator)}</td><td className="px-2 py-2 text-right font-mono">{num(i.total.denominator)}</td><td className="px-2 py-2 text-right font-mono">{valueText(i.total.value, i.total.unit)}{i.total.basis === "average" && <span className="font-sans text-xs font-normal"> (average)</span>}</td><td colSpan={3} className="px-2 py-2 text-xs font-normal" data-testid={`system-quality-total-note-${i.id}`}>{i.total.note ?? ""}</td></>
                           ) : <td colSpan={6} className="px-2 py-2 text-xs font-normal">{i.total.reason}</td>}
                         </tr>
                       </tbody>
@@ -183,7 +183,7 @@ function ReportView({ org, initialGroup, onIndicators }: { org: Organization; in
                 </CardContent>
               </Card>
             ))}
-            <p className="text-xs text-muted-foreground">Totals add up numerators and denominators; percents are never averaged. No entry is neither met nor missed. Targets are your organization's own. Watch: past the target, within your yellow band.</p>
+            <p className="text-xs text-muted-foreground">Totals add up numerators and denominators. Where a laboratory entered the value itself, there is nothing to add, so the total is the average of the laboratories' values and says so. No entry is neither met nor missed. Targets are your organization's own. Watch: past the target, within your yellow band.</p>
           </>
         )}
     </div>
@@ -215,7 +215,7 @@ function IndicatorsView({ org }: { org: Organization }) {
               <div className="flex flex-wrap items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{v.name}</div>
-                  <div className="text-xs text-muted-foreground">{v.department}. {ORG_KIND_LABEL[v.kind]}. {ORG_FREQUENCY_LABEL[v.frequency]}. Target: {bandTargetText(v.target, v.target_yellow, v.direction, orgUnit(v.kind, v.unit))}.</div>
+                  <div className="text-xs text-muted-foreground">{v.department}. {ORG_KIND_LABEL[v.kind]}. {ORG_FREQUENCY_LABEL[v.frequency]}. Target: {bandTargetText(v.target, v.target_yellow, v.direction, orgUnit(v.kind, v.unit))}.{directEntryAllowed(v) ? " Laboratories may enter the value itself." : ""}</div>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => setLabsFor(i)} data-testid={`system-quality-labs-${i.id}`}>On in {on} of {org.labs.length}</Button>
                 <Button size="sm" variant="outline" onClick={() => setEdit(i)} data-testid={`system-quality-edit-${i.id}`}><Edit2 size={13} className="mr-1" />Change</Button>
@@ -247,6 +247,7 @@ function IndicatorDialog({ org, indicator, onClose, onSaved }: { org: Organizati
   const [f, setF] = useState({
     name: last?.name ?? "", department: last?.department ?? "", definition: last?.definition ?? "", numerator_text: last?.numerator_text ?? "", denominator_text: last?.denominator_text ?? "",
     kind: (last?.kind ?? "percent") as OrgIndicatorKind, unit: last?.unit ?? "", target: last?.target != null ? String(last.target) : "", target_yellow: last?.target_yellow != null ? String(last.target_yellow) : "", direction: last?.direction ?? "lower_is_better", frequency: (last?.frequency ?? "monthly") as OrgFrequency,
+    direct_entry: directEntryAllowed(last) ? "1" : "",
     effective_from: last && last.effective_from > thisMonth ? last.effective_from : thisMonth,
   });
   const [busy, setBusy] = useState(false);
@@ -256,7 +257,7 @@ function IndicatorDialog({ org, indicator, onClose, onSaved }: { org: Organizati
     setBusy(true); setError("");
     try {
       const url = indicator ? `/api/org-quality/indicators/${indicator.id}` : "/api/org-quality/indicators";
-      const r = await fetch(`${API_BASE}${url}`, { method: indicator ? "PUT" : "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ ...f, target: f.target.trim() === "" ? null : f.target.trim(), target_yellow: f.target_yellow.trim() === "" ? null : f.target_yellow.trim(), organizationId: org.id }) });
+      const r = await fetch(`${API_BASE}${url}`, { method: indicator ? "PUT" : "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ ...f, target: f.target.trim() === "" ? null : f.target.trim(), target_yellow: f.target_yellow.trim() === "" ? null : f.target_yellow.trim(), direct_entry: f.kind !== "count" && f.direct_entry === "1", organizationId: org.id }) });
       if (!r.ok) { setError(await responseErrorText(r, "That could not be saved")); return; }
       toast({ title: indicator ? "New version saved" : "Indicator added", description: indicator ? `It starts in ${f.effective_from}. Entries already made keep the target they were entered under.` : "Turn it on in the laboratories that will enter it." });
       onSaved();
@@ -286,6 +287,12 @@ function IndicatorDialog({ org, indicator, onClose, onSaved }: { org: Organizati
             <div className={field}><Label htmlFor="oq-direction">Met when</Label><select id="oq-direction" className={`${selectCls} w-full`} value={f.direction} onChange={(e) => set("direction", e.target.value)}><option value="lower_is_better">At or below it</option><option value="higher_is_better">At or above it</option></select></div>
             {(f.kind === "ratio" || f.kind === "count") && <div className={field}><Label htmlFor="oq-unit">Unit (optional)</Label><Input id="oq-unit" value={f.unit} maxLength={40} onChange={(e) => set("unit", e.target.value)} placeholder={f.kind === "ratio" ? "minutes" : "complaints"} /></div>}
           </div>
+          {f.kind !== "count" && (
+            <label className="flex items-start gap-2 text-sm" data-testid="oq-direct-label">
+              <input type="checkbox" className="mt-1" checked={f.direct_entry === "1"} onChange={(e) => set("direct_entry", e.target.checked ? "1" : "")} data-testid="oq-direct" />
+              <span>Laboratories may enter the value itself ({f.kind === "percent" ? "the percent" : f.kind === "per_1000" ? "the rate per 1,000" : "the ratio"}) when their system gives no counts. <span className="text-muted-foreground">Counts can still be entered. A total across laboratories that includes an entered value is their average, and says so.</span></span>
+            </label>
+          )}
           {indicator && <div className={field}><Label htmlFor="oq-from">Starts in</Label><Input id="oq-from" type="month" min={thisMonth} value={f.effective_from} onChange={(e) => set("effective_from", e.target.value)} className="max-w-[200px]" data-testid="oq-from" /></div>}
           {error && <p role="alert" className="text-sm text-destructive" data-testid="oq-error">{error}</p>}
         </div>
