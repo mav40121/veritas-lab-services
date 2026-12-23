@@ -1,0 +1,7 @@
+FAIL  1. Edit shows the saved "<17" in L1's first replicate
+FAIL  2. Run Study from Edit: the saved data still holds "<17" where it was, every replicate as before  :: [[19,21],[100,101,99],[150,149,151]]
+FAIL  reportable range: ran to the end  :: timed out waiting for Run Study enabled
+PASS  3. no page errors
+
+1 passed, 3 failed
+3 FAILED

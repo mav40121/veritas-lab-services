@@ -187,6 +187,19 @@ function PtNormalsGrid({ values, onChange, testId }: { values: EntryCell[]; onCh
   );
 }
 
+// A replicate cell on the accuracy/bias, linearity and reportable range forms. It takes what the grid's cells take: a number,
+// or a censored result typed "<17" or ">500" (parseCell), and shows a saved one as saved, so a study reopened in Edit keeps it
+// and a save stores it unchanged (2026-12-23: these cells took numbers only, and Edit read a saved "<17" back as a blank).
+function ReplicateCell({ value, placeholder, onChange }: { value: EntryCell | undefined; placeholder: string; onChange: (next: EntryCell) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = value === undefined || value === null || (typeof value === "number" && Number.isNaN(value)) ? "" : String(cellDisplay(value));
+  return (
+    <Input type="text" inputMode="decimal" placeholder={placeholder} className="h-9 text-sm font-mono" value={draft ?? shown}
+      onChange={e => { setDraft(e.target.value); onChange(parseCell(e.target.value)); }}
+      onBlur={() => setDraft(null)} />
+  );
+}
+
 // Reference-interval specimens widened to accept a censored value.
 type EntryRefDataPoint = Omit<RefIntervalDataPoint, "value"> & { value: EntryCell };
 
@@ -1043,7 +1056,7 @@ export default function VeritaCheckPage() {
     { name: "QC High", assignedValue: null },
   ]);
   const [abReplicatesPerLevel, setAbReplicatesPerLevel] = useState(10);
-  const [abRunData, setAbRunData] = useState<Record<string, number[]>>({});
+  const [abRunData, setAbRunData] = useState<Record<string, EntryCell[]>>({});
 
   // Linearity state (CLSI EP06). Per Longstreth's email: N=3 replicates per
   // level, typically 4 levels spanning the AMR. Same data shape as
@@ -1067,7 +1080,7 @@ export default function VeritaCheckPage() {
     { name: "Level 4", assignedValue: null },
   ]);
   const [linReplicatesPerLevel, setLinReplicatesPerLevel] = useState(3);
-  const [linRunData, setLinRunData] = useState<Record<string, number[]>>({});
+  const [linRunData, setLinRunData] = useState<Record<string, EntryCell[]>>({});
 
   // Reportable Range state (CLIA 493.1255 AMR verification). Per Longstreth
   // (item 9): the lab must be able to type in their CLAIMED reportable range
@@ -1083,7 +1096,7 @@ export default function VeritaCheckPage() {
     { name: "High end", assignedValue: null },
   ]);
   const [rrReplicatesPerLevel, setRrReplicatesPerLevel] = useState(2);
-  const [rrRunData, setRrRunData] = useState<Record<string, number[]>>({});
+  const [rrRunData, setRrRunData] = useState<Record<string, EntryCell[]>>({});
 
   // PT/Coag state
   const [ptInstrumentName, setPtInstrumentName] = useState("ACL TOP 351");
@@ -1378,17 +1391,17 @@ export default function VeritaCheckPage() {
     : studyType === "accuracy_bias"
     ? abLevels.filter(lv => {
         const reps = abRunData[lv.name] || [];
-        return lv.assignedValue !== null && reps.filter(v => v !== undefined && v !== null && !isNaN(v)).length >= 5;
+        return lv.assignedValue !== null && reps.filter(cellFilled).length >= 5;
       }).length
     : studyType === "linearity"
     ? linLevels.filter(lv => {
         const reps = linRunData[lv.name] || [];
-        return lv.assignedValue !== null && reps.filter(v => v !== undefined && v !== null && !isNaN(v)).length >= 2;
+        return lv.assignedValue !== null && reps.filter(cellFilled).length >= 2;
       }).length
     : studyType === "reportable_range"
     ? rrLevels.filter(lv => {
         const reps = rrRunData[lv.name] || [];
-        return lv.assignedValue !== null && reps.filter(v => v !== undefined && v !== null && !isNaN(v)).length >= 2;
+        return lv.assignedValue !== null && reps.filter(cellFilled).length >= 2;
       }).length
     : studyType === "method_comparison" && assayType !== "quantitative"
     ? dataPoints.filter(dp => dp.expectedCategory && instrumentNames.slice(1).some(n => dp.instrumentCategories?.[n])).length
@@ -1864,7 +1877,7 @@ export default function VeritaCheckPage() {
       const FP_EPS = 1e-9;
       const abSaved = buildLevelsPayload("accuracy_bias", levelsForm("accuracy_bias"));
       const builtLevels = abSaved.builtLevels;
-      const usableLevels = builtLevels.filter(lv => lv.assigned_value !== null && lv.replicates.length >= 5);
+      const usableLevels = builtLevels.filter(lv => lv.assigned_value !== null && lv.filled >= 5);
       if (usableLevels.length < 2) {
         toast({ title: `Need at least 2 levels with assigned value and 5+ replicates each (have ${usableLevels.length})`, variant: "destructive" });
         return;
@@ -1944,7 +1957,7 @@ export default function VeritaCheckPage() {
       const FP_EPS = 1e-9;
       const linSaved = buildLevelsPayload("linearity", levelsForm("linearity"));
       const builtLevels = linSaved.builtLevels;
-      const usableLevels = builtLevels.filter(lv => lv.assigned_value !== null && lv.replicates.length >= 2);
+      const usableLevels = builtLevels.filter(lv => lv.assigned_value !== null && lv.filled >= 2);
       if (usableLevels.length < 3) {
         toast({ title: `Need at least 3 levels with assigned value and 2+ replicates each (have ${usableLevels.length})`, variant: "destructive" });
         return;
@@ -2053,7 +2066,7 @@ export default function VeritaCheckPage() {
       const FP_EPS = 1e-9;
       const rrSaved = buildLevelsPayload("reportable_range", levelsForm("reportable_range"));
       const builtLevels = rrSaved.builtLevels;
-      const usableLevels = builtLevels.filter(lv => lv.assigned_value !== null && lv.replicates.length >= 2);
+      const usableLevels = builtLevels.filter(lv => lv.assigned_value !== null && lv.filled >= 2);
       if (usableLevels.length < 2) {
         toast({ title: `Need at least 2 levels with assigned value and 2+ replicates each (have ${usableLevels.length})`, variant: "destructive" });
         return;
@@ -3843,7 +3856,7 @@ return (
                     <div className="space-y-3">
                       {abLevels.map((lv, levelIdx) => {
                         const reps = abRunData[lv.name] || [];
-                        const filled = reps.filter(v => v !== undefined && v !== null && !isNaN(v));
+                        const filled = reps.filter(cellFilled);
                         return (
                           <div key={levelIdx} className="rounded-md border border-border p-3 space-y-2">
                             <div className="grid sm:grid-cols-3 gap-3 items-end">
@@ -3884,21 +3897,18 @@ return (
                               {Array.from({ length: abReplicatesPerLevel }).map((_, repIdx) => {
                                 const val = reps[repIdx];
                                 return (
-                                  <DecimalInput
+                                  <ReplicateCell
                                     key={repIdx}
-                                    step="any"
                                     placeholder={`#${repIdx + 1}`}
-                                    value={val === undefined || val === null || isNaN(val) ? NaN : val}
-                                    fallback={NaN}
-                                    onChangeNumber={num => {
+                                    value={val}
+                                    onChange={next => {
                                       setAbRunData(prev => {
                                         const existing = prev[lv.name] ? [...prev[lv.name]] : [];
-                                        while (existing.length <= repIdx) existing.push(NaN);
-                                        existing[repIdx] = num;
+                                        while (existing.length <= repIdx) existing.push(null);
+                                        existing[repIdx] = next;
                                         return { ...prev, [lv.name]: existing };
                                       });
                                     }}
-                                    className="h-9 text-sm font-mono"
                                   />
                                 );
                               })}
@@ -4002,7 +4012,7 @@ return (
                     <div className="space-y-3">
                       {linLevels.map((lv, levelIdx) => {
                         const reps = linRunData[lv.name] || [];
-                        const filled = reps.filter(v => v !== undefined && v !== null && !isNaN(v));
+                        const filled = reps.filter(cellFilled);
                         return (
                           <div key={levelIdx} className="rounded-md border border-border p-3 space-y-2">
                             <div className="grid sm:grid-cols-3 gap-3 items-end">
@@ -4043,21 +4053,18 @@ return (
                               {Array.from({ length: linReplicatesPerLevel }).map((_, repIdx) => {
                                 const val = reps[repIdx];
                                 return (
-                                  <DecimalInput
+                                  <ReplicateCell
                                     key={repIdx}
-                                    step="any"
                                     placeholder={`#${repIdx + 1}`}
-                                    value={val === undefined || val === null || isNaN(val) ? NaN : val}
-                                    fallback={NaN}
-                                    onChangeNumber={num => {
+                                    value={val}
+                                    onChange={next => {
                                       setLinRunData(prev => {
                                         const existing = prev[lv.name] ? [...prev[lv.name]] : [];
-                                        while (existing.length <= repIdx) existing.push(NaN);
-                                        existing[repIdx] = num;
+                                        while (existing.length <= repIdx) existing.push(null);
+                                        existing[repIdx] = next;
                                         return { ...prev, [lv.name]: existing };
                                       });
                                     }}
-                                    className="h-9 text-sm font-mono"
                                   />
                                 );
                               })}
@@ -4138,7 +4145,7 @@ return (
                     <div className="space-y-3">
                       {rrLevels.map((lv, levelIdx) => {
                         const reps = rrRunData[lv.name] || [];
-                        const filled = reps.filter(v => v !== undefined && v !== null && !isNaN(v));
+                        const filled = reps.filter(cellFilled);
                         return (
                           <div key={levelIdx} className="rounded-md border border-border p-3 space-y-2">
                             <div className="grid sm:grid-cols-3 gap-3 items-end">
@@ -4179,21 +4186,18 @@ return (
                               {Array.from({ length: rrReplicatesPerLevel }).map((_, repIdx) => {
                                 const val = reps[repIdx];
                                 return (
-                                  <DecimalInput
+                                  <ReplicateCell
                                     key={repIdx}
-                                    step="any"
                                     placeholder={`#${repIdx + 1}`}
-                                    value={val === undefined || val === null || isNaN(val) ? NaN : val}
-                                    fallback={NaN}
-                                    onChangeNumber={num => {
+                                    value={val}
+                                    onChange={next => {
                                       setRrRunData(prev => {
                                         const existing = prev[lv.name] ? [...prev[lv.name]] : [];
-                                        while (existing.length <= repIdx) existing.push(NaN);
-                                        existing[repIdx] = num;
+                                        while (existing.length <= repIdx) existing.push(null);
+                                        existing[repIdx] = next;
                                         return { ...prev, [lv.name]: existing };
                                       });
                                     }}
-                                    className="h-9 text-sm font-mono"
                                   />
                                 );
                               })}
