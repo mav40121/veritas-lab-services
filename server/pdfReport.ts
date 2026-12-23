@@ -2102,7 +2102,8 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
       const bias = ba ? (absolute ? `${(ba.meanDiff ?? 0) >= 0 ? "+" : ""}${sf(ba.meanDiff ?? 0, 2)} ${escapeHtml(unit)}`.trim() : `${(ba.pctMeanDiff ?? 0) >= 0 ? "+" : ""}${sf(ba.pctMeanDiff ?? 0, 2)}%`) : "---";
       corr = `<td class="text-right">${dem ? sf(dem.slope, 4) : "---"}</td><td class="text-right">${bias}</td><td class="text-right ${m.pass === m.total ? "pass" : "fail"}">${m.pass}/${m.total}</td>`;
     }
-    return `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${dot(n)} ${escapeHtml(abbreviateInstrumentName(n))}</td>
+    // Page 1's key statistics name each analyzer as its chart legend does (the header lists them in full), so the combined study's longer title still leaves the review block on page 1.
+    return `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${dot(n)} ${escapeHtml(seriesNickname(n))}</td>
       <td class="text-right">${reg ? sf(reg.slope, 4) : "---"}</td><td class="text-right">${errStr(maxErr(n))}</td><td class="text-right ${c.pass === c.total ? "pass" : "fail"}">${c.pass}/${c.total}</td>${corr}</tr>`;
   }).join("");
   const keyStats = `<table style="font-size:8pt;margin-bottom:6px">
