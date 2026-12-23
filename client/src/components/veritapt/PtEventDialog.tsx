@@ -1,5 +1,5 @@
 // One proficiency testing event (B11, 2026-11-24; server/ptEvents.ts): its results and dates, the program's report, the
-// laboratory's evaluations of ungraded results, and its review.
+// laboratory's evaluations of ungraded results, its investigations (Q116) and its review.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import { useFreshRecord } from "@/lib/freshRecord";
 import { PT_SUBMISSION_LABEL, type PtEvent, type PtResult } from "@shared/ptEvents";
 import { PtUngradedResults } from "./PtEvaluationForm";
 import { PtReviewSection, type PtReviewData } from "./PtReviewSection";
+import { PtInvestigationSection } from "./PtInvestigation";
 import { PtDocuments, type PtDocumentView } from "./PtDocuments";
 import { PtError, PtField, PtStatusBadge, ptInputClass, ptNum, ptRange, ptRequest, usePtChanged } from "./ptUi";
 
@@ -91,6 +92,7 @@ export function PtEventDialog({ labId, resultId, onClose, onEdit, onAdd }: {
             </section>
             <PtUngradedResults labId={labId} results={e.results} today={data.today} canEdit={data.can_edit} />
             <PtDocuments labId={labId} resultId={e.id} documents={data.documents} canEdit={data.can_edit} />
+            <PtInvestigationSection labId={labId} event={e} canEdit={data.can_edit} />
             <PtReviewSection labId={labId} event={e} data={data} canEdit={data.can_edit} />
           </div>
         )}

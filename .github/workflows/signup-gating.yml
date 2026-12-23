@@ -665,6 +665,10 @@ jobs:
         # B11: one list of every event of every enrolled program with its Excel export; recording and editing only in the lab's own
         # programs with VeritaPT edit; Staff, view-only, another lab and support refused.
         run: npm run test:pt-events
+      - name: Run VeritaPT investigations integration test
+        # Q116: the PT investigation and corrective action record (Lifepoint's form): opened from an event, PHI refused, three sign-offs
+        # in order through the one signature check, lock on the director's signature, unlock with a reason, the review link.
+        run: npm run test:pt-investigations
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)
         run: npm run verify:pt-bias
       - name: Run VeritaResponse legacy cleanup integration test
