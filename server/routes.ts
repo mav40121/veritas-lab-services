@@ -986,6 +986,7 @@ import { registerPtEventRoutes } from "./ptEvents";
 import { ptUngradedColumns, registerPtEvaluationRoutes } from "./ptEvaluations";
 import { PT_PROGRAM_HOLDS_RECORDS, ptProgramHoldsRecords, ptResultsHoldRecords } from "./ptRecords";
 import { registerPtReviewRoutes } from "./ptReviews";
+import { registerPtInvestigationRoutes } from "./ptInvestigations";
 import { registerPtBiasRoutes } from "./ptBiasRoutes";
 import { registerPtReportRoutes } from "./ptReport";
 import { registerPtDocumentRoutes } from "./ptDocuments";
@@ -46413,6 +46414,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerPtEvaluationRoutes(app, ptDeps);
   // The review of a whole event (B11, server/ptReviews.ts).
   registerPtReviewRoutes(app, ptDeps);
+  // A PT investigation and corrective action record, with its three sign-offs (Q116, server/ptInvestigations.ts).
+  registerPtInvestigationRoutes(app, ptDeps);
   // Bias and trend per analyte (B11, server/ptBiasRoutes.ts).
   registerPtBiasRoutes(app, ptDeps);
   // The period report: screen, PDF and Excel (B11, server/ptReport.ts).

@@ -14,7 +14,8 @@
 // here only for the person signed in, once, at the server's time. It isn't an electronic signature.
 import type { Express } from "express";
 import { createHash } from "node:crypto";
-import { PT_REVIEW_NONE, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtResult } from "@shared/ptEvents";
+import { PT_REVIEW_NONE, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtLinkedInvestigation, type PtResult } from "@shared/ptEvents";
+import { ptInvState } from "@shared/ptInvestigation";
 import { ptAudit, ptEventOfResult, ptEventsOfLab, type PtDeps } from "./ptEvents";
 
 const txt = (v: unknown, max = 4000): string => String(v ?? "").trim().slice(0, max);
@@ -60,6 +61,15 @@ const actionsOf = (sqlite: any, labId: number, e: PtEvent): PtLinkedAction[] => 
     WHERE ca.lab_id = ? AND ca.event_id IN (${e.results.map(() => "?").join(",")}) ORDER BY ca.date_initiated DESC, ca.id DESC`
 ).all(labId, ...e.results.map((r) => r.id)) as any[]).map((c) => ({ id: Number(c.id), analyte: c.analyte, corrective_action: c.corrective_action, status: c.status, date_initiated: c.date_initiated }));
 
+// Q116: a PT investigation of this event (server/ptInvestigations.ts) is a corrective action a review links to.
+const invState = (sqlite: any, id: number): string => ptInvState(Object.fromEntries((sqlite.prepare("SELECT role FROM pt_investigation_signatures WHERE investigation_id = ? AND revoked_at IS NULL").all(id) as any[]).map((r) => [r.role, true])));
+const investigationsOf = (sqlite: any, labId: number, e: PtEvent): PtLinkedInvestigation[] => {
+  const events = ptEventsOfLab(sqlite, labId);
+  return (sqlite.prepare("SELECT id, result_ids_json, created_at FROM pt_investigations WHERE lab_id = ? ORDER BY id DESC").all(labId) as any[])
+    .filter((r) => ptEventHolding(events, parse(r.result_ids_json))?.key === e.key)
+    .map((r) => ({ id: Number(r.id), state: invState(sqlite, Number(r.id)), created_at: r.created_at ?? null }));
+};
+
 const FINDING = "id, finding_number, accreditor, source_type, standard_ref, description, status, pt_analyte, pt_event";
 const findingView = (f: any): PtLinkedFinding => ({
   id: Number(f.id), finding_number: f.finding_number ?? null, accreditor: f.accreditor, source_type: f.source_type, standard_ref: f.standard_ref ?? null,
@@ -72,18 +82,20 @@ export function ptReviewDetail(sqlite: any, labId: number, e: PtEvent, canEdit: 
   const rows = (sqlite.prepare("SELECT * FROM pt_event_reviews WHERE lab_id = ? ORDER BY id DESC").all(labId) as any[]).filter((r) => ptEventHolding(events, parse(r.result_ids_json))?.key === e.key);
   const actions = new Map((sqlite.prepare("SELECT ca.id, ca.corrective_action, ca.status, ca.date_initiated, ev.analyte FROM pt_corrective_actions ca LEFT JOIN pt_events ev ON ev.id = ca.event_id WHERE ca.lab_id = ?").all(labId) as any[]).map((c) => [Number(c.id), c]));
   const findings = new Map((sqlite.prepare(`SELECT ${FINDING} FROM findings WHERE lab_id = ?`).all(labId) as any[]).map((f) => [Number(f.id), f]));
+  const invs = new Map((sqlite.prepare("SELECT id, created_at FROM pt_investigations WHERE lab_id = ?").all(labId) as any[]).map((v) => [Number(v.id), v]));
   const reviews: PtEventReview[] = rows.map((r) => ({
     id: Number(r.id), notes: r.notes ?? null, reviewed_by_name: r.reviewed_by_name ?? null, reviewed_at: r.reviewed_at, director_reviewed_at: r.director_reviewed_at ?? null, director_name: r.director_name ?? null,
     // A linked record since removed says so, rather than disappearing from the review.
     corrective_actions: parse(r.corrective_action_ids_json).map((id) => { const c = actions.get(id); return { id, analyte: c?.analyte ?? null, corrective_action: c?.corrective_action ?? null, status: c?.status ?? null, date_initiated: c?.date_initiated ?? null }; }),
     findings: parse(r.finding_ids_json).map((id) => (findings.has(id) ? findingView(findings.get(id)) : { id, finding_number: null, accreditor: null, source_type: null, standard_ref: null, description: null, status: null, pt_analyte: null, pt_event: null })),
+    investigations: parse(r.investigation_ids_json).map((id) => (invs.has(id) ? { id, state: invState(sqlite, id), created_at: invs.get(id).created_at ?? null } : { id, state: null, created_at: null })),
   }));
   const analytes = new Set(e.analytes.map((a) => a.toLowerCase()));
   // A proficiency testing failure first, then one naming an analyte of this event, then the newest.
   const rank = (f: any) => (f.source_type === "pt_failure" ? 0 : 2) + (analytes.has(String(f.pt_analyte || "").toLowerCase()) ? 0 : 1);
   return {
     reviews, review_token: ptReviewToken(e.results), needs_link: ptNeedsLink(e.results),
-    options: canEdit ? { corrective_actions: actionsOf(sqlite, labId, e), findings: Array.from(findings.values()).sort((a, b) => rank(a) - rank(b) || b.id - a.id).slice(0, 200).map(findingView) } : null,
+    options: canEdit ? { corrective_actions: actionsOf(sqlite, labId, e), investigations: investigationsOf(sqlite, labId, e), findings: Array.from(findings.values()).sort((a, b) => rank(a) - rank(b) || b.id - a.id).slice(0, 200).map(findingView) } : null,
   };
 }
 
@@ -105,15 +117,17 @@ export function registerPtReviewRoutes(app: Express, deps: PtDeps) {
     if (!event) return res.status(404).json({ error: "Event not found" });
     if (event.counts.not_graded > 0) return res.status(409).json({ error: "Record the status of every result first: some are not yet graded.", code: "NOT_GRADED" });
     if (b.review_token !== ptReviewToken(event.results)) return res.status(409).json(CHANGED);
-    const actions = ids(b.corrective_action_ids), findings = ids(b.finding_ids), offered = new Set(actionsOf(sqlite(), labId, event).map((c) => c.id));
+    const actions = ids(b.corrective_action_ids), findings = ids(b.finding_ids), investigations = ids(b.investigation_ids), offered = new Set(actionsOf(sqlite(), labId, event).map((c) => c.id));
+    const offeredInv = new Set(investigationsOf(sqlite(), labId, event).map((v) => v.id));
+    if (investigations.some((id) => !offeredInv.has(id))) return res.status(400).json({ error: "Link a PT investigation of this event." });
     if (actions.some((id) => !offered.has(id))) return res.status(400).json({ error: "Link a corrective action of this event." });
     if (findings.some((id) => !sqlite().prepare("SELECT 1 FROM findings WHERE id = ? AND lab_id = ?").get(id, labId))) return res.status(400).json({ error: "Link a VeritaResponse™ finding of this laboratory." });
-    if (ptNeedsLink(event.results) && !actions.length && !findings.length) {
+    if (ptNeedsLink(event.results) && !actions.length && !findings.length && !investigations.length) {
       return res.status(400).json({ error: "This event has an unacceptable result, or an ungraded one without an acceptable evaluation. Link its corrective action or investigation.", code: "LINK_REQUIRED" });
     }
     const row = {
       lab_id: labId, result_ids_json: JSON.stringify(event.results.map((r) => r.id).sort((x, y) => x - y)), results_json: JSON.stringify(seenOf(event.results)),
-      event_label: event.name, program_label: event.program, notes: txt(b.notes) || null, corrective_action_ids_json: JSON.stringify(actions), finding_ids_json: JSON.stringify(findings),
+      event_label: event.name, program_label: event.program, notes: txt(b.notes) || null, corrective_action_ids_json: JSON.stringify(actions), finding_ids_json: JSON.stringify(findings), investigation_ids_json: JSON.stringify(investigations),
       reviewed_by_user_id: req.userId, reviewed_by_name: nameOf(req.userId), reviewed_at: new Date().toISOString(),
     };
     const keys = Object.keys(row);

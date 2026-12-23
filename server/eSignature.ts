@@ -79,6 +79,10 @@ const WORDING: Record<SignaturePurpose, Wording> = {
   api_key_revoke: { name: "Type your full name to confirm", credential: "Enter your password to revoke the key", noPassword: "This account has no password set, so it can't revoke a key.", wrong: "Password incorrect; the key was not revoked." },
   // B28: accepting a vendor's signature on a maintenance entry, in the VeritaMaintain monthly review's words.
   maintain_vendor_pm_review: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set", wrong: "Password incorrect; the vendor PM was not marked reviewed" },
+  // Q116: a proficiency testing investigation's sign-offs, in the VeritaMaintain monthly review's words.
+  pt_investigation_investigator: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set", wrong: "Password incorrect; the investigation was not signed" },
+  pt_investigation_admin_director: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set", wrong: "Password incorrect; the investigation was not signed" },
+  pt_investigation_medical_director: { name: "Type your full name to sign", credential: "Enter your password to sign", noPassword: "User has no password set", wrong: "Password incorrect; the investigation was not signed" },
 };
 
 export const ACCOUNT_LOCKED_TEXT = "This account is locked after too many wrong passwords. Use Forgot password to set a new one, or ask your lab owner to unlock it.";

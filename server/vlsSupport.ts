@@ -256,6 +256,8 @@ const ALWAYS: Record<string, string> = {
   // VeritaPT: the review of an event, and what the laboratory concludes about an ungraded result, are the laboratory's own.
   "POST /api/labs/:labId/pt/event-reviews": "record a proficiency testing review",
   "POST /api/labs/:labId/pt/event-reviews/:id/director-review": "record a director PT review",
+  "POST /api/labs/:labId/pt/investigations/:id/sign": "sign a proficiency testing investigation",
+  "POST /api/labs/:labId/pt/investigations/:id/unlock": "unlock a signed proficiency testing investigation",
   "POST /api/labs/:labId/pt/results/:id/evaluations": "record an evaluation of a proficiency testing result",
   // Compliance digest: an acknowledgment is a reader's own word that they read the issue.
   "POST /api/labs/:labId/digest/issues/:id/ack": "acknowledge a compliance digest issue",
