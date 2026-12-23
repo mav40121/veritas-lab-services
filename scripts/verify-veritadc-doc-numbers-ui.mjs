@@ -57,11 +57,11 @@ check("N1. the row shows the number before the title and the version as v2.1", /
 await page.screenshot({ path: `${OUT}/docnum-page.png` });
 
 // N2
-await page.getByPlaceholder(/Search policies by title, number/).fill("AH 125");
+await page.getByPlaceholder(/Search documents by title, number/).fill("AH 125");
 await page.waitForTimeout(600);
 const visible = await page.locator("tr").filter({ hasText: "(made-up)" }).allTextContents();
 check("N2. searching by number shows that document only", visible.length === 1 && visible[0].includes("Corrected Report Policy"), JSON.stringify(visible.map((t) => t.slice(0, 50))));
-await page.getByPlaceholder(/Search policies by title, number/).fill("");
+await page.getByPlaceholder(/Search documents by title, number/).fill("");
 await page.waitForTimeout(400);
 
 // N3
@@ -75,7 +75,7 @@ const saved = (await call("GET", `/api/labs/${labId}/veritapolicy/documents/${cr
 check("N3. the edit dialog shows the number and saving a new one updates the server", shown === "HH122" && saved === "HH122-A", `${shown} -> ${saved}`);
 
 // N4
-await page.getByRole("button", { name: /Upload Policy/ }).first().click();
+await page.getByRole("button", { name: /Upload Document/ }).first().click();
 await page.getByTestId("upload-doc-number").waitFor({ timeout: 8000 }).catch(() => {});
 check("N4. the upload dialog has the document number field", (await page.getByTestId("upload-doc-number").count()) === 1);
 await page.screenshot({ path: `${OUT}/docnum-upload.png` });

@@ -36,7 +36,7 @@ const open = async (scheme, width) => {
   await page.goto(`${BASE}/`);
   await page.evaluate(([t, u, l]) => { localStorage.setItem("veritas_token", t); localStorage.setItem("veritas_user", JSON.stringify({ ...u, hasCompletedOnboarding: true, onboardingSeen: true })); localStorage.setItem("veritas_active_lab_id", String(l)); }, [reg.body.token, reg.body.user, lab]);
   await page.goto(`${BASE}/labs/${lab}/veritapolicy-app/my-policies`, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /Upload Policy/ }).first().click();
+  await page.getByRole("button", { name: /Upload Document/ }).first().click();
   const dlg = page.getByRole("dialog");
   await dlg.waitFor({ timeout: 15000 });
   return { ctx, page, dlg, csp };

@@ -75,7 +75,7 @@ check("T2. the edit dialog sets the type; the row reads Form with both rules off
 await page.screenshot({ path: `${OUT}/doctypes-row.png` });
 
 // T3
-await page.getByRole("button", { name: /Upload Policy/ }).first().click();
+await page.getByRole("button", { name: /Upload Document/ }).first().click();
 await page.getByTestId("upload-doc-type").waitFor({ timeout: 8000 }).catch(() => {});
 check("T3. the upload dialog has the type picker", (await page.getByTestId("upload-doc-type").count()) === 1);
 await page.keyboard.press("Escape");

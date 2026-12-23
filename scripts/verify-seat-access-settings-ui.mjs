@@ -161,10 +161,10 @@ const memberId = Number(sql("SELECT id FROM lab_members WHERE lab_id = ? AND use
       && await hemRow.getByRole("button", { name: /View/ }).first().isVisible().catch(() => false));
     const gone = async (id) => !(await dc.getByTestId(id).isVisible().catch(() => false));
     check(`V1c. ${mode}: settings that cover the whole lab (read-and-sign for the lab, document types, approval routes) are not offered; Upload Policy is`,
-      await gone("readsign-open") && await gone("doc-types-open") && await gone("approval-steps-button") && await dc.getByRole("button", { name: /Upload Policy/ }).first().isVisible().catch(() => false));
+      await gone("readsign-open") && await gone("doc-types-open") && await gone("approval-steps-button") && await dc.getByRole("button", { name: /Upload Document/ }).first().isVisible().catch(() => false));
     await dc.screenshot({ path: `${OUT}/veritadc-limited-${mode}.png`, fullPage: true });
     if (mode === "light") {
-      await dc.getByRole("button", { name: /Upload Policy/ }).first().click();
+      await dc.getByRole("button", { name: /Upload Document/ }).first().click();
       await dc.getByTestId("upload-manual").click();
       const options = await dc.getByRole("option").allInnerTexts().catch(() => []);
       check("V1d. the upload dialog's manual list offers Chemistry and not Hematology", options.some((o) => /Made-up Chemistry/.test(o)) && !options.some((o) => /Made-up Hematology/.test(o)), JSON.stringify(options));

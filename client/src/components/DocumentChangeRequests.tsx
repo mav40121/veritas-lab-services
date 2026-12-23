@@ -348,7 +348,10 @@ export function ChangeRequestVersionDialog({ labId, document, preselect, onClose
       const res = await fetch(`/api/labs/${labId}/veritapolicy/documents/${document.id}/versions`, { method: "POST", headers: multipartHeaders, body: fd });
       if (!res.ok) throw new Error(await readError(res, "The upload failed."));
       const body = await res.json();
-      toast({ title: `Version ${body.version_label ?? body.version_number} uploaded as a draft`, description: selected.length ? `It answers ${selected.length === 1 ? "1 change request" : `${selected.length} change requests`}. Submit it for approval when it is ready.` : "Submit it for approval when it is ready." });
+      const answered = selected.length ? `It answers ${selected.length === 1 ? "1 change request" : `${selected.length} change requests`}. ` : "";
+      toast(body?.current_without_approval
+        ? { title: `Version ${body.version_label ?? body.version_number} is current`, description: `${answered}Its type needs no approval in this lab.` }
+        : { title: `Version ${body.version_label ?? body.version_number} uploaded as a draft`, description: `${answered}Submit it for approval when it is ready.` });
       if (body?.phiWarning) toast({ title: "Possible patient information in this file", description: body.phiWarning, variant: "destructive", duration: 20000 });
       refreshChangeRequests(labId);
       queryClient.invalidateQueries({ queryKey: [`/api/labs/${labId}/veritapolicy/documents`] });

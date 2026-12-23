@@ -179,6 +179,8 @@ const ALWAYS: Record<string, string> = {
   "POST /api/labs/:labId/veritamap/maps/:id/amr-values/:instId/:analyte/unlock": "unlock an attested AMR",
   // VeritaPolicy
   "POST /api/labs/:labId/veritapolicy/documents/:id/approve": "approve a policy",
+  // Michael 2026-12-23, option 1 (server/policyNoApproval.ts): a document made current with no approval is the lab's own act.
+  "POST /api/labs/:labId/veritapolicy/documents/:id/make-current": "make a document current without approval",
   "POST /api/labs/:labId/veritapolicy/documents/:id/reject": "reject a policy",
   "POST /api/labs/:labId/veritapolicy/approvals/bulk": "approve policies",
   // Restoring puts an approved procedure back in use; turning the emails on sends them in the lab's name to its own people.
@@ -292,6 +294,8 @@ const WHEN_SIGNING: Record<string, { test: (b: any) => boolean; what: string }> 
     what: "import study results from a file or set aside the lab's locked acceptance criterion or one of its acceptance rules",
   },
   "POST /api/labs/:labId/members": { test: (b) => b?.role === "medical_director", what: "invite a medical director" },
+  // Setting a document type to need no approval is the lab's decision; support may still set review and read-and-sign rules.
+  "PUT /api/labs/:labId/veritapolicy/doc-types/:type": { test: (b) => !!b && b.requiresApproval !== undefined, what: "set whether a document type needs approval" },
   // Setting several VeritaScan items at once is setup; naming the person they belong to is the lab's (server/veritascanCarry.ts).
   "POST /api/labs/:labId/veritascan/scans/:id/items/bulk-set": { test: (b) => b?.owner_user_id != null, what: "assign VeritaScan items to a person" },
   "POST /api/labs/:labId/staff-portal-invites": { test: (b) => b?.deliverEmail === false, what: "take a staff invitation link instead of emailing it" },

@@ -146,7 +146,7 @@ for (const [scheme, width] of views) {
     await page.getByTestId("sign-name").fill("Jordan Ellis");
     await page.getByTestId("sign-password").fill(PW);
     await page.getByTestId("sign-submit").click();
-    const said = page.getByText("policy is now approved", { exact: false });
+    const said = page.getByText("the document is now approved", { exact: false });
     await said.first().waitFor({ timeout: 15000 }).catch(() => {});
     const d = sql("SELECT status, approved_version_id, current_version_id, next_review_date FROM policy_documents WHERE id = ?", docId);
     const s = sql("SELECT clerical_status FROM policy_versions WHERE id = ?", d.current_version_id);

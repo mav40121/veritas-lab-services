@@ -133,7 +133,7 @@ for (const [scheme, width, tag] of [["dark", 1280, "dark"], ["light", 390, "390"
   await dialog.screenshot({ path: `${OUT}/prompt-password-light.png` });
   await page.getByTestId("sign-password").fill(PW);
   await page.getByTestId("sign-submit").click();
-  await page.getByText("All steps complete; policy is now approved.").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await page.getByText("All steps complete; the document is now approved.").first().waitFor({ timeout: 15000 }).catch(() => {});
   const row = signoff(docs.pat, people.pat.id);
   check("1. password user signs, and the signature reads password", row?.signed_with === "password" && row?.signed_with_provider === null && row?.typed_signature === people.pat.name, JSON.stringify(row));
   await ctx.close();
@@ -163,7 +163,7 @@ for (const [scheme, width, tag] of [["dark", 1280, "dark"], ["light", 390, "390"
   check("3. the window closed itself", popup.isClosed());
   await dialog.screenshot({ path: `${OUT}/prompt-hospital-done-light.png` });
   await page.getByTestId("sign-submit").click();
-  await page.getByText("All steps complete; policy is now approved.").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await page.getByText("All steps complete; the document is now approved.").first().waitFor({ timeout: 15000 }).catch(() => {});
   const row = signoff(docs.alice, people.alice.id);
   check("3. she signs, and the signature reads sso with the hospital's name", row?.signed_with === "sso" && row?.signed_with_provider === HOSPITAL && row?.typed_signature === people.alice.name, JSON.stringify(row));
   await ctx.close();

@@ -10482,6 +10482,11 @@ try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_version_texts_doc ON po
   if (!versionsCols.includes("clerical_of_version_id")) sqlite.exec("ALTER TABLE policy_versions ADD COLUMN clerical_of_version_id INTEGER");
   if (!versionsCols.includes("clerical_note")) sqlite.exec("ALTER TABLE policy_versions ADD COLUMN clerical_note TEXT");
   if (!versionsCols.includes("clerical_status")) sqlite.exec("ALTER TABLE policy_versions ADD COLUMN clerical_status TEXT");
+  // A version made current with no approval because its document type needs none in its lab (Michael 2026-12-23, option 1;
+  // shared/policyDocTypes.ts typeMaySkipApproval). Who loaded it and when; NULL on every approved version and every version from
+  // before. No approver or signature is ever written for these.
+  if (!versionsCols.includes("no_approval_at")) sqlite.exec("ALTER TABLE policy_versions ADD COLUMN no_approval_at TEXT");
+  if (!versionsCols.includes("no_approval_by")) sqlite.exec("ALTER TABLE policy_versions ADD COLUMN no_approval_by INTEGER");
   // Document types (2026-11-03; shared/policyDocTypes.ts): NULL = no type, which behaves as before.
   if (!docsCols.includes("doc_type")) sqlite.exec("ALTER TABLE policy_documents ADD COLUMN doc_type TEXT");
   // BUG-151 (2026-11-09; server/policyApprovedVersion.ts): which version is the approved one, so a limited Staff login and a
@@ -10538,6 +10543,8 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_policy_doc_type_settings
     ["requires_periodic_review", "INTEGER"],
     ["requires_read_and_sign", "INTEGER"],
     ["default_review_months", "INTEGER"],
+    // 0 = this type needs no approval in this lab (only for a type typeMaySkipApproval allows); NULL or 1 = approval needed.
+    ["requires_approval", "INTEGER"],
     ["updated_by", "INTEGER"],
     ["updated_at", "TEXT"],
   ] as const) {

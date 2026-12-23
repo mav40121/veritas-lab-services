@@ -22,7 +22,7 @@ import {
   DECLINE_REASON_MAX, SEND_LABS_MAX, SYSTEM_LAB_STATE_LABEL, type SystemCopyState, type SystemLabState,
 } from "@shared/systemDocuments";
 import { docNumberKey, nextVersionParts, versionLabel, versionParts } from "../shared/policyVersion";
-import { docTypeLabel } from "../shared/policyDocTypes";
+import { docTypeLabel, currentWithoutApprovalText } from "../shared/policyDocTypes";
 import { approvedReadVersionId, revisionInProgress } from "./policyApprovedVersion";
 import { addendaOf } from "./policyAddenda";
 import {
@@ -967,6 +967,11 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
         return `${s.typed_signature}${delegate ? `, as delegate for ${delegate[1]}` : ""}, ${day(s.signed_at)}${s.step_name ? ` (${s.step_name})` : ""}`;
       });
     }
+    // A version of a type its lab set to need no approval (server/policyNoApproval.ts): who loaded it, never an approver.
+    const noApproval = db.prepare(
+      "SELECT v.no_approval_at, COALESCE(u.name, u.email) AS by_name FROM policy_versions v LEFT JOIN users u ON u.id = v.no_approval_by WHERE v.id = ? AND v.no_approval_at IS NOT NULL"
+    ).get(versionId) as any;
+    if (noApproval) return [currentWithoutApprovalText(noApproval.by_name, day(noApproval.no_approval_at))];
     const carried = db.prepare("SELECT source_system, last_approval_or_review FROM policy_carried_records WHERE document_id = ? AND version_id = ?").get(documentId, versionId) as any;
     if (carried) {
       const last = usDate(carried.last_approval_or_review);

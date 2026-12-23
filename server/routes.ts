@@ -305,7 +305,9 @@ import { termsGateMiddleware, termsStatus, acceptTerms, activateTerms, deactivat
 import { TERMS_VERSION } from "../shared/termsOfUse";
 import { orderManualTree, manualMoveProblem, MAX_MANUAL_DEPTH } from "../shared/manualTree";
 import { versionLabel, nextVersionParts, cleanDocNumber, docNumberKey, DOC_NUMBER_MAX } from "../shared/policyVersion";
-import { isPolicyDocType, docTypeRules, DOC_TYPE_REVIEW_MONTHS } from "../shared/policyDocTypes";
+import { isPolicyDocType, docTypeRules, DOC_TYPE_REVIEW_MONTHS, typeMaySkipApproval, currentWithoutApprovalText } from "../shared/policyDocTypes";
+import { makeCurrentWithoutApproval, typeNeedsNoApproval } from "./policyNoApproval";
+import { usDate } from "./policyDocumentPrint";
 import { labCarriesMinorRevisions, signatureStillCurrent, carriedStaffSignature } from "./policyMinorRevision";
 import { clericalStep, isClericalStepId, settleClerical, clericalInfo, clericalChangesSince } from "./policyClerical";
 import { cleanClericalNote, clericalLine } from "../shared/policyClerical";
@@ -41748,7 +41750,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   const labDocTypeRules = (sqlite: any, labId: number) =>
     docTypeRules(
       sqlite
-        .prepare("SELECT doc_type, requires_periodic_review, requires_read_and_sign, default_review_months FROM policy_doc_type_settings WHERE lab_id = ?")
+        .prepare("SELECT doc_type, requires_periodic_review, requires_read_and_sign, default_review_months, requires_approval FROM policy_doc_type_settings WHERE lab_id = ?")
         .all(labId) as any[]
     );
   // SQL: true when a policy_documents row's type is one its lab set to "no periodic review".
@@ -41784,6 +41786,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const bool = (v: any, cur: boolean) => (v === undefined ? cur : v === true || v === 1 || v === "true");
       const review = bool(b.requiresPeriodicReview, before.requires_periodic_review);
       const sign = bool(b.requiresReadAndSign, before.requires_read_and_sign);
+      // "No approval needed" (Michael 2026-12-23, option 1; server/policyNoApproval.ts). Never for a policy, procedure, IQCP or Other.
+      const approval = bool(b.requiresApproval, before.requires_approval);
+      if (!approval && !typeMaySkipApproval(type)) {
+        return res.status(400).json({
+          error: `A ${before.label.toLowerCase()} always needs an approval before it is current. 42 CFR 493.1251(d): "Procedures and changes in procedures must be approved, signed, and dated by the current laboratory director before use."`,
+          code: "APPROVAL_ALWAYS_REQUIRED",
+        });
+      }
       let months = before.default_review_months;
       if (Object.prototype.hasOwnProperty.call(b, "defaultReviewMonths")) {
         months = b.defaultReviewMonths === null || b.defaultReviewMonths === "" ? null : Number(b.defaultReviewMonths);
@@ -41793,24 +41803,25 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       }
       sqlite
         .prepare(
-          `INSERT INTO policy_doc_type_settings (lab_id, doc_type, requires_periodic_review, requires_read_and_sign, default_review_months, updated_by, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+          `INSERT INTO policy_doc_type_settings (lab_id, doc_type, requires_periodic_review, requires_read_and_sign, default_review_months, requires_approval, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(lab_id, doc_type) DO UPDATE SET
              requires_periodic_review = excluded.requires_periodic_review,
              requires_read_and_sign = excluded.requires_read_and_sign,
              default_review_months = excluded.default_review_months,
+             requires_approval = excluded.requires_approval,
              updated_by = excluded.updated_by,
              updated_at = excluded.updated_at`
         )
-        .run(req.scope.labId, type, review ? 1 : 0, sign ? 1 : 0, months, req.userId);
+        .run(req.scope.labId, type, review ? 1 : 0, sign ? 1 : 0, months, approval ? 1 : 0, req.userId);
       writeAuditLog(sqlite, {
         labId: req.scope.labId,
         userId: req.userId,
         action: "doc_type_rule_changed",
         details: {
           doc_type: type,
-          from: { review: before.requires_periodic_review, read_and_sign: before.requires_read_and_sign, months: before.default_review_months },
-          to: { review, read_and_sign: sign, months },
+          from: { review: before.requires_periodic_review, read_and_sign: before.requires_read_and_sign, months: before.default_review_months, approval: before.requires_approval },
+          to: { review, read_and_sign: sign, months, approval },
         },
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] as string | undefined,
@@ -42432,9 +42443,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
                   m.name AS manual_name,
                   EXISTS (SELECT 1 FROM policy_carried_records c WHERE c.document_id = d.id) AS carried_over,
                   (SELECT COUNT(*) FROM policy_document_notes n
-                    WHERE n.document_id = d.id AND n.deleted_at IS NULL) AS note_count
+                    WHERE n.document_id = d.id AND n.deleted_at IS NULL) AS note_count,
+                  av.no_approval_at AS approved_no_approval_at,
+                  (SELECT COALESCE(u.name, u.email) FROM users u WHERE u.id = av.no_approval_by) AS approved_no_approval_by_name
              FROM policy_documents d
              LEFT JOIN policy_versions v ON v.id = d.current_version_id
+             LEFT JOIN policy_versions av ON av.id = d.approved_version_id
              LEFT JOIN policy_manuals m ON m.id = d.manual_id
             WHERE d.lab_id = ? AND d.archived_at IS NULL
             ORDER BY d.updated_at DESC`
@@ -42459,7 +42473,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           my_read_sign: r.doc_type && noSign.has(r.doc_type) ? "none"
             : req.dcStaff.employeeId != null && staffHasSignedCurrent(sqlite, req.scope.labId, r.id, r.current_version_id, req.dcStaff.employeeId, req.dcStaff.userId) ? "signed" : "to_sign",
         }));
-        return res.json({ documents: withVersionLabel(own) });
+        return res.json({ documents: withVersionLabel(own.map((r) => withNoApprovalLine(r, true))) });
       }
       // For the editor's list: who each approved document goes to, or nobody yet.
       const readSign = loadReadSignContext(sqlite, req.scope.labId);
@@ -42483,7 +42497,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           pending_total_steps: pending.totalSteps,
         };
       });
-      res.json({ documents: withVersionLabel(enriched) });
+      res.json({ documents: withVersionLabel(enriched.map((r) => withNoApprovalLine(r))) });
     }
   );
 
@@ -42654,7 +42668,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       });
       // B30: the version's plain text, for comparing versions and matching findings (server/policyVersionText.ts). Never fails the upload.
       await noteUploadedVersionText(sqlite, { labId, documentId, versionId, format, buffer: req.file.buffer });
-      res.status(201).json({ id: documentId, version_id: versionId, title, phiWarning: phiCheck?.message ?? null });
+      // A type this lab set to need no approval is current at once (server/policyNoApproval.ts); Veritas support's upload stays a draft.
+      let status = "draft";
+      if (typeRule && !typeRule.requires_approval && !req.scope?.viaVlsSupport) {
+        const made = dcMakeCurrentWithoutApproval({ labId, documentId, userId: req.userId, how: "upload", ip: req.ip, userAgent: req.headers["user-agent"] as string | undefined });
+        if (made.ok) status = "approved";
+      }
+      res.status(201).json({ id: documentId, version_id: versionId, title, status, current_without_approval: status === "approved", phiWarning: phiCheck?.message ?? null });
     }
   );
 
@@ -42690,7 +42710,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const versions = sqlite
         .prepare(
           `SELECT id, version_number, version_major, version_minor, file_format, file_size_bytes,
-                  file_hash_sha256, change_summary, uploaded_by, uploaded_at
+                  file_hash_sha256, change_summary, uploaded_by, uploaded_at, no_approval_at,
+                  (SELECT COALESCE(u.name, u.email) FROM users u WHERE u.id = policy_versions.no_approval_by) AS no_approval_by_name
              FROM policy_versions
             WHERE document_id = ?
             ORDER BY version_number DESC`
@@ -42701,12 +42722,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       res.json({
         document: withVersionLabel(withManualTree(sqlite, req.scope.labId, [row]))[0],
         // A limited Staff login reads the current version only.
-        versions: (versions as any[]).filter((v) => !req.dcStaff || v.id === row.current_version_id).map((v) => {
+        versions: (versions as any[]).filter((v) => !req.dcStaff || v.id === row.current_version_id).map(({ no_approval_at, no_approval_by_name, ...v }) => {
           // A clerical correction says so, what was fixed, which version it corrects and where it stands (B13 part 2).
           const c = clericalInfo(sqlite, v.id);
           return {
             ...v, version_label: versionLabel(v), ...standings?.get(v.id),
             ...(c ? { clerical: { of_version_id: c.of_version_id, of_version_label: c.of_version_label, note: c.note, status: c.status, line: clericalLine(c) } } : {}),
+            // Made current with no approval because its type needs none in this lab (server/policyNoApproval.ts).
+            ...(no_approval_at && !req.dcStaff ? { current_without_approval: { by_name: no_approval_by_name ?? null, day: dcMomentDay(no_approval_at), line: currentWithoutApprovalText(no_approval_by_name, usDate(dcMomentDay(no_approval_at))) } } : {}),
           };
         }),
         ...(standings ? { can_open_versions: true } : {}),
@@ -43587,6 +43610,35 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
   );
 
+  // POST /documents/:id/make-current — a draft whose type its lab set to need no approval becomes current without a workflow
+  // (Michael 2026-12-23, option 1; server/policyNoApproval.ts): for a draft uploaded before the type's setting was turned on. The
+  // version records who made it current and when; no approver or signature is written. Refused to Veritas support (vlsSupport.ts).
+  app.post(
+    "/api/labs/:labId/veritapolicy/documents/:id/make-current",
+    authMiddleware,
+    labScopeMiddleware,
+    requireWriteAccess,
+    requireModuleEdit("veritapolicy"),
+    (req: any, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: "Bad id" });
+      const sqlite = (db as any).$client;
+      const doc = sqlite.prepare("SELECT lab_id, manual_id FROM policy_documents WHERE id = ?").get(id) as any;
+      if (!doc) return res.status(404).json({ error: "Not found" });
+      if (doc.lab_id !== req.scope.labId) return res.status(403).json({ error: "Wrong lab" });
+      if (req.dcManualLimit && !inManualLimit(req.dcManualLimit, doc.manual_id)) {
+        const refused = outsideManualLimit(req.dcManualLimit);
+        return res.status(refused.status).json(refused.body);
+      }
+      // A document that follows a system document takes its versions from the system (B1; server/policySharedDocuments.ts).
+      const followed = followedUploadProblem(sqlite, id);
+      if (followed) return res.status(409).json(followed);
+      const made = dcMakeCurrentWithoutApproval({ labId: req.scope.labId, documentId: id, userId: req.userId, how: "make_current", ip: req.ip, userAgent: req.headers["user-agent"] as string | undefined });
+      if (!made.ok) return res.status(made.status).json({ error: made.error, code: made.code });
+      res.json({ ok: true, status: "approved", version_id: made.versionId, current_without_approval: true });
+    }
+  );
+
   // POST /documents/:id/submit — assign workflow, transition to in_review.
   app.post(
     "/api/labs/:labId/veritapolicy/documents/:id/submit",
@@ -43732,6 +43784,33 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     },
     canEdit: (labId, userId) => hasModuleEditAccess(labId, userId, "veritapolicy"),
   };
+
+  // A document row whose approved version was made current with no approval says so (server/policyNoApproval.ts).
+  // The two columns read for it never go out themselves, so every other row keeps exactly the keys it had; a Staff login gets no name.
+  function withNoApprovalLine<T extends { approved_no_approval_at?: string | null; approved_no_approval_by_name?: string | null }>(row: T, forStaff = false): Omit<T, "approved_no_approval_at" | "approved_no_approval_by_name"> & { current_without_approval_line?: string } {
+    const { approved_no_approval_at: at, approved_no_approval_by_name: by, ...rest } = row;
+    if (!at || forStaff) return rest;
+    return { ...rest, current_without_approval_line: currentWithoutApprovalText(by, usDate(dcMomentDay(at))) };
+  }
+  // A stored SQLite moment ('YYYY-MM-DD HH:MM:SS', UTC) as the lab's day.
+  function dcMomentDay(at: string | null | undefined): string | null {
+    if (!at) return null;
+    return labLocalDate(/[TZ]/.test(at) ? at : `${String(at).replace(" ", "T")}Z`);
+  }
+  // A document of a type its lab set to need no approval goes current here (Michael 2026-12-23, option 1; server/policyNoApproval.ts),
+  // then runs what a final approval runs next. Never for Veritas support: their upload stays a draft.
+  function dcMakeCurrentWithoutApproval(o: { labId: number; documentId: number; userId: number; how: "upload" | "new_version" | "make_current"; ip?: string; userAgent?: string }) {
+    const sqlite = (db as any).$client;
+    return makeCurrentWithoutApproval(sqlite, {
+      labToday: () => labToday(),
+      noReviewTypeSql: NO_REVIEW_TYPE_SQL,
+      writeAuditLog: (db2: any, e: any) => writeAuditLog(db2, e),
+      afterCurrent: (documentId, versionId) => {
+        afterDocumentApproved(sqlite, documentId, sharedDocDeps);
+        closeRequestsAnsweredBy(sqlite, { labId: o.labId, documentId, versionId, userId: o.userId, ip: o.ip, userAgent: o.userAgent });
+      },
+    }, o);
+  }
 
   // Approve or reject a document's pending step. One path for the editor screen and the staff login tile, so the signer check,
   // the eligibility check and the signature record can't drift apart. Phase 3: re-authentication per FDA CPG 7153.17 minimum
@@ -44730,7 +44809,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         userAgent: req.headers["user-agent"] as string | undefined,
       });
       answerChangeRequests(sqlite, { labId: req.scope.labId, documentId: id, versionId, versionLabel: label, userId: req.userId, ids: answers.ids, ip: req.ip, userAgent: req.headers["user-agent"] as string | undefined });
-      res.status(201).json({ version_id: versionId, version_number: nextVer, version_label: label, phiWarning: phiCheck?.message ?? null });
+      // A type this lab set to need no approval makes the new version current at once, the same way (server/policyNoApproval.ts).
+      let status = "draft";
+      const typeNow = (sqlite.prepare("SELECT doc_type FROM policy_documents WHERE id = ?").get(id) as any)?.doc_type ?? null;
+      if (typeNeedsNoApproval(sqlite, req.scope.labId, typeNow) && !req.scope?.viaVlsSupport) {
+        const made = dcMakeCurrentWithoutApproval({ labId: req.scope.labId, documentId: id, userId: req.userId, how: "new_version", ip: req.ip, userAgent: req.headers["user-agent"] as string | undefined });
+        if (made.ok) status = "approved";
+      }
+      res.status(201).json({ version_id: versionId, version_number: nextVer, version_label: label, status, current_without_approval: status === "approved", phiWarning: phiCheck?.message ?? null });
     }
   );
 
