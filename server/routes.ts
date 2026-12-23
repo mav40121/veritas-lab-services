@@ -8555,7 +8555,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   }
   // The practice lab (server/practiceLab.ts, Michael Q107 = 1): nobody is invited into it, and any email a request inside it
   // would send is held.
-  const PRACTICE_INVITE_ROUTES = new Set(["POST /api/labs/:labId/members", "POST /api/labs/:labId/staff-portal-invites", "PATCH /api/labs/:labId/members/:memberId/email"]);
+  const PRACTICE_INVITE_ROUTES = new Set(["POST /api/labs/:labId/members", "POST /api/labs/:labId/staff-portal-invites", "PATCH /api/labs/:labId/members/:memberId/email", "POST /api/labs/:labId/seat-invites/:id/reissue"]);
   function practiceRun(req: any, res: any, labId: number, next: any) {
     if (!isPracticeLab((db as any).$client, labId)) return next();
     if (PRACTICE_INVITE_ROUTES.has(`${String(req.method).toUpperCase()} ${req.route?.path}`)) {
@@ -33894,6 +33894,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // reactivated row keeps a lab it already has.
     const stampLabId = labForNewAccountSeat((db as any).$client, req.userId, req.headers["x-active-lab-id"]);
     const seatLab = inviteLabId((db as any).$client, { lab_id: deactivated ? (((db as any).$client.prepare("SELECT lab_id FROM user_seats WHERE id = ?").get(deactivated.id) as any)?.lab_id ?? stampLabId) : stampLabId, owner_user_id: req.userId, seat_type: deactivated?.seat_type ?? null });
+    // A practice lab takes no invitations (server/practiceLab.ts). This account-level route isn't lab-scoped, so the practice
+    // lab's own refusal and its email hold don't reach it, and it sends its invite with a direct call to Resend: refuse here.
+    if (seatLab && isPracticeLab((db as any).$client, seatLab)) return res.status(403).json({ error: PRACTICE_NO_INVITES, code: "PRACTICE_LAB" });
     const refusal = existingUser && seatLab ? memberInviteRefusal((db as any).$client, seatLab, { id: existingUser.id, email: email.toLowerCase() }) : null;
     if (refusal && refusal.code === "INVITE_NOT_ALLOWED") return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
     const joined = !!existingUser && !!seatLab && !!(db as any).$client.prepare("SELECT 1 FROM lab_members WHERE lab_id = ? AND user_id = ? AND status = 'active'").get(seatLab, existingUser.id);
