@@ -23,6 +23,8 @@ export interface PolicyVersionRow {
   standing?: VersionStanding;
   in_use_label?: string | null;
   clerical?: { of_version_label: string | null; note: string; status: string; line: string } | null;
+  // Made current with no approval because its type needs none in the lab (server/policyNoApproval.ts).
+  current_without_approval?: { by_name: string | null; day: string | null; line: string } | null;
 }
 
 // Where a clerical correction stands, when it isn't signed (an approved one needs no word).
@@ -83,6 +85,9 @@ export function PolicyVersionHistory({ versions, canOpen, viewingId, fmtDate, on
                     - {v.clerical.line}{CLERICAL_STATE[v.clerical.status] ? ` (${CLERICAL_STATE[v.clerical.status]})` : ""}
                   </span>
                 ) : v.change_summary && <span className="ml-2 italic text-muted-foreground">- {v.change_summary}</span>}
+                {v.current_without_approval && (
+                  <span className="block text-[11px] text-muted-foreground" data-testid={`version-no-approval-${v.id}`}>{v.current_without_approval.line}</span>
+                )}
               </span>
               <span className="flex items-center gap-2">
                 <span className="font-mono text-[10px] text-muted-foreground">{v.file_hash_sha256?.slice(0, 12)}…</span>

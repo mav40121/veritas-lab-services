@@ -47,7 +47,7 @@ const open = async (scheme, width) => {
 {
   const { ctx, page } = await open("light", 1280);
   for (const [file, label] of [[xlsxPath, "xlsx"], [pngPath, "png"]]) {
-    await page.getByRole("button", { name: /Upload Policy/ }).first().click();
+    await page.getByRole("button", { name: /Upload Document/ }).first().click();
     const dlg = page.getByRole("dialog");
     const accept = await dlg.locator('input[type="file"]').getAttribute("accept");
     if (label === "xlsx") {

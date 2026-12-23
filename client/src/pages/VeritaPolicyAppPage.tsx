@@ -904,7 +904,7 @@ export default function VeritaPolicyAppPage() {
           <h2 className="text-base font-semibold text-foreground">Policy Library</h2>
         </div>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          Upload policy documents, track review dates, and route approvals on the My Documents tab.
+          Upload documents, track review dates, and route approvals on the My Documents tab.
         </p>
       </div>
 

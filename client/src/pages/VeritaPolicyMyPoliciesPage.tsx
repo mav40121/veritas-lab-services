@@ -18,7 +18,7 @@ import { VeritaPolicyTabs } from "@/components/VeritaPolicyTabs";
 import { apiRequest, queryClient, getQueryFn } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { MANUAL_PATH_SEPARATOR, descendantIds } from "@shared/manualTree";
-import { POLICY_DOC_TYPES, docTypeLabel, type DocTypeRule } from "@shared/policyDocTypes";
+import { POLICY_DOC_TYPES, docTypeLabel, uploadApprovalHint, noReReviewLabel, workflowOptionLabel, type DocTypeRule } from "@shared/policyDocTypes";
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -221,6 +221,9 @@ interface PolicyDocument {
   note_count?: number;
   // 1 when this document came from the lab's prior system (server/veritadcBulkLoad.ts).
   carried_over?: number;
+  // "Current without approval (type needs none): loaded by <name> on <date>" for an approved version of a type its lab set to need
+  // no approval (server/policyNoApproval.ts).
+  current_without_approval_line?: string;
   // Step D (server/policyReadSign.ts): who an approved document goes to, on the editor's list; where this person stands, on a Staff login's.
   read_sign_targets?: string[];
   my_read_sign?: "signed" | "to_sign" | "none";
@@ -603,6 +606,22 @@ export default function VeritaPolicyMyPoliciesPage() {
     }
   };
 
+  // A draft of a type this lab set to need no approval (server/policyNoApproval.ts): made current with no workflow.
+  const [makingCurrentId, setMakingCurrentId] = useState<number | null>(null);
+  const makeCurrent = async (doc: { id: number; title: string }) => {
+    setMakingCurrentId(doc.id);
+    try {
+      const res = await apiRequest("POST", `/api/labs/${activeLabId}/veritapolicy/documents/${doc.id}/make-current`, {});
+      await res.json();
+      toast({ title: "Current", description: `${doc.title} is current. Its type needs no approval in this lab.` });
+      invalidateAll();
+    } catch (err: any) {
+      toast({ title: "Not made current", description: String(err?.message || err), variant: "destructive" });
+    } finally {
+      setMakingCurrentId(null);
+    }
+  };
+
   const uploadDoc = async () => {
     if (!uploadFile) {
       toast({ title: "Pick a file first", variant: "destructive" });
@@ -632,7 +651,9 @@ export default function VeritaPolicyMyPoliciesPage() {
       if (!res.ok) throw new Error(body?.error || "Upload failed");
       toast({
         title: "Uploaded",
-        description: `${body.title} created in draft.`,
+        description: body?.current_without_approval
+          ? `${body.title} is current. Its type needs no approval in this lab.`
+          : `${body.title} created in draft. Submit it for review to make it current.`,
       });
       // PHI guard (Q56 item 4): the upload saved, but the server found what looks like patient information.
       if (body?.phiWarning) toast({ title: "Possible patient information in this file", description: body.phiWarning, variant: "destructive", duration: 20000 });
@@ -773,7 +794,7 @@ export default function VeritaPolicyMyPoliciesPage() {
         description:
           signAction === "approved"
             ? body?.status === "approved"
-              ? "All steps complete; policy is now approved."
+              ? "All steps complete; the document is now approved."
               : `Next step: ${body?.nextStep || "?"}`
             : "Returned to draft.",
       });
@@ -871,7 +892,9 @@ export default function VeritaPolicyMyPoliciesPage() {
       if (!res.ok) throw new Error(body?.error || "Upload failed");
       toast({
         title: "New version uploaded",
-        description: `Version ${body?.version_label ?? body?.version_number} now current; status reset to draft.`,
+        description: body?.current_without_approval
+          ? `Version ${body?.version_label ?? body?.version_number} is current. Its type needs no approval in this lab.`
+          : `Version ${body?.version_label ?? body?.version_number} uploaded as a draft. Submit it for review to make it current.`,
       });
       if (body?.phiWarning) toast({ title: "Possible patient information in this file", description: body.phiWarning, variant: "destructive", duration: 20000 });
       setNewVersionDoc(null);
@@ -1200,7 +1223,7 @@ export default function VeritaPolicyMyPoliciesPage() {
     },
     onSuccess: () => {
       toast({
-        title: "Policy archived",
+        title: "Document archived",
         description: "Removed from the active list. Signatures and audit trail are retained. Archived shows it, and restores it.",
       });
       queryClient.invalidateQueries({
@@ -1759,7 +1782,7 @@ export default function VeritaPolicyMyPoliciesPage() {
               { const first = manuals.find((m) => !outsideManuals(m.id)); setApproverManualId(first ? String(first.id) : ""); }
               setApproversOpen(true);
             }}
-            title="Designate who approves policies in a specific manual (department)"
+            title="Designate who approves documents in a specific manual (department)"
           >
             <ShieldCheck size={14} className="mr-1.5" /> Manual approvers
           </Button>
@@ -1775,7 +1798,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           <Button hidden={labWideReadOnly}
             variant="outline"
             onClick={() => setEmailTemplatesOpen(true)}
-            title="Turn on email notices, and customize the automated policy review-reminder emails"
+            title="Turn on email notices, and customize the automated document review-reminder emails"
             data-testid="reminder-emails-open"
           >
             <MessageSquare size={14} className="mr-1.5" /> Reminder emails
@@ -1796,7 +1819,7 @@ export default function VeritaPolicyMyPoliciesPage() {
             <Archive size={14} className="mr-1.5" /> Archived
           </Button>
           <Button hidden={isReadOnly} onClick={() => setUploadOpen(true)}>
-            <Upload size={14} className="mr-1.5" /> Upload Policy
+            <Upload size={14} className="mr-1.5" /> Upload Document
           </Button>
         </div>
       </div>
@@ -1804,7 +1827,7 @@ export default function VeritaPolicyMyPoliciesPage() {
       {documents.length > 0 && (
         <div>
           <Input
-            placeholder="Search policies by title, number, description, or manual..."
+            placeholder="Search documents by title, number, description, or manual..."
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
             className="max-w-md"
@@ -1999,10 +2022,10 @@ export default function VeritaPolicyMyPoliciesPage() {
               <div className="text-sm text-muted-foreground">
                 {staffOwnDocs
                   ? "If you expected some, ask your supervisor. You can still look up an approved document above."
-                  : "Click Upload Policy to add a Word, PDF, Excel, image or text file."}
+                  : "Click Upload Document to add a Word, PDF, Excel, image or text file."}
               </div>
               <Button hidden={isReadOnly} onClick={() => setUploadOpen(true)}>
-                <Upload size={14} className="mr-1.5" /> Upload Policy
+                <Upload size={14} className="mr-1.5" /> Upload Document
               </Button>
             </div>
           </CardContent>
@@ -2024,7 +2047,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                   manualName
                 )}
                 <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  ({docs.length} {docs.length === 1 ? "policy" : "policies"})
+                  ({docs.length} {docs.length === 1 ? "document" : "documents"})
                 </span>
                 {key !== "unassigned" && !staffOwnDocs && manuals.some((m) => String(m.id) === key) && (
                   <Button hidden={isReadOnly || outsideManuals(Number(key))}
@@ -2110,6 +2133,11 @@ export default function VeritaPolicyMyPoliciesPage() {
                               </div>
                             );
                           })()}
+                          {doc.status === "approved" && doc.current_without_approval_line && (
+                            <div className="text-[10px] mt-1 leading-tight text-muted-foreground" data-testid={`doc-no-approval-line-${doc.id}`}>
+                              {doc.current_without_approval_line}
+                            </div>
+                          )}
                           {!!doc.carried_over && (
                             <div className="text-[10px] mt-1 leading-tight text-muted-foreground" data-testid="carried-over-chip">
                               effective {fmtDate(doc.effective_date)} · carried over
@@ -2181,7 +2209,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             size="sm"
                             variant="ghost"
                             onClick={() => setNotesDoc(doc)}
-                            title="Notes and discussion for this policy"
+                            title="Notes and discussion for this document"
                             data-testid={`btn-notes-${doc.id}`}
                           >
                             <MessageSquare size={12} className={doc.note_count ? "mr-1" : ""} />
@@ -2189,6 +2217,17 @@ export default function VeritaPolicyMyPoliciesPage() {
                           </Button>
                           {doc.status === "draft" && (
                             <>
+                              {typeRule(doc.doc_type)?.requires_approval === false && !doc.system_document && (
+                                <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
+                                  size="sm"
+                                  onClick={() => makeCurrent(doc)}
+                                  disabled={makingCurrentId === doc.id}
+                                  title={`${typeRule(doc.doc_type)!.label} needs no approval in this lab`}
+                                  data-testid={`btn-make-current-${doc.id}`}
+                                >
+                                  {makingCurrentId === doc.id ? <Loader2 className="animate-spin mr-1" size={12} /> : <CheckCircle2 size={12} className="mr-1" />} Make current
+                                </Button>
+                              )}
                               <Button hidden={isReadOnly || outsideManuals(doc.manual_id)}
                                 size="sm"
                                 variant="outline"
@@ -2229,7 +2268,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                               size="sm"
                               variant="ghost"
                               onClick={() => openNewVersion(doc)}
-                              title="Upload a new version; will reset status to draft"
+                              title="Upload a new version"
                             >
                               <Upload size={12} />
                             </Button>
@@ -2313,7 +2352,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                                 size="sm"
                                 variant="outline"
                                 onClick={() => openRecertify(doc)}
-                                title="Confirm this policy is still current; advances next review date"
+                                title="Confirm this document is still current; advances next review date"
                               >
                                 Recertify
                               </Button>
@@ -2343,7 +2382,7 @@ export default function VeritaPolicyMyPoliciesPage() {
       >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Upload a policy</DialogTitle>
+            <DialogTitle>Upload a document</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs" data-testid="upload-blank-forms">
@@ -2406,7 +2445,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                 value={uploadDescription}
                 onChange={(e) => setUploadDescription(e.target.value)}
                 rows={2}
-                placeholder="One sentence about what this policy covers."
+                placeholder="One sentence about what this document covers."
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -2435,11 +2474,14 @@ export default function VeritaPolicyMyPoliciesPage() {
                     <SelectItem value="6">6 months</SelectItem>
                     <SelectItem value="12">12 months</SelectItem>
                     <SelectItem value="24">24 months</SelectItem>
-                    <SelectItem value="0">No periodic review (N/A)</SelectItem>
+                    <SelectItem value="0">{noReReviewLabel(uploadDocType !== NO_TYPE ? typeRule(uploadDocType) : null)}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
+            <p className="text-xs font-medium" data-testid="upload-approval-hint">
+              {uploadApprovalHint(uploadDocType !== NO_TYPE ? typeRule(uploadDocType) : null)}
+            </p>
             <div className="pt-1">
               <label className="flex items-start gap-2 text-sm cursor-pointer">
                 <input
@@ -2449,7 +2491,10 @@ export default function VeritaPolicyMyPoliciesPage() {
                   className="mt-0.5"
                 />
                 <span>
-                  <span className="font-medium">Major revision.</span> Requires the lab's designated Medical Director to approve. No owner or admin designee.
+                  <span className="font-medium">Major revision.</span>{" "}
+                  {typeRule(uploadDocType !== NO_TYPE ? uploadDocType : null)?.requires_approval === false
+                    ? "Numbered as the next whole version. Its type needs no approval in this lab."
+                    : "Requires the lab's designated Medical Director to approve. No owner or admin designee."}
                 </span>
               </label>
             </div>
@@ -2534,17 +2579,37 @@ export default function VeritaPolicyMyPoliciesPage() {
             <DialogTitle>Document types</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            For each type, choose whether its documents need periodic review and whether staff read and sign them. A
-            review setting applies when a document of that type is next approved or re-certified; read-and-sign applies
-            right away. Documents with no type keep both on.
+            For each type, choose whether its documents need an approval, periodic review, and whether staff read and sign
+            them. A review setting applies when a document of that type is next approved or re-certified; read-and-sign
+            applies right away. A type set to need no approval is current as soon as it is uploaded. Documents with no
+            type keep every rule on.
           </p>
-          <div className="border rounded-md divide-y min-w-0" data-testid="doc-types-table">
-            <div className="grid grid-cols-[1fr_7rem_7rem_9rem] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground">
-              <span>Type</span><span>Periodic review</span><span>Read-and-sign</span><span>Default interval</span>
+          <p className="text-xs text-muted-foreground" data-testid="doc-types-approval-note">
+            Policies, procedures, IQCPs and Other always need an approval: 42 CFR 493.1251(d) says &ldquo;Procedures and
+            changes in procedures must be approved, signed, and dated by the current laboratory director before use.&rdquo;
+          </p>
+          <div className="overflow-x-auto">
+          <div className="border rounded-md divide-y min-w-[34rem]" data-testid="doc-types-table">
+            <div className="grid grid-cols-[1fr_6.5rem_6.5rem_6.5rem_8.5rem] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground">
+              <span>Type</span><span>Approval</span><span>Periodic review</span><span>Read-and-sign</span><span>Default interval</span>
             </div>
             {docTypes.map((r) => (
-              <div key={r.doc_type} className="grid grid-cols-[1fr_7rem_7rem_9rem] items-center gap-2 px-3 py-1.5" data-testid={`doc-type-row-${r.doc_type}`}>
+              <div key={r.doc_type} className="grid grid-cols-[1fr_6.5rem_6.5rem_6.5rem_8.5rem] items-center gap-2 px-3 py-1.5" data-testid={`doc-type-row-${r.doc_type}`}>
                 <span className="text-sm">{r.label}</span>
+                {r.may_skip_approval ? (
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      checked={r.requires_approval}
+                      disabled={isReadOnly || docTypeMutation.isPending}
+                      onCheckedChange={(v) => docTypeMutation.mutate({ type: r.doc_type, body: { requiresApproval: v } })}
+                      aria-label={`${r.label}: needs approval`}
+                      data-testid={`doc-type-approval-${r.doc_type}`}
+                    />
+                    <span className="text-[11px] text-muted-foreground" data-testid={`doc-type-approval-word-${r.doc_type}`}>{r.requires_approval ? "Needed" : "Not needed"}</span>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-muted-foreground" data-testid={`doc-type-approval-always-${r.doc_type}`}>Always</span>
+                )}
                 <Switch
                   checked={r.requires_periodic_review}
                   disabled={isReadOnly || docTypeMutation.isPending}
@@ -2576,6 +2641,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                 </Select>
               </div>
             ))}
+          </div>
           </div>
           <div className="rounded-md border p-3 space-y-2" data-testid="minor-revision-setting">
             <div className="text-sm font-medium">Minor revisions (for example, 1.0 to 1.1)</div>
@@ -2712,7 +2778,7 @@ export default function VeritaPolicyMyPoliciesPage() {
       >
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{viewDoc?.title || "Policy"}</DialogTitle>
+            <DialogTitle>{viewDoc?.title || "Document"}</DialogTitle>
           </DialogHeader>
           {/* BUG-151: a limited Staff login reads the approved version while a newer revision is a draft or in review. */}
           {staffOwnDocs && viewDoc?.revision_in_progress && (
@@ -2793,7 +2859,7 @@ export default function VeritaPolicyMyPoliciesPage() {
               <div className="flex items-center gap-2 pt-1" hidden={outsideManuals(viewDoc?.manual_id)}>
                 <Select value={addLinkTargetId} onValueChange={setAddLinkTargetId}>
                   <SelectTrigger className="h-7 text-xs" data-testid="link-target-select">
-                    <SelectValue placeholder="Link to a policy..." />
+                    <SelectValue placeholder="Link to a document..." />
                   </SelectTrigger>
                   <SelectContent>
                     {(linksData?.candidates ?? []).map((c) => (
@@ -2890,14 +2956,14 @@ export default function VeritaPolicyMyPoliciesPage() {
               {viewPdfUrl && viewIsImage ? (
                 <img
                   src={viewPdfUrl}
-                  alt={viewDoc?.title || "Policy"}
+                  alt={viewDoc?.title || "Document"}
                   className="max-w-full max-h-[70vh] mx-auto border rounded"
                   data-testid="policy-view-image"
                 />
               ) : viewPdfUrl ? (
                 <iframe
                   src={viewPdfUrl}
-                  title={viewDoc?.title || "Policy"}
+                  title={viewDoc?.title || "Document"}
                   className="w-full h-[70vh] border"
                 />
               ) : (
@@ -3111,7 +3177,7 @@ export default function VeritaPolicyMyPoliciesPage() {
           </DialogHeader>
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Pick a workflow. The document moves from draft to in_review and
+              Pick a workflow. The document moves from Draft to In review and
               the first reviewer is notified.
             </p>
             <div>
@@ -3129,7 +3195,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                 <SelectContent>
                   {workflows.map((w) => (
                     <SelectItem key={w.id} value={String(w.id)}>
-                      {w.name} ({w.steps?.length || 0} steps)
+                      {workflowOptionLabel(w.name, w.steps?.length || 0)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -3147,7 +3213,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                     .filter((p) => p.eligible_count === 0)
                     .map((p) => (
                       <li key={p.step_id}>
-                        Step {p.step_order} — {p.step_name} (
+                        Step {p.step_order}: {p.step_name} (
                         {p.who || p.required_role.replace(/_/g, " ")})
                       </li>
                     ))}
@@ -3312,10 +3378,20 @@ export default function VeritaPolicyMyPoliciesPage() {
             <DialogTitle>Upload new version: {newVersionDoc?.title}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              The current version becomes the previous version in history. The new version starts as
-              draft and the approval workflow runs again. Attestations on the prior version are
-              marked stale.
+            {typeRule(newVersionDoc?.doc_type)?.requires_approval === false ? (
+              <p className="text-sm text-muted-foreground">
+                The current version becomes the previous version in history. The new version is current at once.
+                Attestations on the prior version are marked stale.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                The current version becomes the previous version in history. The new version starts as
+                draft and the approval workflow runs again. Attestations on the prior version are
+                marked stale.
+              </p>
+            )}
+            <p className="text-xs font-medium" data-testid="new-version-approval-hint">
+              {uploadApprovalHint(typeRule(newVersionDoc?.doc_type))}
             </p>
             <div>
               <Label className="text-xs">File (Word, PDF, HTML, Excel, PNG/JPG image or text; up to 25 MB)</Label>
@@ -3351,7 +3427,10 @@ export default function VeritaPolicyMyPoliciesPage() {
                   className="mt-0.5"
                 />
                 <span>
-                  <span className="font-medium">Major revision.</span> Requires the lab's designated Medical Director to approve. No owner or admin designee.
+                  <span className="font-medium">Major revision.</span>{" "}
+                  {typeRule(newVersionDoc?.doc_type)?.requires_approval === false
+                    ? "Numbered as the next whole version. Its type needs no approval in this lab."
+                    : "Requires the lab's designated Medical Director to approve. No owner or admin designee."}
                 </span>
               </label>
             </div>
@@ -4091,7 +4170,7 @@ export default function VeritaPolicyMyPoliciesPage() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Edit policy details</DialogTitle>
+            <DialogTitle>Edit document details</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <div>

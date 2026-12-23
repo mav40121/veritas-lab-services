@@ -278,7 +278,7 @@ export const DEFAULT_WORKFLOWS: {
     ],
   },
   {
-    name: "TC review then LD approval (2 step)",
+    name: "TC review then LD approval (2 steps)",
     description:
       "Technical Consultant reviews technical accuracy, then Medical Director or Designee approves.",
     steps: [
