@@ -13,6 +13,7 @@
 //   7. people in the system's real labs reach the practice lab with no invitation: an admin as admin, anyone else with full
 //      edit; someone outside the system doesn't; leaving the real labs takes it away; a row made by hand is left alone; the
 //      practice lab adds nobody to the seat count
+//   8. the account-level seat invite (not lab-scoped, sends through Resend directly) and the reissue route refuse it
 // Run: npx tsx tests/integration/practice-lab.test.ts (scratch DB_PATH)
 
 import http from "node:http";
@@ -175,6 +176,15 @@ async function main() {
     check("7f. an admin only in the practice lab isn't counted for a seat", !counted.has(G.id) && counted.has(E.id) === false, `${JSON.stringify(Array.from(counted.keys()))}`);
     const gaps = seatCountGaps(sqlite);
     check("7g. the seat-gap report leaves the practice lab out", !gaps.labs.some((r) => r.labId === P), `${JSON.stringify(gaps.labs.map((r) => r.labId))}`);
+
+    // 8. the account-level seat invite, viewing the practice lab, and the reissue route are refused; no seat is made
+    const seatsBefore = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM user_seats WHERE lab_id = ?").get(P) as any).n);
+    const acct = await call("POST", "/api/account/seats", { email: `it-practice-acct-${Date.now()}@example.com`, seatType: "active" }, tk, P);
+    const reissue = await call("POST", `/api/labs/${P}/seat-invites/999999/reissue`, {}, tk, P);
+    const seatsAfter = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM user_seats WHERE lab_id = ?").get(P) as any).n);
+    check("8. the account seat invite and the reissue route refuse the practice lab, and no seat is made",
+      acct.s === 403 && acct.j.code === "PRACTICE_LAB" && reissue.s === 403 && reissue.j.code === "PRACTICE_LAB" && seatsAfter === seatsBefore,
+      `${acct.s} ${acct.j.code} | ${reissue.s} ${reissue.j.code} | seats ${seatsBefore} -> ${seatsAfter}`);
   } finally {
     server.close();
   }
