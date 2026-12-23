@@ -41,7 +41,7 @@ import { cfrSectionForTestName } from "./backfillAbsoluteFloor";
 import { criterionStanding, teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
 import { studyRecordSections } from "./studyRecordPdf";
-import { readableInstrumentName, shortInstrumentName, instrumentListText } from "@shared/studyInstrumentNames";
+import { readableInstrumentName, shortInstrumentName, instrumentListText, SHARED_VALUES_NOTE, sharedValueColumns } from "@shared/studyInstrumentNames";
 import { CAL_VER_CORRELATION_NAME, CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
 import { labRulesSentence, overallWithRules } from "@shared/labAcceptanceRules";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
@@ -5182,7 +5182,21 @@ export function studyReportHtml(study: Study, results: any, cliaNumber?: string,
     : isSemiQuantResult
     ? buildSemiQuantHTML(study, results)
     : buildMethodCompHTML(study, results);
-  return withChangeHistory(withFileImportRecord(withLabRulesNarrative(html, study, results), study), study);
+  return withChangeHistory(withFileImportRecord(withLabRulesNarrative(withSharedValuesNote(html, study), study, results), study), study);
+}
+
+// M7 (Michael 2026-12-23, option 1): a study saved before the column-name fix whose analyzer columns shared one set of values
+// gets a plain note on page 1, just above the narrative. Worked out when read; nothing stored changes. Two lines at most, so the
+// review block stays on page 1 (the studies it reaches have three to five levels).
+function withSharedValuesNote(html: string, study: Study): string {
+  if (!sharedValueColumns((study as any).instruments, (study as any).dataPoints)) return html;
+  const at = html.indexOf("Study Narrative Summary");
+  if (at < 0) return html;
+  const inner = html.lastIndexOf("<div", at);
+  const box = inner > 0 ? html.lastIndexOf("<div", inner - 1) : -1;
+  if (box < 0) return html;
+  const note = `<div data-shared-values-note="1" style="margin-top:4px;padding:4px 10px;border:1px solid #964219;border-radius:4px;background:#FFF8F0;font-size:7.5pt;line-height:1.3;color:#28251D;">${escapeHtml(SHARED_VALUES_NOTE)}</div>`;
+  return html.slice(0, box) + note + html.slice(box);
 }
 
 // B26: the separate sentence listing the laboratory's own acceptance rules (shared/labAcceptanceRules.ts labRulesSentence, the

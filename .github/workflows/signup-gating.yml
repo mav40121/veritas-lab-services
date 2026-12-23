@@ -725,6 +725,9 @@ jobs:
         run: npm run test:censored-outside-limit
       - name: VeritaCheck censored result outside its level's limit, the math (M1)
         run: npx tsx scripts/verify-censored-outside-limit.mts
+      - name: VeritaCheck note on studies whose columns shared one set of values (M7)
+        # The 619 shape gets the note on page 1 above the narrative; the lab 2 shape doesn't; nothing stored changes.
+        run: npm run test:shared-values-note
       - name: VeritaCheck instrument column names (nickname, serial number, map, number; never two alike)
         run: npx tsx scripts/verify-veritacheck-instrument-names.mts
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)

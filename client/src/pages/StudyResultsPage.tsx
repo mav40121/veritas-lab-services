@@ -73,7 +73,7 @@ import { labLocaleDate } from "@/lib/labDate";
 import { teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
 import { CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
-import { instrumentListText, studyInstrumentsText, readableInstrumentName } from "@shared/studyInstrumentNames";
+import { instrumentListText, studyInstrumentsText, readableInstrumentName, SHARED_VALUES_NOTE, sharedValueColumns } from "@shared/studyInstrumentNames";
 // M6: a column saved as "nickname, model" reads "nickname (model)" wherever the screen prints it, each side of "X vs. Y" too.
 const readableLabel = (s: string) => String(s).split(" vs. ").map(readableInstrumentName).join(" vs. ");
 import { CLIA_PRESETS } from "@shared/cliaPresets";
@@ -182,6 +182,12 @@ function StudyHeader({ study, results }: { study: Study; results: StudyResults }
             </Badge>
           ) : null}
         </div>
+        {/* M7 (2026-12-23): saved before the column-name fix with analyzer columns that shared one set of values. */}
+        {sharedValueColumns((study as any).instruments, (study as any).dataPoints) && (
+          <div className="mt-3 rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-700 px-3 py-2 text-sm text-amber-900 dark:text-amber-100" data-testid="study-shared-values-note">
+            {SHARED_VALUES_NOTE}
+          </div>
+        )}
       </div>
       {/* BUG-148: wraps, so the verdict, Export CSV and Download PDF fit a phone (they forced 417px into a 390px screen). */}
       <div className="flex items-center gap-3 flex-wrap">

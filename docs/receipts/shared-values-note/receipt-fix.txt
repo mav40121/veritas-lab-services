@@ -1,0 +1,11 @@
+PASS  1. 619's shape: the results page shows the note
+PASS  2. PDF page 1 prints the note above the narrative
+PASS  2. the review block and its signature are still on page 1
+PASS  3. the lab 2 shape (values kept apart): no note
+PASS  3. distinct names: no note
+PASS  5. dark mode: the note shows
+PASS  4. nothing stored changed
+PASS  4. no page errors
+
+8 passed, 0 failed
+ALL PASS
