@@ -10,6 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { labDayOf, labTodayIso } from "@/lib/labDate";
 import { downloadPdfToken } from "@/lib/utils";
 import { PtReviewChip } from "./PtReviewSection";
+import { ptImportedLabel } from "@shared/ptEvents";
 import { PT_STATUSES, PT_STATUS_LABEL, PT_SUBMISSION_LABEL, filterPtEvents, sortPtEvents, type PtEvent, type PtEventFilters } from "@shared/ptEvents";
 import { PtStatusBadges, ptDownload, ptRequest, ptSelectClass } from "./ptUi";
 
@@ -138,6 +139,7 @@ export function PtEventsTab({ labId, onOpen }: { labId: number; onOpen: (resultI
                       ? <span className="font-medium">{e.name}</span>
                       : <button type="button" className="text-left font-medium text-[#006064] dark:text-teal-400 hover:underline" onClick={() => onOpen(e.id)} data-testid={`pt-event-open-${e.id}`}>{e.name}</button>}
                     <div className="text-[11px] text-muted-foreground">{e.results.length} {e.results.length === 1 ? "result" : "results"}</div>
+                    {e.imported && <div className="text-[11px] mt-0.5 text-amber-700 dark:text-amber-400" data-testid="pt-event-imported">{ptImportedLabel(e.imported)}</div>}
                   </td>
                   <td className="py-2.5 px-3 text-xs">{e.program}</td>
                   <td className="py-2.5 px-3 text-xs max-w-[220px]">{e.analytes.join(", ")}<div className="text-[11px] text-muted-foreground">{e.departments.join(", ")}</div></td>

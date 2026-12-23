@@ -114,6 +114,7 @@ export const PURGE_OVERRIDES: Record<string, PurgeRule> = {
   pt_event_evaluations: del(`lab_id ${IN("labs")} OR event_id IN (SELECT id FROM pt_events WHERE ${LAB_OR_OWNER("user_id")})`),
   // A PT investigation and its sign-offs go with the lab (server/ptInvestigations.ts).
   pt_investigations: del(`lab_id ${IN("labs")}`),
+  pt_import_batches: del(`organization_id ${IN("orgs")}`), // an organization's API import batches (server/ptApiImport.ts)
   pt_investigation_signatures: del(`lab_id ${IN("labs")} OR investigation_id IN (SELECT id FROM pt_investigations WHERE lab_id ${IN("labs")})`),
   // BUG-184: an attempt goes when its quiz, its record, its assignment or its person does (its quiz_id can't be cleared), and
   // a scan of an unknown barcode goes with the account it was made under.

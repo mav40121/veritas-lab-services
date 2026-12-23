@@ -293,6 +293,9 @@ const fmt = (v: unknown): string => (v == null || v === "" ? "" : String(v));
 export function ptInvPrefill(e: { event_date: string; program: string; results: PtResult[] }): PtInvContent {
   const c = emptyPtInvContent();
   c.survey_year = /^\d{4}/.test(e.event_date) ? e.event_date.slice(0, 4) : "";
+  // An event code "Event 1/2/3" (an imported API event, shared/ptApiImport.ts) is the form's event number.
+  const eventNo = /^event\s*([123])$/i.exec(String(e.results.find((r) => r.event_id)?.event_id ?? "").trim())?.[1];
+  if (eventNo) c.event_number = eventNo;
   const vendor = String(e.program || "").trim().split(/\s+/)[0]?.toUpperCase() ?? "";
   if ((PT_INV_VENDORS as readonly string[]).includes(vendor) && vendor !== "OTHER") c.vendor = vendor;
   c.assessment = ptInvAssessmentOf(e.results);
@@ -300,7 +303,9 @@ export function ptInvPrefill(e: { event_date: string; program: string; results: 
   const rows = needs.length ? needs : e.results;
   c.samples = rows.slice(0, PT_INV_MAX_SAMPLES).map((r) => ({
     ...emptyPtInvSample(),
-    analyte: r.analyte, reported: fmt(r.your_result), intended: fmt(r.peer_mean),
+    // A provider's file carries its own words: the result as reported, and the expected answer when there is no peer mean.
+    sample: r.sample ?? "", analyte: r.analyte, reported: r.result_text ?? fmt(r.your_result),
+    intended: r.peer_mean != null ? fmt(r.peer_mean) : r.expected_text ?? "",
     acceptable_range: r.acceptable_low != null || r.acceptable_high != null ? `${fmt(r.acceptable_low)} - ${fmt(r.acceptable_high)}` : "",
     tech_employee_id: r.tested_by_employee_id ?? null, tech_name: r.tested_by ?? "",
     comments: r.status === "ungraded" ? `Ungraded${r.ungraded_reason ? ` (${r.ungraded_reason.replace(/_/g, " ")})` : ""}` : "",

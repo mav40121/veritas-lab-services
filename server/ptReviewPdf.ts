@@ -12,6 +12,7 @@ import { setPdfContent } from "./pdfContent";
 import { stampPdfAuthor } from "./pdfMeta";
 import { applyLicenseToPuppeteer, getBrowser } from "./pdfReport";
 import { PT_REPORT_FOOTER } from "./ptReportPdf";
+import { ptImportedLabel } from "@shared/ptEvents";
 
 const TEAL = "#01696F";
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -29,6 +30,10 @@ export interface PtReviewPrintResult {
   peer_sd: number | string | null;
   acceptable_low: number | string | null;
   acceptable_high: number | string | null;
+  /** From a provider's file: the sample, and the result and expected answer as the program printed them (server/ptApiImport.ts). */
+  sample?: string | null;
+  result_text?: string | null;
+  expected_text?: string | null;
   evaluation: { conclusion: "pass" | "fail"; method: string; method_notes: string | null; acceptance_criteria: string; result_summary: string | null; performed_date: string; recorded_by_name: string | null } | null;
 }
 
@@ -45,6 +50,8 @@ export interface PtReviewPrintable {
   review: PtEventReview;
   reviewed_when: string;
   director_when: string | null;
+  /** The import batch the event's results came in, when they did (shared/ptEvents.ts ptImportedLabel). */
+  imported?: { batch_id: number; label: string; is_test: boolean } | null;
   /** Where this review stands now: the event's newest and still current, changed since, or an earlier review. */
   standing: "current" | "changed" | "earlier" | "event_gone";
 }
@@ -71,7 +78,7 @@ function reviewHTML(v: PtReviewPrintable, lab: { labName: string | null; clia: s
       ? `<b>${esc(PT_CONCLUSION_LABEL[ev.conclusion])}</b>, ${esc(ev.performed_date)}. ${esc(ptMethodLabel(ev.method))}${ev.method_notes ? ` (${esc(ev.method_notes)})` : ""}; ${esc(ev.acceptance_criteria)}.${ev.result_summary ? ` ${esc(sentence(ev.result_summary))}` : ""} Recorded by ${esc(ev.recorded_by_name || "name not on file")}.`
       : x.status === "ungraded" ? "None on file when reviewed" : "";
     const reason = x.status === "ungraded" ? ptUngradedReasonText(x.ungraded_reason, x.ungraded_reason_text) : "";
-    return `<tr><td>${esc(x.analyte)}</td><td class="st st-${x.status}">${esc(PT_STATUS_LABEL[x.status] ?? x.status)}</td><td>${esc(num(x.your_result))}</td><td>${esc(peer(x.peer_mean, x.peer_sd))}</td><td>${esc(range(x.acceptable_low, x.acceptable_high))}</td><td>${esc(reason)}</td><td>${evText}</td></tr>`;
+    return `<tr><td>${esc(x.analyte)}${x.sample ? `<div class="sm">Sample ${esc(x.sample)}</div>` : ""}</td><td class="st st-${x.status}">${esc(PT_STATUS_LABEL[x.status] ?? x.status)}</td><td>${esc(x.result_text ?? num(x.your_result))}</td><td>${esc(x.peer_mean == null && x.expected_text && x.acceptable_low == null && x.acceptable_high == null ? x.expected_text : peer(x.peer_mean, x.peer_sd))}</td><td>${esc(range(x.acceptable_low, x.acceptable_high))}</td><td>${esc(reason)}</td><td>${evText}</td></tr>`;
   }).join("");
   const links = [
     ...(r.investigations ?? []).map((i) => i.state ? `PT investigation #${i.id} (${esc(PT_INV_STATE_LABEL[i.state as PtInvState] ?? i.state)})` : `PT investigation #${i.id} (no longer on file)`),
@@ -93,6 +100,7 @@ function reviewHTML(v: PtReviewPrintable, lab: { labName: string | null; clia: s
     <td><span class="k">Due</span>${esc(v.due_date || "")}</td>
     <td><span class="k">Submitted</span>${submitted}</td>
   </tr></table>
+  ${v.imported ? `<div class="imp">${esc(ptImportedLabel(v.imported) || "")}.</div>` : ""}
   <h2>RESULTS AS REVIEWED</h2>
   <table class="res"><thead><tr><th>Analyte</th><th>Status</th><th>Result</th><th>Peer mean / intended</th><th>Acceptable range</th><th>Why not graded</th><th>Laboratory's evaluation</th></tr></thead><tbody>${rows || `<tr><td colspan="7">No results.</td></tr>`}</tbody></table>
   <h2>REVIEW</h2>
@@ -130,7 +138,7 @@ export function buildPtReviewHTML(reviews: PtReviewPrintable[], lab: { labName: 
     .res th { background: #f2f4f5; font-weight: 700; }
     .res tr { page-break-inside: avoid; }
     .st-unacceptable { color: #A12C7B; font-weight: 700; } .st-acceptable { color: #437A22; font-weight: 700; } .st-ungraded { color: #964219; font-weight: 700; }
-    .box { border: 1px solid #9aa3ab; border-radius: 4px; padding: 4px 7px; page-break-inside: avoid; }
+    .sm{font-size:7pt;color:#555}.imp{margin:6px 0;padding:4px 6px;border:1px solid #d9a441;background:#fff8e6;font-size:8pt}.box { border: 1px solid #9aa3ab; border-radius: 4px; padding: 4px 7px; page-break-inside: avoid; }
     .box .notes, .box .lk { margin-top: 4px; white-space: pre-wrap; }
     .dir { border: 1.4px solid #1a1a1a; }
     .how { color: #555; font-size: 7.2pt; margin-top: 2px; }

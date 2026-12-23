@@ -120,13 +120,15 @@ export function ptReviewPrintable(sqlite: any, labId: number, row: any, events: 
   let seen: unknown[][] = [];
   try { const v = JSON.parse(row.results_json || "[]"); if (Array.isArray(v)) seen = v; } catch { /* nothing seen */ }
   const evalOf = sqlite.prepare("SELECT * FROM pt_event_evaluations WHERE id = ? AND lab_id = ?");
-  const wordsOf = sqlite.prepare("SELECT ungraded_reason_text FROM pt_events WHERE id = ? AND lab_id = ?");
+  const wordsOf = sqlite.prepare("SELECT ungraded_reason_text, pt_sample, result_text, expected_text FROM pt_events WHERE id = ? AND lab_id = ?");
   const results: PtReviewPrintResult[] = seen.map((x) => {
     const [id, analyte, status, reason, yours, mean, sd, lo, hi, evalId] = x as any[];
     const e = evalId != null ? evalOf.get(Number(evalId), labId) as any : null;
+    const w = wordsOf.get(Number(id), labId) as any;
     return {
       analyte: String(analyte ?? ""), status: status as PtStatus, ungraded_reason: reason ?? null,
-      ungraded_reason_text: status === "ungraded" ? ((wordsOf.get(Number(id), labId) as any)?.ungraded_reason_text ?? null) : null,
+      ungraded_reason_text: status === "ungraded" ? (w?.ungraded_reason_text ?? null) : null,
+      sample: w?.pt_sample ?? null, result_text: w?.result_text ?? null, expected_text: w?.expected_text ?? null,
       your_result: yours ?? null, peer_mean: mean ?? null, peer_sd: sd ?? null, acceptable_low: lo ?? null, acceptable_high: hi ?? null,
       evaluation: e ? { conclusion: e.conclusion, method: e.method, method_notes: e.method_notes ?? null, acceptance_criteria: e.acceptance_criteria, result_summary: e.result_summary ?? null, performed_date: e.performed_date, recorded_by_name: e.recorded_by_name ?? null } : null,
     };
@@ -135,7 +137,7 @@ export function ptReviewPrintable(sqlite: any, labId: number, row: any, events: 
   return {
     review_id: Number(row.id), program_label: row.program_label ?? event?.program ?? null, event_label: row.event_label ?? event?.name ?? null,
     event_date: event?.event_date ?? null, due_date: event?.due_date ?? null, submitted_date: event?.submitted_date ?? null, submission: event?.submission ?? null,
-    results, review: r, reviewed_when: labLocalDate(row.reviewed_at, true, tz), director_when: row.director_reviewed_at ? labLocalDate(row.director_reviewed_at, true, tz) : null, standing,
+    results, review: r, imported: event?.imported ?? null, reviewed_when: labLocalDate(row.reviewed_at, true, tz), director_when: row.director_reviewed_at ? labLocalDate(row.director_reviewed_at, true, tz) : null, standing,
   };
 }
 

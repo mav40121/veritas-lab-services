@@ -14,6 +14,7 @@ import { labWideCorrelation } from "./labWideCorrelation";
 import { exportAllPlanBypass } from "./exportAllContext";
 import { labGroupsPayload, registerLabGroupRoutes } from "./labGroups";
 import { staffOwnScope } from "./competencySelfEntry";
+import { PT_COUNTED } from "./ptCounted";
 
 function trackLicenseCtx(req: any): LicenseContext {
   const u = req?.user || null;
@@ -369,6 +370,7 @@ export function registerVeritaTrackRoutes(
           FROM pt_events
          WHERE lab_id = ?
            AND pass_fail IN ('pass', 'fail')
+           AND ${PT_COUNTED()}
          ORDER BY analyte ASC, event_date DESC
       `).all(labId) as Array<{ analyte: string; event_date: string; pass_fail: string }>;
       const ptByAnalyte: Record<string, Array<{ event_date: string; pass_fail: string }>> = {};

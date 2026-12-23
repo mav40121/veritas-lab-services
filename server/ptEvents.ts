@@ -86,6 +86,10 @@ export function ptResults(sqlite: any, labId: number): PtResult[] {
   const people = new Map((sqlite.prepare("SELECT id, first_name, last_name FROM staff_employees WHERE tier2_lab_id = ?").all(labId) as any[])
     .map((p) => [Number(p.id), `${txt(p.first_name)} ${txt(p.last_name)}`.trim()]));
   const evaluations = ptEvaluations(sqlite, labId);
+  // Import batches of this lab's results (server/ptApiImport.ts): the label every screen shows, and whether it is a test batch.
+  const batches = new Map((sqlite.prepare(
+    "SELECT id, label, is_test FROM pt_import_batches WHERE id IN (SELECT DISTINCT import_batch_id FROM pt_events WHERE lab_id = ? AND import_batch_id IS NOT NULL)"
+  ).all(labId) as any[]).map((b) => [Number(b.id), { batch_id: Number(b.id), label: txt(b.label), is_test: Number(b.is_test) === 1 }]));
   return (sqlite.prepare("SELECT * FROM pt_events WHERE lab_id = ? ORDER BY event_date DESC, id DESC").all(labId) as any[]).map((r) => {
     const v1 = programs.v1.get(Number(r.enrollment_id)), v2 = programs.v2.get(Number(r.enrollment_id));
     const program = (v1 && nzKey(v1.analyte) === nzKey(r.analyte) ? v1 : null) ?? v2 ?? v1 ?? { key: `none|${r.enrollment_id}`, label: NO_PROGRAM };
@@ -101,6 +105,8 @@ export function ptResults(sqlite: any, labId: number): PtResult[] {
       submission_due_date: txt(r.submission_due_date).slice(0, 10) || null, submitted_date: txt(r.submitted_date).slice(0, 10) || null,
       tested_by_employee_id: testedBy, tested_by: testedBy == null ? null : people.get(testedBy) ?? null,
       program_key: program.key, program: program.label, department: department(r.analyte),
+      sample: r.pt_sample ?? null, result_text: r.result_text ?? null, expected_text: r.expected_text ?? null,
+      imported: r.import_batch_id == null ? null : batches.get(Number(r.import_batch_id)) ?? null,
     };
   });
 }

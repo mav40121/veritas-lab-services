@@ -5098,6 +5098,43 @@ sqlite.exec(`
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_pt_investigation_signatures_inv ON pt_investigation_signatures(investigation_id)"); } catch {}
 }
 
+// API AnalyteDetail imports into VeritaPT (Michael 2026-12-23, option 1, Lifepoint's 2026 test; server/ptApiImport.ts,
+// shared/ptApiImport.ts). One batch per import, for one organization; every row it makes carries its id so the batch can be
+// undone as one. A test batch's results, events and investigations are labeled and never send reminders or count anywhere.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS pt_import_batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    organization_id INTEGER NOT NULL,
+    source TEXT NOT NULL DEFAULT 'api_analyte_detail',
+    label TEXT NOT NULL,
+    is_test INTEGER NOT NULL DEFAULT 0,
+    note TEXT,
+    files_json TEXT NOT NULL DEFAULT '[]',
+    counts_json TEXT NOT NULL DEFAULT '{}',
+    created_by_user_id INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    undone_at TEXT,
+    undone_by_user_id INTEGER,
+    undo_json TEXT
+  );
+`);
+{
+  const bCols = (sqlite.prepare("PRAGMA table_info(pt_import_batches)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["organization_id", "INTEGER"], ["source", "TEXT"], ["label", "TEXT"], ["is_test", "INTEGER NOT NULL DEFAULT 0"], ["note", "TEXT"], ["files_json", "TEXT"], ["counts_json", "TEXT"], ["created_by_user_id", "INTEGER"], ["created_at", "TEXT"], ["undone_at", "TEXT"], ["undone_by_user_id", "INTEGER"], ["undo_json", "TEXT"]] as const) {
+    if (!bCols.includes(col)) sqlite.exec(`ALTER TABLE pt_import_batches ADD COLUMN ${col} ${ddl}`);
+  }
+  const eCols = (sqlite.prepare("PRAGMA table_info(pt_events)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["import_batch_id", "INTEGER"], ["import_key", "TEXT"], ["pt_sample", "TEXT"], ["result_text", "TEXT"], ["expected_text", "TEXT"], ["pt_kit", "TEXT"], ["sub_specialty", "TEXT"]] as const) {
+    if (!eCols.includes(col)) sqlite.exec(`ALTER TABLE pt_events ADD COLUMN ${col} ${ddl}`);
+  }
+  for (const t of ["pt_enrollments_v2", "pt_investigations"]) {
+    const cols = (sqlite.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("import_batch_id")) sqlite.exec(`ALTER TABLE ${t} ADD COLUMN import_batch_id INTEGER`);
+  }
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_pt_events_import ON pt_events(lab_id, import_key)"); } catch {}
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_pt_events_batch ON pt_events(import_batch_id)"); } catch {}
+}
+
 // B11 (2026-11-24): the program's own report attached to a VeritaPT event, its bytes in the row as lab_certificate_documents has
 // them (server/ptDocuments.ts).
 sqlite.exec(`

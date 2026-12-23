@@ -36,6 +36,13 @@ const parseContent = (s: unknown): PtInvContent => { try { return cleanPtInvCont
 const hashOf = (json: string): string => createHash("sha256").update(json).digest("hex");
 const INVESTIGATOR_ROLES = new Set(["TC", "TS", "GS", "LD"]);
 
+/** The import batch that opened an investigation (server/ptApiImport.ts), or null for one opened by a person. */
+const importedOf = (sqlite: any, batchId: unknown): { batch_id: number; label: string; is_test: boolean } | null => {
+  if (batchId == null) return null;
+  const b = sqlite.prepare("SELECT id, label, is_test FROM pt_import_batches WHERE id = ?").get(Number(batchId)) as any;
+  return b ? { batch_id: Number(b.id), label: String(b.label || ""), is_test: Number(b.is_test) === 1 } : null;
+};
+
 /** The standing (not revoked) signatures of an investigation, by role. */
 export function standingSignatures(sqlite: any, investigationId: number): Partial<Record<PtInvRole, any>> {
   const out: Partial<Record<PtInvRole, any>> = {};
@@ -96,6 +103,7 @@ function view(sqlite: any, labId: number, row: any, userId: number | null) {
     event_label: row.event_label, program_label: row.program_label, event_key: event?.key ?? null, event_result_id: event?.id ?? null,
     content, state: ptInvState(signed), next_role: next, missing, locked_at: row.locked_at ?? null,
     created_by_name: row.created_by_name ?? null, created_at: row.created_at, updated_at: row.updated_at,
+    imported: importedOf(sqlite, row.import_batch_id),
     signatures: PT_INV_ROLES.map((r) => ({ role: r, label: PT_INV_ROLE_LABEL[r], signature: signed[r] ? { typed_name: signed[r].typed_name, signed_at: signed[r].signed_at, signed_day: day(signed[r].signed_at), signed_with: signed[r].signed_with, signed_with_provider: signed[r].signed_with_provider, via: signed[r].signer_via } : null })),
     history: all.filter((s) => s.revoked_at).map((s) => ({ role: s.role, typed_name: s.typed_name, signed_at: s.signed_at, signed_day: day(s.signed_at), revoked_at: s.revoked_at, revoked_day: day(s.revoked_at), revoke_reason: s.revoke_reason })),
     // What the person reading may do next (the server decides again when they do it).
