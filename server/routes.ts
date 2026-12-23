@@ -36714,6 +36714,48 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // GET /api/admin/veritacheck/duplicate-instrument-names (2026-12-23, Lifepoint; shared/studyInstrumentNames.ts). Studies saved
   // with two analyzer columns of one name (case and surrounding spaces aside): their grid kept ONE set of values for both, so
   // the second analyzer's results were never recorded on their own. Read-only, header x-admin-secret only; ids, lab ids,
+  // ── ADMIN: censored values a save from Edit dropped (2026-12-23). Edit read a linearity, accuracy/bias or reportable range replicate
+  // saved as "<17" or ">500" back as a blank, so the save after it dropped it (client/src/lib/studyFormPayload.ts readLevelsForm). What
+  // the stored data can show: every save before signing since 2026-12-07 is one audit_log row (entity_type 'study_edit',
+  // server/studyEditHistory.ts) listing each data point it changed, before and after, so a change whose before reads "<x" or ">x" and
+  // whose after doesn't is one such loss (or a person replacing it on purpose; the row can't tell). A save of more than 100 values is
+  // one change and can't be read value by value (bulkSaves). A save before 2026-12-07 wasn't recorded one by one, so it can't be
+  // counted (studiesSavedBeforeEditHistory). Header x-admin-secret only; counts, study types and lab ids, no names. Read-only.
+  app.get("/api/admin/veritacheck/edit-censored-drops", (req, res) => {
+    if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
+    const sqlite = (db as any).$client;
+    const censoredText = /^[<>]\s*-?\d/;
+    const studies = new Map<number, any>((sqlite.prepare("SELECT id, lab_id, study_type, lifecycle_state, edits_listed_from FROM studies").all() as any[]).map((r) => [Number(r.id), r]));
+    const rows = sqlite.prepare("SELECT entity_id, after_json, created_at FROM audit_log WHERE entity_type = 'study_edit' ORDER BY id").all() as any[];
+    const out = { editSaves: rows.length, firstEditRecorded: rows[0]?.created_at ?? null, savesDroppingCensored: 0, censoredValuesDropped: 0, studiesAffected: 0,
+      signedSinceAmongAffected: 0, bulkSaves: 0, unreadableRows: 0, byType: {} as Record<string, number>,
+      studiesSavedBeforeEditHistory: 0, byLab: {} as Record<string, { studies: number; values: number; saves: number }> };
+    const affected = new Set<number>();
+    for (const r of rows) {
+      let a: any = null;
+      try { a = JSON.parse(r.after_json || "null"); } catch { /* unreadable */ }
+      if (!a || !Array.isArray(a.changes)) { out.unreadableRows++; continue; }
+      if (a.changes.some((c: any) => /values changed/.test(String(c?.after || "")) && /listed as one change/.test(String(c?.after || "")))) out.bulkSaves++;
+      const dropped = a.changes.filter((c: any) => censoredText.test(String(c?.before ?? "").trim()) && !censoredText.test(String(c?.after ?? "").trim()));
+      if (!dropped.length) continue;
+      const id = Number(r.entity_id);
+      const st = studies.get(id);
+      const lab = String(a.lab_id ?? st?.lab_id ?? "none");
+      out.savesDroppingCensored++; out.censoredValuesDropped += dropped.length;
+      out.byLab[lab] = out.byLab[lab] || { studies: 0, values: 0, saves: 0 };
+      out.byLab[lab].saves++; out.byLab[lab].values += dropped.length;
+      if (!affected.has(id)) {
+        affected.add(id); out.byLab[lab].studies++;
+        const type = st?.study_type ?? "deleted";
+        out.byType[type] = (out.byType[type] || 0) + 1;
+        if (st?.lifecycle_state === "finalized") out.signedSinceAmongAffected++;
+      }
+    }
+    out.studiesAffected = affected.size;
+    for (const st of studies.values()) if (st.edits_listed_from) out.studiesSavedBeforeEditHistory++;
+    res.json(out);
+  });
+
   // types and counts, no names. `sharedKey` = the repeated name is a single key in the saved values (what the bug produced).
   app.get("/api/admin/veritacheck/duplicate-instrument-names", (req, res) => {
     if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });

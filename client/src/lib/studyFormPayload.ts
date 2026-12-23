@@ -449,14 +449,21 @@ export interface LevelsForm {
   analyte: string; units: string;
   levels: LevelRow[];
   replicatesPerLevel: number;
-  runData: Record<string, number[]>;
+  runData: Record<string, EntryCell[]>;
   claimedLow: number | ""; claimedHigh: number | "";   // linearity and reportable range
   importSource: any | null;
 }
 type LevelsKind = "accuracy_bias" | "linearity" | "reportable_range";
+// The form's own arithmetic (the status it sends, which the server judges again) reads the numbers; a censored replicate
+// ("<17", ">500", typed or saved) is saved as entered (2026-12-23: Edit read one back as a blank, so a save from Edit dropped it).
 const builtLevelsOf = (f: LevelsForm) => f.levels.map((lv) => ({
   name: lv.name, assigned_value: lv.assignedValue,
-  replicates: (f.runData[lv.name] || []).filter((v) => v !== undefined && v !== null && !isNaN(v)),
+  replicates: (f.runData[lv.name] || []).filter(isNum),
+  filled: (f.runData[lv.name] || []).filter(filled).length, // entered, a censored replicate included (the form's counts read this)
+}));
+const savedLevelsOf = (f: LevelsForm) => f.levels.map((lv) => ({
+  name: lv.name, assigned_value: lv.assignedValue,
+  replicates: (f.runData[lv.name] || []).filter(filled).map((v) => cell(v)),
 }));
 // Linearity's Coverage Summary (informational; the verdict ignores it): verified range against the claimed AMR.
 function linearityCoverage(usable: { assigned_value: number | null }[], linCL: number | null, linCH: number | null) {
@@ -480,40 +487,42 @@ function linearityCoverage(usable: { assigned_value: number | null }[], linCL: n
 }
 export function buildLevelsPayload(kind: LevelsKind, f: LevelsForm, opts: { draft?: boolean } = {}) {
   const builtLevels = builtLevelsOf(f);
+  const savedLevels = savedLevelsOf(f);
   const draftExtra = opts.draft ? { replicatesPerLevel: f.replicatesPerLevel } : {};
   const cl: number | null = f.claimedLow === "" ? null : Number(f.claimedLow);
   const ch: number | null = f.claimedHigh === "" ? null : Number(f.claimedHigh);
   if (kind === "accuracy_bias") {
-    const dataPoints = { analyte: f.analyte.trim(), units: f.units.trim(), levels: builtLevels, ...importFields(f.importSource), ...draftExtra };
+    const dataPoints = { analyte: f.analyte.trim(), units: f.units.trim(), levels: savedLevels, ...importFields(f.importSource), ...draftExtra };
     return { builtLevels, claimedLow: cl, claimedHigh: ch, coverage: null, dataPoints };
   }
   if (kind === "linearity") {
-    const usable = builtLevels.filter((lv) => lv.assigned_value !== null && lv.replicates.length >= 2);
+    const usable = builtLevels.filter((lv) => lv.assigned_value !== null && lv.filled >= 2);
     const coverage = linearityCoverage(usable, cl, ch);
     const dataPoints = {
-      analyte: f.analyte.trim(), units: f.units.trim(), levels: builtLevels,
+      analyte: f.analyte.trim(), units: f.units.trim(), levels: savedLevels,
       claimed_range_low: cl, claimed_range_high: ch, coverage,
       ...importFields(f.importSource), ...draftExtra,
     };
     return { builtLevels, claimedLow: cl, claimedHigh: ch, coverage, dataPoints };
   }
   const dataPoints = {
-    analyte: f.analyte.trim(), units: f.units.trim(), claimed_range_low: cl, claimed_range_high: ch, levels: builtLevels,
+    analyte: f.analyte.trim(), units: f.units.trim(), claimed_range_low: cl, claimed_range_high: ch, levels: savedLevels,
     ...importFields(f.importSource), ...draftExtra,
   };
   return { builtLevels, claimedLow: cl, claimedHigh: ch, coverage: null, dataPoints };
 }
 function readLevelsForm(dp: unknown): LevelsForm | null {
   if (!isObj(dp) || !Array.isArray(dp.levels) || dp.levels.length === 0) return null;
-  const persisted = dp.levels as Array<{ name?: string; assigned_value?: number | null; replicates?: number[] }>;
+  const persisted = dp.levels as Array<{ name?: string; assigned_value?: number | null; replicates?: unknown[] }>;
   const levels = persisted.map((lv, i) => ({
     name: typeof lv.name === "string" && lv.name ? lv.name : `Level ${i + 1}`,
     assignedValue: lv.assigned_value === null || lv.assigned_value === undefined ? null : Number(lv.assigned_value),
   }));
-  const runData: Record<string, number[]> = {};
+  const runData: Record<string, EntryCell[]> = {};
   let maxReps = 0;
   persisted.forEach((lv, i) => {
-    const reps = Array.isArray(lv.replicates) ? lv.replicates.map((v) => Number(v)) : [];
+    // A censored replicate ("<17") reads back as saved; it read as a blank, so a save from Edit dropped it (2026-12-23).
+    const reps: EntryCell[] = Array.isArray(lv.replicates) ? lv.replicates.map((v) => (isCensored(v) ? v : Number(v))) : [];
     runData[levels[i].name] = reps;
     if (reps.length > maxReps) maxReps = reps.length;
   });

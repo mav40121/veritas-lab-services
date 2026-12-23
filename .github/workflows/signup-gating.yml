@@ -704,6 +704,10 @@ jobs:
         # 2026-12-23 (Lifepoint): two same-model analyzers got one column name, one data key, one set of values for both.
         # Every save route refuses two columns of one name; distinct names keep each analyzer's values; PUTs keep the links.
         run: npm run test:veritacheck-instrument-names
+      - name: VeritaCheck Edit keeps a saved censored value through the save (every type whose form takes one)
+        run: npx tsx scripts/verify-edit-keeps-censored.mts
+      - name: VeritaCheck count of censored values an Edit save dropped
+        run: npm run test:edit-censored-drops
       - name: VeritaCheck instrument column names (nickname, serial number, map, number; never two alike)
         run: npx tsx scripts/verify-veritacheck-instrument-names.mts
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)

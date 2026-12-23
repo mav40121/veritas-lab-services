@@ -1,0 +1,7 @@
+PASS  1. Edit shows the saved "<17" in L1's first replicate
+PASS  2. Run Study from Edit: the saved data still holds "<17" where it was, every replicate as before
+PASS  3. a typed ">500" is saved as typed
+PASS  3. no page errors
+
+4 passed, 0 failed
+ALL PASS
