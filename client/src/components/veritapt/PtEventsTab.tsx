@@ -5,9 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ArrowDown, ArrowUp, Download } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Printer } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { labDayOf, labTodayIso } from "@/lib/labDate";
+import { downloadPdfToken } from "@/lib/utils";
 import { PtReviewChip } from "./PtReviewSection";
 import { PT_STATUSES, PT_STATUS_LABEL, PT_SUBMISSION_LABEL, filterPtEvents, sortPtEvents, type PtEvent, type PtEventFilters } from "@shared/ptEvents";
 import { PtStatusBadges, ptDownload, ptRequest, ptSelectClass } from "./ptUi";
@@ -53,15 +54,38 @@ export function PtEventsTab({ labId, onOpen }: { labId: number; onOpen: (resultI
     }
   };
 
+  // The reviews of the events these filters show, in one PDF (server/ptReviews.ts), or one review from its row.
+  const [printing, setPrinting] = useState<string | null>(null);
+  const printReviews = async (reviewId?: number) => {
+    setPrinting(reviewId ? String(reviewId) : "all");
+    try {
+      const qs = new URLSearchParams();
+      if (!reviewId) for (const [k, v] of Object.entries(f)) if (v && k !== "sort" && k !== "dir") qs.set(k, v);
+      const url = reviewId ? `/api/labs/${labId}/pt/event-reviews/${reviewId}/pdf` : `/api/labs/${labId}/pt/event-reviews/pdf${qs.toString() ? `?${qs}` : ""}`;
+      const { token, filename } = await ptRequest(url);
+      downloadPdfToken(token, filename);
+    } catch (e: any) {
+      toast({ title: "Could not print the reviews", description: e.message, variant: "destructive" });
+    } finally {
+      setPrinting(null);
+    }
+  };
+  const reviewedShown = shown.filter((e) => e.review?.id != null).length;
+
   return (
     <Card data-testid="pt-events">
       <CardHeader className="py-4 px-4 border-b">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <CardTitle className="text-base font-semibold">Events of every enrolled program</CardTitle>
           {!data?.own_only && (
-            <Button size="sm" variant="outline" onClick={download} disabled={downloading || shown.length === 0} data-testid="pt-events-export" data-fn="export">
-              <Download size={14} className="mr-1.5" />{downloading ? "Preparing..." : "Export to Excel"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => printReviews()} disabled={printing !== null || reviewedShown === 0} title={reviewedShown === 0 ? "None of the events shown has a review yet" : undefined} data-testid="pt-events-print-reviews">
+                <Printer size={14} className="mr-1.5" />{printing === "all" ? "Preparing..." : "Print reviews (PDF)"}
+              </Button>
+              <Button size="sm" variant="outline" onClick={download} disabled={downloading || shown.length === 0} data-testid="pt-events-export" data-fn="export">
+                <Download size={14} className="mr-1.5" />{downloading ? "Preparing..." : "Export to Excel"}
+              </Button>
+            </div>
           )}
         </div>
         <div className="flex flex-wrap items-end gap-2 pt-2" data-testid="pt-events-filters">
@@ -124,7 +148,15 @@ export function PtEventsTab({ labId, onOpen }: { labId: number; onOpen: (resultI
                     {(e.submission === "late" || e.submission === "not_recorded") && <div className={e.submission === "late" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}>{PT_SUBMISSION_LABEL[e.submission]}</div>}
                   </td>
                   <td className="py-2.5 px-3"><PtStatusBadges counts={e.counts} />{e.open_evaluations > 0 && !data?.own_only && <div className="text-[11px] mt-1 text-amber-700 dark:text-amber-400" data-testid="pt-open-evaluations">{e.open_evaluations} {e.open_evaluations === 1 ? "evaluation" : "evaluations"} open</div>}</td>
-                  <td className="py-2.5 px-3">{e.review && <PtReviewChip state={e.review.state} />}{e.review?.director_reviewed_at && <div className="text-[11px] text-muted-foreground">Director or designee {labDayOf(e.review.director_reviewed_at)}</div>}</td>
+                  <td className="py-2.5 px-3">
+                    {e.review && <PtReviewChip state={e.review.state} />}
+                    {e.review?.director_reviewed_at && <div className="text-[11px] text-muted-foreground">Director or designee {labDayOf(e.review.director_reviewed_at)}</div>}
+                    {e.review?.id != null && !data?.own_only && (
+                      <button type="button" className="block mt-0.5 text-[11px] text-[#006064] dark:text-teal-400 hover:underline disabled:opacity-50" disabled={printing !== null} onClick={() => printReviews(e.review.id!)} data-testid={`pt-event-print-review-${e.review.id}`}>
+                        {printing === String(e.review.id) ? "Preparing..." : "Print"}
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
               {shown.length === 0 && (

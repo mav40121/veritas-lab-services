@@ -14,9 +14,11 @@
 // here only for the person signed in, once, at the server's time. It isn't an electronic signature.
 import type { Express } from "express";
 import { createHash } from "node:crypto";
-import { PT_REVIEW_NONE, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtLinkedInvestigation, type PtResult } from "@shared/ptEvents";
+import { PT_REVIEW_NONE, filterPtEvents, sortPtEvents, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtLinkedInvestigation, type PtResult, type PtStatus } from "@shared/ptEvents";
 import { ptInvState } from "@shared/ptInvestigation";
-import { ptAudit, ptEventOfResult, ptEventsOfLab, type PtDeps } from "./ptEvents";
+import { labLocalDate, labTimeZoneById } from "./dateLocal";
+import { filtersOf, ptAudit, ptEventOfResult, ptEventsOfLab, ptPrograms, ptStaffOwn, ptToday, type PtDeps } from "./ptEvents";
+import type { PtReviewPrintable, PtReviewPrintResult } from "./ptReviewPdf";
 
 const txt = (v: unknown, max = 4000): string => String(v ?? "").trim().slice(0, max);
 const ids = (v: unknown): number[] => Array.from(new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0)));
@@ -76,10 +78,8 @@ const findingView = (f: any): PtLinkedFinding => ({
   description: txt(f.description, 300) || null, status: f.status, pt_analyte: f.pt_analyte ?? null, pt_event: f.pt_event ?? null,
 });
 
-/** One event's reviews with what each links to, and, for an editor, what can be linked. */
-export function ptReviewDetail(sqlite: any, labId: number, e: PtEvent, canEdit: boolean) {
-  const events = ptEventsOfLab(sqlite, labId);
-  const rows = (sqlite.prepare("SELECT * FROM pt_event_reviews WHERE lab_id = ? ORDER BY id DESC").all(labId) as any[]).filter((r) => ptEventHolding(events, parse(r.result_ids_json))?.key === e.key);
+/** Review rows as the screen and the printout read them, with what each links to (a record since removed says so). */
+export function ptReviewsOfRows(sqlite: any, labId: number, rows: any[]): PtEventReview[] {
   const actions = new Map((sqlite.prepare("SELECT ca.id, ca.corrective_action, ca.status, ca.date_initiated, ev.analyte FROM pt_corrective_actions ca LEFT JOIN pt_events ev ON ev.id = ca.event_id WHERE ca.lab_id = ?").all(labId) as any[]).map((c) => [Number(c.id), c]));
   const findings = new Map((sqlite.prepare(`SELECT ${FINDING} FROM findings WHERE lab_id = ?`).all(labId) as any[]).map((f) => [Number(f.id), f]));
   const invs = new Map((sqlite.prepare("SELECT id, created_at FROM pt_investigations WHERE lab_id = ?").all(labId) as any[]).map((v) => [Number(v.id), v]));
@@ -90,12 +90,52 @@ export function ptReviewDetail(sqlite: any, labId: number, e: PtEvent, canEdit: 
     findings: parse(r.finding_ids_json).map((id) => (findings.has(id) ? findingView(findings.get(id)) : { id, finding_number: null, accreditor: null, source_type: null, standard_ref: null, description: null, status: null, pt_analyte: null, pt_event: null })),
     investigations: parse(r.investigation_ids_json).map((id) => (invs.has(id) ? { id, state: invState(sqlite, id), created_at: invs.get(id).created_at ?? null } : { id, state: null, created_at: null })),
   }));
+  return reviews;
+}
+
+/** One event's reviews with what each links to, and, for an editor, what can be linked. */
+export function ptReviewDetail(sqlite: any, labId: number, e: PtEvent, canEdit: boolean) {
+  const events = ptEventsOfLab(sqlite, labId);
+  const rows = (sqlite.prepare("SELECT * FROM pt_event_reviews WHERE lab_id = ? ORDER BY id DESC").all(labId) as any[]).filter((r) => ptEventHolding(events, parse(r.result_ids_json))?.key === e.key);
+  const reviews = ptReviewsOfRows(sqlite, labId, rows);
+  const findings = new Map((sqlite.prepare(`SELECT ${FINDING} FROM findings WHERE lab_id = ?`).all(labId) as any[]).map((f) => [Number(f.id), f]));
   const analytes = new Set(e.analytes.map((a) => a.toLowerCase()));
   // A proficiency testing failure first, then one naming an analyte of this event, then the newest.
   const rank = (f: any) => (f.source_type === "pt_failure" ? 0 : 2) + (analytes.has(String(f.pt_analyte || "").toLowerCase()) ? 0 : 1);
   return {
     reviews, review_token: ptReviewToken(e.results), needs_link: ptNeedsLink(e.results),
     options: canEdit ? { corrective_actions: actionsOf(sqlite, labId, e), investigations: investigationsOf(sqlite, labId, e), findings: Array.from(findings.values()).sort((a, b) => rank(a) - rank(b) || b.id - a.id).slice(0, 200).map(findingView) } : null,
+  };
+}
+
+/**
+ * A review as printed (server/ptReviewPdf.ts): the results it saw, each with the evaluation it saw (by the id it kept), the event's
+ * dates as they are now, and where the review stands. An ungraded reason's own words aren't in the review's copy, so they're read
+ * from the result as it is now. Moments are shown as the lab's own day and time.
+ */
+export function ptReviewPrintable(sqlite: any, labId: number, row: any, events: PtEvent[], review?: PtEventReview): PtReviewPrintable {
+  const tz = labTimeZoneById(sqlite, labId);
+  const event = ptEventHolding(events, parse(row.result_ids_json));
+  const r = review ?? ptReviewsOfRows(sqlite, labId, [row])[0];
+  let seen: unknown[][] = [];
+  try { const v = JSON.parse(row.results_json || "[]"); if (Array.isArray(v)) seen = v; } catch { /* nothing seen */ }
+  const evalOf = sqlite.prepare("SELECT * FROM pt_event_evaluations WHERE id = ? AND lab_id = ?");
+  const wordsOf = sqlite.prepare("SELECT ungraded_reason_text FROM pt_events WHERE id = ? AND lab_id = ?");
+  const results: PtReviewPrintResult[] = seen.map((x) => {
+    const [id, analyte, status, reason, yours, mean, sd, lo, hi, evalId] = x as any[];
+    const e = evalId != null ? evalOf.get(Number(evalId), labId) as any : null;
+    return {
+      analyte: String(analyte ?? ""), status: status as PtStatus, ungraded_reason: reason ?? null,
+      ungraded_reason_text: status === "ungraded" ? ((wordsOf.get(Number(id), labId) as any)?.ungraded_reason_text ?? null) : null,
+      your_result: yours ?? null, peer_mean: mean ?? null, peer_sd: sd ?? null, acceptable_low: lo ?? null, acceptable_high: hi ?? null,
+      evaluation: e ? { conclusion: e.conclusion, method: e.method, method_notes: e.method_notes ?? null, acceptance_criteria: e.acceptance_criteria, result_summary: e.result_summary ?? null, performed_date: e.performed_date, recorded_by_name: e.recorded_by_name ?? null } : null,
+    };
+  });
+  const standing: PtReviewPrintable["standing"] = !event ? "event_gone" : event.review.id !== Number(row.id) ? "earlier" : event.review.state === "reviewed" ? "current" : "changed";
+  return {
+    review_id: Number(row.id), program_label: row.program_label ?? event?.program ?? null, event_label: row.event_label ?? event?.name ?? null,
+    event_date: event?.event_date ?? null, due_date: event?.due_date ?? null, submitted_date: event?.submitted_date ?? null, submission: event?.submission ?? null,
+    results, review: r, reviewed_when: labLocalDate(row.reviewed_at, true, tz), director_when: row.director_reviewed_at ? labLocalDate(row.director_reviewed_at, true, tz) : null, standing,
   };
 }
 
@@ -109,6 +149,54 @@ export function registerPtReviewRoutes(app: Express, deps: PtDeps) {
   };
   const nameOf = (userId: number) => (sqlite().prepare("SELECT name FROM users WHERE id = ?").get(userId) as any)?.name ?? null;
   const CHANGED = { error: "A result of this event changed after you opened it. Read it again, then record the review.", code: "EVENT_CHANGED" };
+  const read = [authMiddleware, labScopeMiddleware];
+  const notStaff = (req: any, res: any) => {
+    if (ptStaffOwn(sqlite(), req) === null) return true;
+    res.status(403).json({ error: "A staff login can't print the laboratory's proficiency testing reviews.", code: "STAFF_OWN_ONLY" });
+    return false;
+  };
+  const lab = (req: any) => ({ labName: req.scope.lab?.lab_name || null, clia: req.scope.lab?.clia_number || null });
+  // The printout goes through the shared token store, as every PDF here (GET /api/pdf/:token).
+  const printed = async (req: any, res: any, printables: PtReviewPrintable[], cover: string | null, filename: string) => {
+    try {
+      const { generatePtReviewPDF } = await import("./ptReviewPdf");
+      const { storePdfToken } = await import("./pdfTokens");
+      const pdf = await generatePtReviewPDF(printables, lab(req), cover, deps.licenseCtxFromReq(req, "VeritaPT™"));
+      res.json({ token: storePdfToken(pdf, filename), filename, count: printables.length });
+    } catch (err: any) {
+      console.error("[pt/event-reviews/pdf] failed:", err?.message || err);
+      res.status(500).json({ error: "PDF generation failed" });
+    }
+  };
+
+  // Every review of the events the list's filters show (program, analyte, department, status, event dates), newest event first
+  // and each event's reviews newest first, one page set each, for a surveyor.
+  app.get("/api/labs/:labId/pt/event-reviews/pdf", ...read, async (req: any, res: any) => {
+    if (!plan(req, res) || !notStaff(req, res)) return;
+    const labId = req.scope.labId, f = filtersOf(req.query);
+    const events = ptEventsOfLab(sqlite(), labId);
+    const shown = sortPtEvents(filterPtEvents(events, f), "date", "desc");
+    const rows = sqlite().prepare("SELECT * FROM pt_event_reviews WHERE lab_id = ? ORDER BY id DESC").all(labId) as any[];
+    const byKey = new Map<string, any[]>();
+    for (const r of rows) { const e = ptEventHolding(events, parse(r.result_ids_json)); if (e) byKey.set(e.key, [...(byKey.get(e.key) ?? []), r]); }
+    const picked = shown.flatMap((e) => byKey.get(e.key) ?? []);
+    const reviews = new Map(ptReviewsOfRows(sqlite(), labId, picked).map((v) => [v.id, v]));
+    const printables = picked.map((r) => ptReviewPrintable(sqlite(), labId, r, events, reviews.get(Number(r.id))));
+    const program = f.program ? (ptPrograms(sqlite(), labId).list.find((p) => p.key === f.program)?.label ?? f.program) : "all programs";
+    const also = [f.analyte && `analyte ${f.analyte}`, f.department && `department ${f.department}`, f.status && `status ${f.status.replace(/_/g, " ")}`].filter(Boolean).join(", ");
+    const nEvents = new Set(printables.map((p) => `${p.program_label}|${p.event_label}|${p.event_date}`)).size;
+    const cover = `Proficiency testing event reviews: event dates ${f.from || "any"} to ${f.to || "any"}, ${program}${also ? `, ${also}` : ""}. ${printables.length} ${printables.length === 1 ? "review" : "reviews"} of ${nEvents} ${nEvents === 1 ? "event" : "events"}. Printed ${ptToday(sqlite(), labId)}.`;
+    await printed(req, res, printables, cover, `VeritaPT_Event_Reviews_${ptToday(sqlite(), labId)}.pdf`);
+  });
+
+  // One review as recorded.
+  app.get("/api/labs/:labId/pt/event-reviews/:id/pdf", ...read, async (req: any, res: any) => {
+    if (!plan(req, res) || !notStaff(req, res)) return;
+    const labId = req.scope.labId;
+    const row = sqlite().prepare("SELECT * FROM pt_event_reviews WHERE id = ? AND lab_id = ?").get(Number(req.params.id), labId) as any;
+    if (!row) return res.status(404).json({ error: "Review not found" });
+    await printed(req, res, [ptReviewPrintable(sqlite(), labId, row, ptEventsOfLab(sqlite(), labId))], null, `VeritaPT_Event_Review_${row.id}.pdf`);
+  });
 
   app.post("/api/labs/:labId/pt/event-reviews", ...edit, (req: any, res: any) => {
     if (!plan(req, res)) return;

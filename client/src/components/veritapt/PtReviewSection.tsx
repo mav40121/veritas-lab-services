@@ -4,6 +4,7 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { labDayOf } from "@/lib/labDate";
+import { downloadPdfToken } from "@/lib/utils";
 import { PT_REVIEW_LABEL, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtLinkedInvestigation, type PtReviewState } from "@shared/ptEvents";
 import { PT_INV_STATE_LABEL, type PtInvState } from "@shared/ptInvestigation";
 import { PtError, PtField, ptInputClass, ptRequest, usePtChanged } from "./ptUi";
@@ -87,6 +88,12 @@ export function PtReviewSection({ labId, event, data, canEdit }: { labId: number
     setError(null);
     try { await ptRequest(`/api/labs/${labId}/pt/event-reviews/${id}/director-review`, { method: "POST", json: {} }); changed(); } catch (e: any) { setError(e.message); }
   };
+  const [printing, setPrinting] = useState<number | null>(null);
+  const print = async (id: number) => {
+    setError(null); setPrinting(id);
+    try { const { token, filename } = await ptRequest(`/api/labs/${labId}/pt/event-reviews/${id}/pdf`); downloadPdfToken(token, filename); }
+    catch (e: any) { setError(e.message); } finally { setPrinting(null); }
+  };
   return (
     <section className="space-y-2" data-testid="pt-review">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -97,7 +104,10 @@ export function PtReviewSection({ labId, event, data, canEdit }: { labId: number
       {event.review.state === "changed" && <p className="text-xs text-amber-700 dark:text-amber-400">A result was added, changed or evaluated after this event was reviewed.</p>}
       {data.reviews.map((r, i) => (
         <div key={r.id} className="rounded border p-3 text-xs space-y-1" data-testid={`pt-review-record-${r.id}`}>
-          <p><span className="font-medium">Reviewed by {r.reviewed_by_name ?? "name not on file"}</span> on {labDayOf(r.reviewed_at)}{i > 0 ? " (earlier review)" : ""}</p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p><span className="font-medium">Reviewed by {r.reviewed_by_name ?? "name not on file"}</span> on {labDayOf(r.reviewed_at)}{i > 0 ? " (earlier review)" : ""}</p>
+            <Button size="sm" variant="outline" className="h-7 text-xs" disabled={printing === r.id} onClick={() => print(r.id)} data-testid={`pt-review-print-${r.id}`}>{printing === r.id ? "Preparing..." : "Print review"}</Button>
+          </div>
           {r.notes && <p className="whitespace-pre-wrap">{r.notes}</p>}
           {r.corrective_actions.map((c) => <p key={`a${c.id}`}>Corrective action: {actionText(c)}</p>)}
           {(r.investigations ?? []).map((v) => <p key={`i${v.id}`} data-testid={`pt-review-linked-investigation-${v.id}`}>Investigation: {investigationText(v)}</p>)}

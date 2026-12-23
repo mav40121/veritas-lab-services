@@ -118,7 +118,7 @@ export function ptEventOfResult(sqlite: any, labId: number, resultId: unknown): 
 /** A limited Staff login in this lab: its own roster row, or nobody's. Null when the person isn't limited. */
 export const ptStaffOwn = (sqlite: any, req: any) => staffOwnScope(sqlite, req.userId, req.scope.labId, "veritapt");
 
-const filtersOf = (q: any): PtEventFilters => {
+export const filtersOf = (q: any): PtEventFilters => {
   const one = (k: string) => (typeof q?.[k] === "string" && q[k] ? String(q[k]) : undefined);
   return { program: one("program"), analyte: one("analyte"), department: one("department"), status: one("status"), from: one("from"), to: one("to"), sort: one("sort"), dir: one("dir") };
 };
