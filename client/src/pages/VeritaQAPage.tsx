@@ -36,6 +36,7 @@ import {
   type StarterMetric,
 } from "@/lib/piStarterLibrary";
 import StewardshipTab from "@/components/veritaqa/StewardshipTab";
+import { CORE_BY_KEY } from "@shared/qualityCoreSet";
 import LabReportTab from "@/components/veritaqa/LabReportTab";
 import AssignIndicatorDialog from "@/components/veritaqa/AssignIndicatorDialog";
 import IndicatorFindingsDialog, { type IndicatorFindingLink } from "@/components/veritaqa/IndicatorFindingsDialog";
@@ -86,6 +87,8 @@ interface PIMetric {
   tat_threshold_minutes?: number | null;
   scope?: "lab" | "account";
   org?: PIMetricOrg;
+  // VeritaQA's core quality set (shared/qualityCoreSet.ts): entered as what was counted.
+  core_key?: string | null;
 }
 
 interface PIEntry {
@@ -1072,6 +1075,9 @@ function VeritaQAForLab() {
 
   // Library browser dialog
   const [showLibraryDialog, setShowLibraryDialog] = useState(false);
+  // VeritaQA's core quality set in this laboratory (Michael 2026-12-22, Q117 = 1): which of the ten it holds.
+  const [coreSet, setCoreSet] = useState<{ present: string[]; missing: string[]; total: number } | null>(null);
+  const [addingCore, setAddingCore] = useState(false);
   const [addingFromLibrary, setAddingFromLibrary] = useState(false);
 
   const hasPlanAccess = user && SUITE_PLANS.includes(user.plan);
@@ -1098,9 +1104,30 @@ function VeritaQAForLab() {
   }
 
   useEffect(() => {
-    if (isLoggedIn && hasPlanAccess) loadDepartments();
+    if (isLoggedIn && hasPlanAccess) { loadDepartments().then(() => loadCoreSet()); }
     else setLoading(false);
   }, [isLoggedIn, hasPlanAccess]);
+
+  async function loadCoreSet() {
+    if (!activeLabId) return;
+    try {
+      const res = await fetch(`${API_BASE}${qaBase}/core-set`, { headers: authHeaders() });
+      if (res.ok) setCoreSet(await res.json());
+    } catch { /* the button just doesn't show */ }
+  }
+
+  async function addCoreSet() {
+    setAddingCore(true);
+    try {
+      const res = await fetch(`${API_BASE}${qaBase}/core-set`, { method: "POST", headers: authHeaders() });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { toast({ title: "Not added", description: j.error || "Try again.", variant: "destructive" }); return; }
+      toast({ title: j.added?.length ? `Added ${j.added.length} core indicator${j.added.length === 1 ? "" : "s"}` : "The core set is already here" });
+      if (j.status) setCoreSet(j.status);
+      await loadDepartments();
+      if (selectedDeptId) await Promise.all([loadMetrics(), loadEntries(), loadDashboard()]);
+    } finally { setAddingCore(false); }
+  }
 
   // -- Load metrics + entries when department or year changes ------------------
   // #19: re-set loading around the switch so the previous department's data is
@@ -1193,12 +1220,17 @@ function VeritaQAForLab() {
           const saved = entries.find(e => e.metric_id === m.id && e.month === entryMonth);
           const unchanged = (saved?.numerator != null ? String(saved.numerator) : "") === vals.numerator && (saved?.denominator != null ? String(saved.denominator) : "") === vals.denominator && (saved?.notes ?? "") === vals.notes;
           if (!m.org.on || unchanged) continue;
+        } else if (m.core_key && CORE_BY_KEY[m.core_key]) {
+          // A core indicator is entered as what was counted; the server checks it and works the value out.
+          const saved = entries.find(e => e.metric_id === m.id && e.month === entryMonth);
+          const unchanged = (saved?.numerator != null ? String(saved.numerator) : "") === vals.numerator && (saved?.denominator != null ? String(saved.denominator) : "") === vals.denominator && (saved?.notes ?? "") === vals.notes;
+          if (unchanged || (vals.numerator === "" && vals.denominator === "" && vals.notes === "")) continue;
         } else if (vals.value === "" && vals.volume === "" && vals.notes === "") continue;
         attempted++;
         const res = await fetch(`${API_BASE}${qaBase}/entries`, {
           method: "POST",
           headers: { ...authHeaders(), "Content-Type": "application/json" },
-          body: JSON.stringify(m.org ? {
+          body: JSON.stringify(m.org || (m.core_key && CORE_BY_KEY[m.core_key]) ? {
             metric_id: m.id,
             year,
             month: entryMonth,
@@ -1501,6 +1533,23 @@ function VeritaQAForLab() {
           </Button>
         </div>
 
+        {activeLabId && coreSet && coreSet.missing.length > 0 && (
+          <Card className="mb-6" data-testid="qa-core-set-card">
+            <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-semibold">Core quality indicators</div>
+                <p className="text-xs text-muted-foreground max-w-2xl">
+                  Ten monthly indicators: troponin, lactate, PT/INR and CBC in-laboratory turnaround, blood culture contamination, single-set blood cultures,
+                  red blood cell transfusions, C:T ratio, and red blood cell and apheresis platelet wastage. Each is entered as what was counted, with its definition beside it.
+                </p>
+              </div>
+              <Button onClick={addCoreSet} disabled={readOnly || addingCore} style={{ backgroundColor: "#01696F" }} data-testid="qa-add-core-set">
+                <ClipboardList size={14} className="mr-1.5" />Add the core set ({coreSet.missing.length} of {coreSet.total})
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
@@ -1757,6 +1806,12 @@ function VeritaQAForLab() {
             </Select>
             <span className="text-sm text-muted-foreground">{year}</span>
             <div className="ml-auto flex flex-wrap gap-2 items-center">
+              {activeLabId && coreSet && coreSet.missing.length > 0 && (
+                <Button variant="outline" size="sm" onClick={addCoreSet} disabled={readOnly || addingCore} data-testid="qa-add-core-set"
+                  title="Adds the core quality indicators this laboratory doesn't have yet, in a Core quality indicators department. Nothing you already have changes.">
+                  <ClipboardList size={14} className="mr-1.5" />Add the core set ({coreSet.missing.length} of {coreSet.total})
+                </Button>
+              )}
               {showAll && !readOnly && (
                 <span className="text-xs text-muted-foreground" data-testid="qa-add-metric-hint">Pick a department to add a metric to it.</span>
               )}
@@ -1812,7 +1867,10 @@ function VeritaQAForLab() {
                     {metrics.map((m, i) => {
                       const vals = entryValues[m.id] || BLANK_ENTRY;
                       const org = m.org ? orgMonth(m) : null;
-                      const parsedVal = org ? orgValue(org.kind, typedNumber(vals.numerator), typedNumber(vals.denominator)) : vals.value !== "" ? parseFloat(vals.value) : null;
+                      const core = !m.org && m.core_key ? CORE_BY_KEY[m.core_key] ?? null : null;
+                      const parsedVal = org ? orgValue(org.kind, typedNumber(vals.numerator), typedNumber(vals.denominator))
+                        : core ? orgValue(core.kind, typedNumber(vals.numerator), typedNumber(vals.denominator))
+                        : vals.value !== "" ? parseFloat(vals.value) : null;
                       const met = org ? targetMet(parsedVal, org.target, org.direction) : null;
                       const status = org ? (met == null ? null : met ? "green" : "red") : indicatorStatus(parsedVal, m);
                       const savedEntry = entries.find(e => e.metric_id === m.id && e.month === entryMonth) || null;
@@ -1831,6 +1889,13 @@ function VeritaQAForLab() {
                             <div className="font-medium">{m.name}</div>
                             <div className="text-xs text-muted-foreground">{org ? org.unit : m.unit}</div>
                             {m.scope === "account" && <div className="mt-1"><AccountWideTag /></div>}
+                            {core && (
+                              <div className="mt-1 max-w-xl whitespace-normal text-xs text-muted-foreground" data-testid={`qa-core-def-${m.id}`}>
+                                {core.kind === "count" ? `Count: ${core.numerator}.` : `Numerator: ${core.numerator}. Denominator: ${core.denominator}.`}
+                                {core.exclusions ? ` ${core.exclusions}` : ""}
+                                {core.tat ? (m.tat_threshold_minutes != null ? ` Threshold: ${m.tat_threshold_minutes} minutes.` : " Threshold: set your minutes on the indicator (edit).") : ""}
+                              </div>
+                            )}
                             {m.org && (
                               <div className="mt-1 space-y-0.5 text-xs text-muted-foreground" data-testid={`qa-org-${m.id}`}>
                                 <OrgTag org={m.org} />
@@ -1846,7 +1911,25 @@ function VeritaQAForLab() {
                               </div>
                             )}
                           </td>
-                          {m.org ? (
+                          {core ? (
+                            <>
+                              <td className="px-3 py-2">
+                                <Input type="text" inputMode="numeric" aria-label={core.kind === "count" ? "Count" : "Numerator"} className="text-right font-mono h-8" value={vals.numerator} disabled={readOnly}
+                                  onChange={e => setEntryValues(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || BLANK_ENTRY), numerator: e.target.value } }))} placeholder={core.kind === "count" ? "Count" : "Numerator"} data-testid={`qa-numerator-${m.id}`} />
+                                <div className="mt-1 flex justify-between gap-1 text-xs text-muted-foreground">
+                                  <span>{core.kind === "count" ? "Count" : "Numerator"}</span>
+                                  {core.kind !== "count" && <span className="font-mono text-foreground" data-testid={`qa-value-${m.id}`}>{parsedVal == null ? "No entry" : valueText(parsedVal, core.kind === "percent" ? "%" : "")}</span>}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2">
+                                {core.kind === "count" ? null : (
+                                  <Input type="text" inputMode="numeric" aria-label="Denominator" className="text-right font-mono h-8" value={vals.denominator} disabled={readOnly}
+                                    onChange={e => setEntryValues(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || BLANK_ENTRY), denominator: e.target.value } }))} placeholder="Denominator" data-testid={`qa-denominator-${m.id}`} />
+                                )}
+                                {core.kind !== "count" && <div className="mt-1 text-xs text-muted-foreground">Denominator</div>}
+                              </td>
+                            </>
+                          ) : m.org ? (
                             <>
                               <td className="px-3 py-2">
                                 <Input type="text" inputMode="decimal" aria-label={org!.kind === "count" ? "Count" : "Numerator"} className="text-right font-mono h-8" value={vals.numerator} disabled={readOnly || orgClosed}
