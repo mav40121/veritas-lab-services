@@ -27,6 +27,8 @@ import { NavBar } from "@/components/NavBar";
 import { SubscriptionBanner } from "@/components/SubscriptionBanner";
 import { DemoLabBanner } from "@/components/DemoLabBanner";
 import { PracticeLabBanner } from "@/components/PracticeLabBanner";
+import { LeadershipLocationBanner, LeadershipNotice, useLeadershipLab } from "@/components/LeadershipLocation";
+import { leadershipScreenAllowed } from "@shared/leadershipLocation";
 import { SubscriptionModal } from "@/components/SubscriptionModal";
 import { StudyCreditsModal } from "@/components/StudyCreditsModal";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
@@ -173,6 +175,7 @@ const VeritaStockLandingPage = lazy(() => import("@/pages/VeritaStockLandingPage
 const HospitalInventoryPage = lazy(() => import("@/pages/HospitalInventoryPage"));
 const VeritaOpsAppPage = lazy(() => import("@/pages/VeritaOpsAppPage"));
 const LabMembersPage = lazy(() => import("@/pages/LabMembersPage"));
+const LeadershipSharedFilesPage = lazy(() => import("@/pages/LeadershipSharedFilesPage"));
 const FoundingLabApplyPage = lazy(() => import("@/pages/FoundingLabApplyPage"));
 const FoundingLabsPage = lazy(() => import("@/pages/FoundingLabsPage"));
 const StaffPortalPage = lazy(() => import("@/pages/StaffPortalPage"));
@@ -390,6 +393,11 @@ function AppContent() {
   const hiddenModules = useHiddenModules();
   const pageModule = /^\/labs\/\d+\//.test(location) ? screenPathModule(location) : null;
   const pageHidden = pageModule != null && hiddenModules.has(pageModule);
+  // A leadership location runs no module (server/leadershipLocation.ts): any lab page there but Shared files, Members and the
+  // account pages shows a notice instead.
+  const urlLabId = Number((location.match(/^\/labs\/(\d+)(?=\/|$)/) || [])[1]) || null;
+  const leadershipLab = useLeadershipLab(urlLabId);
+  const leadershipBlocked = !!leadershipLab && !leadershipScreenAllowed(location);
 
   // VeritaStock is a VeritaStock-ONLY product. On the dedicated VeritaStock
   // deployment (VITE_STOCK_DEPLOYMENT=true, or the veritastock.com host), redirect
@@ -453,12 +461,13 @@ function AppContent() {
       <NavBar />
       {!isStockHost() && !onPublicMarketingPath && <DemoLabBanner />}
       {!isStockHost() && !onPublicMarketingPath && <PracticeLabBanner />}
+      {!isStockHost() && !onPublicMarketingPath && <LeadershipLocationBanner urlLabId={urlLabId} />}
       {!isStockHost() && !onPublicMarketingPath && <SubscriptionBanner />}
       {!isStockHost() && !onPublicMarketingPath && <OnboardingBanner />}
       {!onPublicMarketingPath && <LabInviteBanner />}
       {!isStockHost() && !onPublicMarketingPath && <OnboardingGuard />}
       <main className="flex-1">
-        {pageHidden ? <HiddenModuleNotice module={pageModule!} /> : <Suspense fallback={<PageFallback />}>
+        {leadershipBlocked ? <LeadershipNotice labId={urlLabId!} /> : pageHidden ? <HiddenModuleNotice module={pageModule!} /> : <Suspense fallback={<PageFallback />}>
           <Switch>
           {/* On the veritastock.com host, "/" is the VeritaStock front door,
               not the lab HomePage. Keyed on the hostname via lib/host.ts so it
@@ -720,6 +729,7 @@ function AppContent() {
           <Route path="/labs/:labId/veritabench" component={StaffGatedPace} />
           <Route path="/labs/:labId/account/settings" component={AccountSettingsPage} />
           <Route path="/labs/:labId/members" component={LabMembersPage} />
+          <Route path="/labs/:labId/shared-files" component={LeadershipSharedFilesPage} />
           {/* Bare /members is a natural guessed URL (it 404'd on Michael
               2026-06-12); LegacyWorkspaceRedirect forwards it to the primary
               lab's members page once memberships load. */}

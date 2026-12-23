@@ -2864,6 +2864,7 @@ try { sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_lab_members_token ON la
   ensure("is_trial",                   "ALTER TABLE labs ADD COLUMN is_trial INTEGER NOT NULL DEFAULT 0");
   ensure("is_demo",                    "ALTER TABLE labs ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0"); // representative/sample-data tenant -> UI banner + export stamp (USON demo labs)
   ensure("is_practice",                "ALTER TABLE labs ADD COLUMN is_practice INTEGER NOT NULL DEFAULT 0"); // a system's practice lab, fenced off (server/practiceLab.ts, Michael Q107 = 1)
+  ensure("is_leadership",              "ALTER TABLE labs ADD COLUMN is_leadership INTEGER NOT NULL DEFAULT 0"); // a system's leadership location, never a laboratory record (server/leadershipLocation.ts, Michael 2026-12-23)
   ensure("qa_core_set_at",             "ALTER TABLE labs ADD COLUMN qa_core_set_at TEXT"); // when VeritaQA's core quality set was added to the lab (server/qualityCoreSetStore.ts)
   ensure("is_repository",              "ALTER TABLE labs ADD COLUMN is_repository INTEGER NOT NULL DEFAULT 0"); // shared document/policy library lab -> excluded from the readiness roll-up; not a compliance site
   ensure("preferred_pt_vendor",        "ALTER TABLE labs ADD COLUMN preferred_pt_vendor TEXT");
@@ -10066,6 +10067,43 @@ sqlite.exec(`
     if (!cols.includes(col)) sqlite.exec(`ALTER TABLE veritascan_item_files ADD COLUMN ${col} ${ddl}`);
   }
   try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_veritascan_item_files_item ON veritascan_item_files(lab_id, checklist_item_id)"); } catch {}
+}
+
+// Shared files in a health system's leadership location (Michael 2026-12-23; server/leadershipLocation.ts): what the system's
+// leadership hands Veritas, such as a PT provider's download for every facility. Bytes in the row, as equipment_files and
+// veritascan_item_files keep them; a removal keeps the row with who, when and why and drops the bytes. lab_id carries no declared
+// reference, as veritascan_item_files doesn't; the orphan-lab purge clears it by name.
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS lab_shared_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lab_id INTEGER NOT NULL,
+    original_filename TEXT NOT NULL,
+    file_format TEXT,
+    mime_type TEXT,
+    file_size INTEGER,
+    sha256 TEXT,
+    file_data BLOB,
+    note TEXT,
+    hipaa_acknowledged INTEGER NOT NULL DEFAULT 0,
+    hipaa_ack_at TEXT,
+    uploaded_by_user_id INTEGER,
+    uploaded_by_name TEXT,
+    uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+    removed_at TEXT,
+    removed_by_user_id INTEGER,
+    removed_by_name TEXT,
+    removal_reason TEXT
+  );
+`);
+{
+  const cols = (sqlite.prepare("PRAGMA table_info(lab_shared_files)").all() as { name: string }[]).map((c) => c.name);
+  for (const [col, ddl] of [["original_filename", "TEXT"], ["file_format", "TEXT"], ["mime_type", "TEXT"], ["file_size", "INTEGER"], ["sha256", "TEXT"],
+    ["file_data", "BLOB"], ["note", "TEXT"], ["hipaa_acknowledged", "INTEGER NOT NULL DEFAULT 0"], ["hipaa_ack_at", "TEXT"], ["uploaded_by_user_id", "INTEGER"],
+    ["uploaded_by_name", "TEXT"], ["uploaded_at", "TEXT"], ["removed_at", "TEXT"], ["removed_by_user_id", "INTEGER"], ["removed_by_name", "TEXT"],
+    ["removal_reason", "TEXT"]] as const) {
+    if (!cols.includes(col)) sqlite.exec(`ALTER TABLE lab_shared_files ADD COLUMN ${col} ${ddl}`);
+  }
+  try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_lab_shared_files_lab ON lab_shared_files(lab_id, id)"); } catch {}
 }
 
 // A lab's reviewed marks on our changes to built-in VeritaScan items (B32, owner direction 2026-12-07; shared/

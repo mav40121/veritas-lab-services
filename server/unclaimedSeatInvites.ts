@@ -20,7 +20,7 @@
 //   - dryRun returns the plan (counts and ids only) and writes and sends nothing.
 import { db } from "./db";
 import { endInviteDesignation } from "./labInvites";
-import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
+import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID, NOT_PRACTICE_ONLY_L } from "./practiceLab";
 
 export const UNCLAIMED_INVITE_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -71,7 +71,7 @@ export function unclaimedInvites(sqlite: any, now: Date = new Date()): { invites
     `SELECT us.id, COALESCE(l.owner_user_id, us.owner_user_id) AS owner_id, us.lab_id, l.lab_name, us.seat_email,
             us.seat_type, us.invited_at, us.invitee_name, us.seat_user_id, l.medical_director_email AS md_email
        FROM user_seats us LEFT JOIN labs l ON l.id = us.lab_id
-      WHERE us.status = 'pending' AND ${NOT_PRACTICE_L}
+      WHERE us.status = 'pending' AND ${NOT_PRACTICE_ONLY_L}
       ORDER BY us.id`
   ).all() as any[];
   let pendingWithAccount = 0;

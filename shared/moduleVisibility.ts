@@ -127,6 +127,7 @@ export const LAB_SEGMENTS_NOT_A_MODULE: readonly string[] = [
   "two-factor", "vls-support", "account-status", "access-report", "access-report.xlsx", "export-all", "jurisdiction",
   "scope-probe", "getting-started", "assignable-people", "director-delegations",
   "readiness", "compliance", "digest", "instruments", // Inspection Readiness, the compliance score, the digest and the analyzer trail read across modules
+  "shared-files", // a leadership location's shared files (server/leadershipLocation.ts), no module's
 ];
 
 /**

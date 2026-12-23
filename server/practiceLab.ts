@@ -19,12 +19,18 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Resend } from "resend";
 
-/** For a query on labs with no alias. */
-export const NOT_PRACTICE = "COALESCE(is_practice, 0) = 0";
-/** For a query on labs aliased l (works on a LEFT JOIN: no lab reads as not practice). */
-export const NOT_PRACTICE_L = "COALESCE(l.is_practice, 0) = 0";
+// The fence also covers a system's leadership location (server/leadershipLocation.ts, labs.is_leadership = 1, Michael 2026-12-23):
+// a place for the system's leadership to share files with Veritas, never a laboratory record, so every system-wide reader and
+// nightly job leaves it out exactly as it leaves out the practice lab. Unlike the practice lab, people are invited into it and
+// its email goes out (invitations); nothing in it is a module.
+/** For a query on labs with no alias: not a practice lab and not a leadership location. */
+export const NOT_PRACTICE = "(COALESCE(is_practice, 0) = 0 AND COALESCE(is_leadership, 0) = 0)";
+/** For a query on labs aliased l (works on a LEFT JOIN: no lab reads as not fenced). */
+export const NOT_PRACTICE_L = "(COALESCE(l.is_practice, 0) = 0 AND COALESCE(l.is_leadership, 0) = 0)";
 /** For a query that has only a lab id column. */
-export const NOT_PRACTICE_LAB_ID = (col: string) => `${col} NOT IN (SELECT id FROM labs WHERE COALESCE(is_practice, 0) = 1)`;
+export const NOT_PRACTICE_LAB_ID = (col: string) => `${col} NOT IN (SELECT id FROM labs WHERE COALESCE(is_practice, 0) = 1 OR COALESCE(is_leadership, 0) = 1)`;
+/** The practice lab alone, aliased l, for a reader that should still reach a leadership location (its invitations). */
+export const NOT_PRACTICE_ONLY_L = "COALESCE(l.is_practice, 0) = 0";
 
 export const PRACTICE_NO_INVITES = "This is a practice lab, so nobody is invited into it and no email goes out from it. People reach it through their system's admin role.";
 
@@ -41,7 +47,8 @@ const ROLE_RANK: Record<string, number> = { owner: 3, admin: 2 };
  * Who reaches a system's practice lab (Michael Q107 = 1, the follow-up): everyone with an active membership in one of the
  * system's real labs, with no invitation. Their row in the practice lab is VeritaAssure's (practice_auto = 1): admin if they
  * are an owner or admin of a real lab, otherwise a member who can edit everything there (nothing in it is a record). It is
- * withdrawn when they no longer belong to any of the system's real labs. A row someone made by hand is never touched.
+ * withdrawn when they no longer belong to any of the system's real labs. A row someone made by hand is never touched. A
+ * membership in the system's leadership location isn't a real lab and doesn't reach the practice lab.
  * Run on each GET /api/labs/me, so a person's lab list is always current. Organization admins reach it through their role.
  */
 export function syncPracticeMemberships(sqlite: any, userId: number): void {
@@ -53,7 +60,7 @@ export function syncPracticeMemberships(sqlite: any, userId: number): void {
   for (const p of practice) {
     const roles = (sqlite.prepare(
       `SELECT m.role FROM lab_members m JOIN labs l ON l.id = m.lab_id
-        WHERE m.user_id = ? AND m.status = 'active' AND l.organization_id = ? AND COALESCE(l.is_practice, 0) = 0 AND l.retired_at IS NULL`
+        WHERE m.user_id = ? AND m.status = 'active' AND l.organization_id = ? AND COALESCE(l.is_practice, 0) = 0 AND COALESCE(l.is_leadership, 0) = 0 AND l.retired_at IS NULL`
     ).all(userId, p.organization_id) as { role: string }[]).map((r) => String(r.role || ""));
     const row = sqlite.prepare("SELECT id, role, status, practice_auto FROM lab_members WHERE lab_id = ? AND user_id = ?").get(p.id, userId) as any;
     if (roles.length) {

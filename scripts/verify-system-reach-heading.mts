@@ -29,6 +29,11 @@ const unnamed = systemReachHeading(3, [org({ name: "  ", labs: 3, practiceLabs: 
 check("an organization with no name: the old title", unnamed.title === "Security settings for your system");
 const none = systemReachHeading(0, [], 0);
 check("no reach: the old title", none.title === "Security settings for your system" && !none.systemWide);
+const withLead = systemReachHeading(72, [org({ leadershipLocations: 1 } as any)], 0);
+check("Lifepoint with its leadership location: still 70 labs, and the note names both", withLead.title === "System-wide: applies to all 70 Lifepoint Health labs"
+  && withLead.note === "Also covers Lifepoint Health's practice lab and its leadership location. Set once here for the whole organization, not lab by lab.", String(withLead.note));
+const leadOnly = systemReachHeading(4, [org({ name: "Org X", labs: 3, practiceLabs: 0, leadershipLocations: 1 } as any)], 0);
+check("a leadership location and no practice lab", leadOnly.note === "Also covers Org X's leadership location. Set once here for the whole organization, not lab by lab.", String(leadOnly.note));
 check("no em dash in any heading or note", [lp, noPractice, two, one, partial].every((h) => !/\u2014/.test(h.title + (h.note || ""))));
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASS");

@@ -7,7 +7,7 @@
 // with a note under it naming the practice labs it also covers. Otherwise the title stays "Security settings for your system"
 // and the card lists the labs, as before.
 
-export interface ReachOrg { id: number; name: string; labs: number; practiceLabs: number; reachesAll: boolean }
+export interface ReachOrg { id: number; name: string; labs: number; practiceLabs: number; leadershipLocations?: number; reachesAll: boolean }
 
 export interface ReachHeading { title: string; note: string | null; systemWide: boolean; organizationName: string | null }
 
@@ -21,8 +21,13 @@ export function systemReachHeading(reachLabs: number, organizations: ReachOrg[],
   }
   const name = whole.name.trim();
   const title = whole.labs === 1 ? `System-wide: applies to the 1 ${name} lab` : `System-wide: applies to all ${whole.labs} ${name} labs`;
-  const note = whole.practiceLabs > 0
-    ? `Also covers ${name}'s ${whole.practiceLabs === 1 ? "practice lab" : plural(whole.practiceLabs, "practice lab", "practice labs")}. Set once here for the whole organization, not lab by lab.`
+  // A practice lab and a leadership location (server/leadershipLocation.ts) aren't laboratories: named in the note, not counted.
+  const also: string[] = [];
+  if (whole.practiceLabs > 0) also.push(whole.practiceLabs === 1 ? "practice lab" : plural(whole.practiceLabs, "practice lab", "practice labs"));
+  const lead = Number(whole.leadershipLocations || 0);
+  if (lead > 0) also.push(lead === 1 ? "leadership location" : plural(lead, "leadership location", "leadership locations"));
+  const note = also.length
+    ? `Also covers ${name}'s ${also.join(" and its ")}. Set once here for the whole organization, not lab by lab.`
     : "Set once here for the whole organization, not lab by lab.";
   return { title, note, systemWide: true, organizationName: name };
 }
