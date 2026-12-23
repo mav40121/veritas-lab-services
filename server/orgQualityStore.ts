@@ -2,7 +2,7 @@
 //
 // Reading an organization's quality indicators (B15): their versions, and a laboratory's metric with the definition in force.
 // server/orgQuality.ts owns the writes and the routes; server/veritaqaPi.ts (the laboratory's side) reads through here.
-import { orgUnit, versionForMonth, type OrgEntry, type OrgIndicatorKind, type OrgIndicatorVersion } from "@shared/qualityIndicators";
+import { directEntryAllowed, orgUnit, versionForMonth, type OrgEntry, type OrgIndicatorKind, type OrgIndicatorVersion } from "@shared/qualityIndicators";
 
 export interface StoredVersion extends OrgIndicatorVersion { indicator_id: number; changed_at: string; changed_by_user_id: number | null }
 
@@ -11,7 +11,7 @@ export function orgVersions(sqlite: any, indicatorIds: number[]): Map<number, St
   const out = new Map<number, StoredVersion[]>();
   if (!indicatorIds.length) return out;
   const rows = sqlite.prepare(
-    `SELECT indicator_id, version, effective_from, name, definition, numerator_text, denominator_text, kind, unit, target, target_yellow, direction, frequency, department, changed_at, changed_by_user_id
+    `SELECT indicator_id, version, effective_from, name, definition, numerator_text, denominator_text, kind, unit, target, target_yellow, direction, frequency, department, COALESCE(direct_entry, 0) AS direct_entry, changed_at, changed_by_user_id
        FROM org_quality_indicator_versions WHERE indicator_id IN (SELECT value FROM json_each(?)) ORDER BY indicator_id, version`
   ).all(JSON.stringify([...new Set(indicatorIds)])) as StoredVersion[];
   for (const r of rows) { const list = out.get(r.indicator_id); if (list) list.push(r); else out.set(r.indicator_id, [r]); }
@@ -54,6 +54,7 @@ export function withOrgDefinition(metric: any, state: OrgMetricState | undefined
     org: {
       indicator_id: state.indicator_id, organization_name: state.organization_name, on: state.on, turned_on_at: state.turned_on_at, turned_off_at: state.turned_off_at,
       kind: v.kind, frequency: v.frequency, numerator_text: v.numerator_text, denominator_text: v.denominator_text, version: v.version, effective_from: v.effective_from,
+      direct_entry: directEntryAllowed(v),
       versions: state.versions.map(({ indicator_id: _i, changed_by_user_id: _c, ...rest }) => rest),
     },
   };
@@ -63,4 +64,5 @@ export function withOrgDefinition(metric: any, state: OrgMetricState | undefined
 export const orgEntryOf = (e: any): OrgEntry => ({
   month: Number(e.month), numerator: e.numerator ?? null, denominator: e.denominator ?? null, kind: (e.entry_kind ?? null) as OrgIndicatorKind | null, unit: e.entry_unit ?? null,
   target: e.target_value ?? null, direction: e.target_direction ?? null, target_yellow: e.target_yellow ?? null,
+  mode: e.entry_mode === "direct" ? "direct" : "counts", value: e.value ?? null,
 });

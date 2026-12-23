@@ -5,6 +5,7 @@
 // Run: npx tsx scripts/verify-quality-indicators.mts
 import {
   bandOf, bandTargetText, bandText, entryMonths, expectedEntries, indicatorStatus, yellowProblem, metText, orgUnit, orgValue, parsePeriod, rollPeriod, targetMet, targetText, totalAcross, trimNumber, valueText, versionForMonth, type OrgEntry,
+  directEntryAllowed, directValueProblem, entryValue,
 } from "../shared/qualityIndicators";
 
 let failures = 0;
@@ -78,6 +79,34 @@ const watched = rollPeriod([{ month: 1, numerator: 2, denominator: 100, kind: "p
 check("band: a period of 3 of 200 (1.5%) reads Watch", near(watched.value, 1.5) && watched.band === "yellow" && watched.met === false && bandText(watched) === "Watch");
 const changedBand = rollPeriod([{ month: 1, numerator: 2, denominator: 100, kind: "percent", unit: "%", target: 1, direction: "lower_is_better", target_yellow: 3 }, { month: 2, numerator: 1, denominator: 100, kind: "percent", unit: "%", target: 1, direction: "lower_is_better", target_yellow: 4 }], 2);
 check("band: a band that changed during the period isn't judged", changedBand.met === null && /target changed/i.test(changedBand.note || ""));
+
+// Direct entry (Johnson 2026-12-23): a laboratory may enter the value itself where the version allows it. Hand-worked numbers.
+check("direct entry: allowed only where the version says and never on a count",
+  directEntryAllowed({ kind: "percent", direct_entry: 1 }) && directEntryAllowed({ kind: "ratio", direct_entry: true }) && !directEntryAllowed({ kind: "percent", direct_entry: 0 })
+  && !directEntryAllowed({ kind: "percent", direct_entry: null }) && !directEntryAllowed({ kind: "count", direct_entry: 1 }) && !directEntryAllowed(null));
+check("direct entry: a percent 0 to 100, anything else 0 or more",
+  directValueProblem("percent", 0) === null && directValueProblem("percent", 100) === null && directValueProblem("percent", 100.1) !== null && directValueProblem("percent", -1) !== null
+  && directValueProblem("ratio", 2.4) === null && directValueProblem("ratio", -0.1) !== null && directValueProblem("percent", null) !== null && directValueProblem("ratio", NaN) !== null);
+const pct = (month: number, e: Partial<OrgEntry>): OrgEntry => ({ month, numerator: null, denominator: null, kind: "percent", unit: "%", target: 90, direction: "higher_is_better", ...e });
+check("direct entry: an entry's value is the one entered, or the one its counts make", entryValue(pct(1, { mode: "direct", value: 92 })) === 92 && near(entryValue(pct(1, { numerator: 45, denominator: 50 })), 90) && entryValue(pct(1, { mode: "direct", value: null })) === null);
+const oneValue = rollPeriod([pct(1, { mode: "direct", value: 92 })], 1);
+check("direct entry: one month entered as the value: that value, no counts, Met at 90%, says so",
+  oneValue.value === 92 && oneValue.numerator === null && oneValue.denominator === null && oneValue.basis === "average" && oneValue.direct === 1 && oneValue.met === true && oneValue.basis_note === "Entered as the value itself.");
+const mixedMonths = rollPeriod([pct(1, { mode: "direct", value: 92 }), pct(2, { numerator: 45, denominator: 50 })], 2);
+check("direct entry: a value month (92) and a counts month (45 of 50 = 90) average to 91, never a sum",
+  near(mixedMonths.value, 91) && mixedMonths.numerator === null && mixedMonths.basis === "average" && mixedMonths.basis_note === "Average of 2 months' values, not a total: 1 entered as the value itself, 1 as counts.");
+const countsOnly = rollPeriod([pct(1, { numerator: 45, denominator: 50 }), pct(2, { numerator: 88, denominator: 100 })], 2);
+check("direct entry: counts only still add up: (45 + 88) / (50 + 100) = 88.67%", near(countsOnly.value, 133 / 150 * 100) && countsOnly.numerator === 133 && countsOnly.denominator === 150 && countsOnly.basis === "sum" && countsOnly.basis_note === null);
+check("direct entry: an empty value isn't an entry", rollPeriod([pct(1, { mode: "direct", value: null })], 1).state === "no_entry");
+// Across laboratories: A entered 92 itself, B counted 80 of 100: average 86 and it says so; all counts still add up.
+const labA = rollPeriod([pct(1, { mode: "direct", value: 92 })], 1), labB = rollPeriod([pct(1, { numerator: 80, denominator: 100 })], 1), labC = rollPeriod([pct(1, { numerator: 9, denominator: 10 })], 1);
+const mixedTotal = totalAcross([labA, labB]);
+check("direct entry: across laboratories, 92 (value) and 80 (counts) average to 86, not a total, and say so",
+  mixedTotal.shown && near(mixedTotal.value, 86) && mixedTotal.numerator === null && mixedTotal.basis === "average" && mixedTotal.note === "Average of 2 laboratories' values, not a total: 1 entered the value itself, 1 entered counts.");
+const sumTotal = totalAcross([labB, labC]);
+check("direct entry: across laboratories with counts only, (80 + 9) / (100 + 10) = 80.91%, as before", near(sumTotal.value, 89 / 110 * 100) && sumTotal.numerator === 89 && sumTotal.denominator === 110 && sumTotal.basis === "sum" && !sumTotal.note);
+const allValues = totalAcross([rollPeriod([pct(1, { mode: "direct", value: 95 })], 1), rollPeriod([pct(1, { mode: "direct", value: 85 })], 1)]);
+check("direct entry: all values: 95 and 85 average to 90", near(allValues.value, 90) && allValues.note === "Average of 2 laboratories' values, not a total: 2 entered the value itself, 0 entered counts.");
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASS");
 process.exit(failures ? 1 : 0);

@@ -34,6 +34,8 @@ export interface PiMetric {
 export interface PiEntry {
   year: number; month: number; value: number | null; volume: number | null; notes: string | null;
   numerator?: number | null; denominator?: number | null; entry_kind?: string | null; entry_unit?: string | null; target_value?: number | null; target_direction?: string | null;
+  /** 'direct': the value itself was entered (an organization indicator that allows it); else counts. */
+  entry_mode?: string | null;
 }
 export interface PiReportCtx { labName: string | null; cliaNumber: string | null; preparedBy: string | null; year: number; scopeNote?: string | null; }
 
@@ -115,7 +117,7 @@ export function buildPiReportHTML(m: PiMetric, entries: PiEntry[], ctx: PiReport
   const onTarget = present.filter((e) => entryStatusFor(m, e)?.label === "On target").length;
   const last = present[present.length - 1];
   const lastStatus = last ? entryStatusFor(m, last) : null;
-  const year = m.fromCounts ? rollPeriod(present.map((e) => ({ month: e.month, numerator: e.numerator ?? null, denominator: e.denominator ?? null, kind: (e.entry_kind ?? null) as OrgIndicatorKind | null, unit: e.entry_unit ?? null, target: e.target_value ?? null, direction: e.target_direction ?? null })), 0) : null;
+  const year = m.fromCounts ? rollPeriod(present.map((e) => ({ month: e.month, numerator: e.numerator ?? null, denominator: e.denominator ?? null, kind: (e.entry_kind ?? null) as OrgIndicatorKind | null, unit: e.entry_unit ?? null, target: e.target_value ?? null, direction: e.target_direction ?? null, mode: e.entry_mode === "direct" ? "direct" as const : "counts" as const, value: e.value ?? null })), 0) : null;
 
   const dir = (m.direction || "lower_is_better") === "higher_is_better" ? "Higher is better" : "Lower is better";
   const bench = m.benchmark_green != null
@@ -140,11 +142,13 @@ export function buildPiReportHTML(m: PiMetric, entries: PiEntry[], ctx: PiReport
 
   const summaryParts: string[] = [];
   if (year) {
-    if (year.value != null) summaryParts.push(`Year to date, from ${year.denominator != null ? `${Number(year.numerator).toLocaleString()} of ${Number(year.denominator).toLocaleString()}` : "the counts"}: <b>${esc(valueText(year.value, year.unit))}</b>.`);
+    const averaged = year.basis === "average";
+    if (year.value != null) summaryParts.push(averaged ? `Year to date: <b>${esc(valueText(year.value, year.unit))}</b>.` : `Year to date, from ${year.denominator != null ? `${Number(year.numerator).toLocaleString()} of ${Number(year.denominator).toLocaleString()}` : "the counts"}: <b>${esc(valueText(year.value, year.unit))}</b>.`);
     if (present.length) summaryParts.push(`Months on target: <b>${onTarget} of ${present.length}</b>.`);
     if (last && lastStatus) summaryParts.push(`Most recent (${MONTHS[last.month - 1]} ${ctx.year}): <b>${num(last.value)}${unit}, ${lastStatus.label}</b>.`);
     if (year.note) summaryParts.push(esc(year.note));
-    if (present.length) summaryParts.push("The year adds up numerators and denominators. Each month is read against the target in force when it was entered.");
+    if (averaged && year.basis_note) summaryParts.push(esc(year.basis_note));
+    if (present.length) summaryParts.push(averaged ? "Months entered as the value itself have no counts to add, so the year is the average of its months' values. Each month is read against the target in force when it was entered." : "The year adds up numerators and denominators. Each month is read against the target in force when it was entered.");
   } else {
     if (ytdAvg != null) summaryParts.push(`Year-to-date average (unweighted): <b>${num(ytdAvg, 2)}${unit}</b>.`);
     if (pooled != null) summaryParts.push(`Year-to-date pooled rate (volume-weighted across ${volSum.toLocaleString()}): <b>${num(pooled, 2)}${unit}</b>.`);

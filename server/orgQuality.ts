@@ -46,7 +46,7 @@ export function organizationLabs(sqlite: any, userId: number, organizationId: nu
 
 // ── The definition ──────────────────────────────────────────────────────────
 
-const VERSION_FIELDS = ["name", "definition", "numerator_text", "denominator_text", "kind", "unit", "target", "target_yellow", "direction", "frequency", "department"] as const;
+const VERSION_FIELDS = ["name", "definition", "numerator_text", "denominator_text", "kind", "unit", "target", "target_yellow", "direction", "frequency", "department", "direct_entry"] as const;
 
 function cleanDefinition(b: any, before: OrgIndicatorVersion | null): Omit<OrgIndicatorVersion, "version" | "effective_from"> {
   const raw = (k: (typeof VERSION_FIELDS)[number]) => (b?.[k] !== undefined ? b[k] : before ? (before as any)[k] : undefined);
@@ -79,7 +79,10 @@ function cleanDefinition(b: any, before: OrgIndicatorVersion | null): Omit<OrgIn
   if (target_yellow != null && !Number.isFinite(target_yellow)) throw new QualityError(400, "BAD_VALUE", "The yellow band must be a number, or blank.", { field: "target_yellow" });
   const yp = yellowProblem(target, target_yellow, direction);
   if (yp) throw new QualityError(400, "BAD_YELLOW", yp, { field: "target_yellow" });
-  return { name, definition: text("definition", LIMITS.text), numerator_text, denominator_text, kind, unit: kind === "percent" || kind === "per_1000" ? null : text("unit", LIMITS.unit), target, target_yellow, direction, frequency, department };
+  // Direct entry (Johnson 2026-12-23): laboratories may enter the value itself. A count's one number is its value already.
+  const de = raw("direct_entry");
+  const direct_entry = kind !== "count" && (de === true || de === 1 || de === "1" || de === "true") ? 1 : 0;
+  return { name, definition: text("definition", LIMITS.text), numerator_text, denominator_text, kind, unit: kind === "percent" || kind === "per_1000" ? null : text("unit", LIMITS.unit), target, target_yellow, direction, frequency, department, direct_entry };
 }
 
 const thisMonth = () => labToday().slice(0, 7);
@@ -139,7 +142,7 @@ export function buildSystemReport(sqlite: any, o: { organization: { id: number; 
   const versions = orgVersions(sqlite, ids.map((r) => r.id));
   const links = sqlite.prepare("SELECT indicator_id, lab_id, metric_id, turned_off_at FROM org_quality_indicator_labs WHERE organization_id = ?").all(o.organization.id) as any[];
   const entries = sqlite.prepare(
-    `SELECT e.metric_id, e.month, e.numerator, e.denominator, e.entry_kind, e.entry_unit, e.target_value, e.target_direction, e.target_yellow
+    `SELECT e.metric_id, e.month, e.numerator, e.denominator, e.value, e.entry_mode, e.entry_kind, e.entry_unit, e.target_value, e.target_direction, e.target_yellow
        FROM pi_entries e JOIN org_quality_indicator_labs ol ON ol.metric_id = e.metric_id
       WHERE ol.organization_id = ? AND e.year = ? AND e.month IN (SELECT value FROM json_each(?))`
   ).all(o.organization.id, o.period.year, JSON.stringify(o.period.months)) as any[];

@@ -40,7 +40,7 @@ import { CORE_BY_KEY } from "@shared/qualityCoreSet";
 import LabReportTab from "@/components/veritaqa/LabReportTab";
 import AssignIndicatorDialog from "@/components/veritaqa/AssignIndicatorDialog";
 import IndicatorFindingsDialog, { type IndicatorFindingLink } from "@/components/veritaqa/IndicatorFindingsDialog";
-import { ACCOUNT_WIDE_LABEL, MONTH_SHORT, entryMonths, indicatorStatus, monthKey, orgUnit, orgValue, targetMet, targetText, valueText, versionForMonth, type OrgFrequency, type OrgIndicatorKind, type OrgIndicatorVersion, bandOf, bandTargetText } from "@shared/qualityIndicators";
+import { ACCOUNT_WIDE_LABEL, MONTH_SHORT, entryMonths, indicatorStatus, monthKey, orgUnit, orgValue, targetMet, targetText, valueText, versionForMonth, type OrgFrequency, type OrgIndicatorKind, type OrgIndicatorVersion, bandOf, bandTargetText, directEntryAllowed, directValueProblem } from "@shared/qualityIndicators";
 
 // -- Types --------------------------------------------------------------------
 
@@ -113,6 +113,8 @@ interface PIEntry {
   target_value?: number | null;
   target_direction?: string | null;
   target_yellow?: number | null;
+  /** "direct": the laboratory entered the value itself (an organization indicator that allows it); else counts. */
+  entry_mode?: string | null;
 }
 
 interface DashboardMetric {
@@ -193,8 +195,9 @@ function MiniSparkline({ data }: { data: { month: number; value: number | null }
   );
 }
 
-interface EntryForm { value: string; volume: string; notes: string; numerator: string; denominator: string }
-const BLANK_ENTRY: EntryForm = { value: "", volume: "", notes: "", numerator: "", denominator: "" };
+// mode/direct: an organization indicator that allows it may be entered as the value itself (shared/qualityIndicators.ts directEntryAllowed).
+interface EntryForm { value: string; volume: string; notes: string; numerator: string; denominator: string; mode: "counts" | "direct"; direct: string }
+const BLANK_ENTRY: EntryForm = { value: "", volume: "", notes: "", numerator: "", denominator: "", mode: "counts", direct: "" };
 const typedNumber = (s: string) => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Number(s));
 
 function PhaseBadge({ phase }: { phase: string }) {
@@ -1198,6 +1201,8 @@ function VeritaQAForLab() {
         notes: entry?.notes ?? "",
         numerator: entry?.numerator != null ? String(entry.numerator) : "",
         denominator: entry?.denominator != null ? String(entry.denominator) : "",
+        mode: entry?.entry_mode === "direct" ? "direct" : "counts",
+        direct: entry?.entry_mode === "direct" && entry.value != null ? String(entry.value) : "",
       };
     }
     setEntryValues(newValues);
@@ -1217,10 +1222,13 @@ function VeritaQAForLab() {
         const vals = entryValues[m.id];
         if (!vals) continue;
         if (m.org) {
-          // An organization's indicator is entered as what was counted; the server works the value out.
+          // An organization's indicator is entered as what was counted, or, where it allows it, as the value itself.
           const saved = entries.find(e => e.metric_id === m.id && e.month === entryMonth);
-          const unchanged = (saved?.numerator != null ? String(saved.numerator) : "") === vals.numerator && (saved?.denominator != null ? String(saved.denominator) : "") === vals.denominator && (saved?.notes ?? "") === vals.notes;
-          if (!m.org.on || unchanged) continue;
+          const savedDirect = saved?.entry_mode === "direct";
+          const unchanged = vals.mode === "direct"
+            ? savedDirect && (saved?.value != null ? String(saved.value) : "") === vals.direct && (saved?.notes ?? "") === vals.notes
+            : !savedDirect && (saved?.numerator != null ? String(saved.numerator) : "") === vals.numerator && (saved?.denominator != null ? String(saved.denominator) : "") === vals.denominator && (saved?.notes ?? "") === vals.notes;
+          if (!m.org.on || unchanged || (vals.mode === "direct" && vals.direct.trim() === "")) continue;
         } else if (m.core_key && CORE_BY_KEY[m.core_key]) {
           // A core indicator is entered as what was counted; the server checks it and works the value out.
           const saved = entries.find(e => e.metric_id === m.id && e.month === entryMonth);
@@ -1231,7 +1239,13 @@ function VeritaQAForLab() {
         const res = await fetch(`${API_BASE}${qaBase}/entries`, {
           method: "POST",
           headers: { ...authHeaders(), "Content-Type": "application/json" },
-          body: JSON.stringify(m.org || (m.core_key && CORE_BY_KEY[m.core_key]) ? {
+          body: JSON.stringify(m.org && vals.mode === "direct" ? {
+            metric_id: m.id,
+            year,
+            month: entryMonth,
+            direct_value: typedNumber(vals.direct),
+            notes: vals.notes || null,
+          } : m.org || (m.core_key && CORE_BY_KEY[m.core_key]) ? {
             metric_id: m.id,
             year,
             month: entryMonth,
@@ -1452,7 +1466,9 @@ function VeritaQAForLab() {
     const yellow = entry?.entry_kind ? entry.target_yellow ?? null : v?.target_yellow ?? null;
     const frequency = (v?.frequency ?? org.frequency) as OrgFrequency;
     const open = !!entry || entryMonths(frequency).includes(entryMonth);
-    return { kind, unit, target, direction, yellow, frequency, open };
+    // The value itself may be entered when the version for the month allows it (shared/qualityIndicators.ts directEntryAllowed).
+    const direct = directEntryAllowed({ kind, direct_entry: v?.direct_entry });
+    return { kind, unit, target, direction, yellow, frequency, open, direct };
   }
 
   // Set of existing metric names (for duplicate detection in library browser)
@@ -1870,7 +1886,8 @@ function VeritaQAForLab() {
                       const vals = entryValues[m.id] || BLANK_ENTRY;
                       const org = m.org ? orgMonth(m) : null;
                       const core = !m.org && m.core_key ? CORE_BY_KEY[m.core_key] ?? null : null;
-                      const parsedVal = org ? orgValue(org.kind, typedNumber(vals.numerator), typedNumber(vals.denominator))
+                      const orgDirect = !!org && vals.mode === "direct";
+                      const parsedVal = orgDirect ? typedNumber(vals.direct) : org ? orgValue(org.kind, typedNumber(vals.numerator), typedNumber(vals.denominator))
                         : core ? orgValue(core.kind, typedNumber(vals.numerator), typedNumber(vals.denominator))
                         : vals.value !== "" ? parseFloat(vals.value) : null;
                       const met = org ? targetMet(parsedVal, org.target, org.direction) : null;
@@ -1931,6 +1948,23 @@ function VeritaQAForLab() {
                                 {core.kind !== "count" && <div className="mt-1 text-xs text-muted-foreground">Denominator</div>}
                               </td>
                             </>
+                          ) : m.org && orgDirect ? (
+                            <>
+                              <td className="px-3 py-2">
+                                <Input type="text" inputMode="decimal" aria-label={org!.kind === "percent" ? "Percent" : "Value"} className="text-right font-mono h-8" value={vals.direct} disabled={readOnly || orgClosed}
+                                  onChange={e => setEntryValues(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || BLANK_ENTRY), direct: e.target.value } }))} placeholder={org!.kind === "percent" ? "Percent" : "Value"} data-testid={`qa-direct-${m.id}`} />
+                                <div className="mt-1 flex justify-between gap-1 text-xs text-muted-foreground">
+                                  <span>{org!.kind === "percent" ? "Percent (0 to 100)" : `Value${org!.unit ? ` (${org!.unit})` : ""}`}</span>
+                                  {vals.direct.trim() !== "" && directValueProblem(org!.kind, parsedVal) && <span className="text-destructive" data-testid={`qa-direct-problem-${m.id}`}>{directValueProblem(org!.kind, parsedVal)}</span>}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 align-top">
+                                <div className="text-xs text-muted-foreground" data-testid={`qa-direct-note-${m.id}`}>Entered as the value itself, with no counts.</div>
+                                {!readOnly && !orgClosed && (
+                                  <button type="button" className="mt-1 text-xs text-teal-700 dark:text-teal-400 hover:underline" onClick={() => setEntryValues(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || BLANK_ENTRY), mode: "counts" } }))} data-testid={`qa-mode-counts-${m.id}`}>Enter counts instead</button>
+                                )}
+                              </td>
+                            </>
                           ) : m.org ? (
                             <>
                               <td className="px-3 py-2">
@@ -1947,6 +1981,9 @@ function VeritaQAForLab() {
                                     onChange={e => setEntryValues(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || BLANK_ENTRY), denominator: e.target.value } }))} placeholder="Denominator" data-testid={`qa-denominator-${m.id}`} />
                                 )}
                                 {org!.kind !== "count" && <div className="mt-1 text-xs text-muted-foreground">Denominator</div>}
+                                {org!.direct && !readOnly && !orgClosed && (
+                                  <button type="button" className="mt-1 block text-xs text-teal-700 dark:text-teal-400 hover:underline" onClick={() => setEntryValues(prev => ({ ...prev, [m.id]: { ...(prev[m.id] || BLANK_ENTRY), mode: "direct" } }))} data-testid={`qa-mode-direct-${m.id}`}>{org!.kind === "percent" ? "Enter the percent instead" : "Enter the value instead"}</button>
+                                )}
                               </td>
                             </>
                           ) : (
