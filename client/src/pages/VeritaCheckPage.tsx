@@ -4653,6 +4653,9 @@ return (
                   // Creatinine preset (index 19): ±10% or ±0.2 mg/dL, dual-criterion (greater).
                   // Was previously setCliaPreset(0) which loaded ALT/SGPT (±15%) by mistake.
                   const names = ["ATELLICA 2 Run 1", "ATELLICA 2 Run 2"]; setInstrumentNames(names); setSavedCriterion(null); setCliaPreset(19);
+                  // The demo's columns are not the analyzers picked from VeritaMap, so their links go too (2026-12-23 walk: the links
+                  // stayed, and a save stored the Alinity analyzers' links on the ATELLICA columns).
+                  setLinkedInstruments({});
                 const demoData = [
                     { level: 1, expectedValue: 0.3, instrumentValues: { "ATELLICA 2 Run 1": 0.31, "ATELLICA 2 Run 2": 0.29 } },
                     { level: 2, expectedValue: 7.0, instrumentValues: { "ATELLICA 2 Run 1": 7.37, "ATELLICA 2 Run 2": 7.37 } },
