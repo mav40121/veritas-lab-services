@@ -777,6 +777,9 @@ jobs:
       - name: VeritaCheck Calibration Verification + Correlation
         # Combined study math, PDF and client wiring. Passed locally, never wired into CI before 2026-10-27.
         run: npx tsx scripts/verify-calver-correlation.mts
+      - name: "VeritaCheck Calibration Verification + Correlation, printed analyzer names and legends"
+        # 2026-12-23: two same-model analyzers printed as one in the header; a long legend ran off the chart.
+        run: npx tsx scripts/verify-calver-correlation-pdf-names.mts
       - name: "VeritaCheck coverage, abbreviated map names"
         # A spelled-out study credits the abbreviated map analyte. Passed locally, never wired into CI before 2026-10-27.
         run: npx tsx scripts/verify-coverage-alias-match.mts
