@@ -2016,7 +2016,8 @@ export function buildCalVerHTML(study: Study, results: CalVerData): string {
 
 // ─── CAL VER + CORRELATION HTML report ───────────────────────────────────────
 // Michael 2026-10-15 (Q12 = 2): known-value samples run once on every analyzer answer both the calibration verification
-// (each analyzer against the assigned values, 42 CFR 493.1255(b)(3)) and the twice-yearly comparison between analyzers
+// (each analyzer against the assigned values, judged on the limits 42 CFR 493.1255(b)(2) and 493.1253(b)(3) require; (b)(3) of
+// 493.1255 is how often, not the limits; corrected 2026-12-23) and the twice-yearly comparison between analyzers
 // (each analyzer against the primary, 42 CFR 493.1281(a)). Two verdicts: two analyzers can each pass cal ver at +TEa and
 // -TEa yet sit nearly 2 x TEa apart, so agreement is judged on its own. The report names the material; the director
 // accepts it by signing.
@@ -2100,8 +2101,8 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
   const authority = criterionAuthorityPhrase(analyte, cfrSection, study);
   let narrative = `${levels.length} known-value samples for ${analyte} were run on ${names.length} analyzers. `;
   narrative += cvPass
-    ? `<b>Calibration verification: each level on each analyzer was individually evaluated against the ${adj} acceptance criterion (${label}) of ${teaStr} ${authority} (42 CFR §493.1255(b)(3)). All levels on every analyzer satisfied this criterion.</b> `
-    : `<b>Calibration verification: each level on each analyzer was individually evaluated against the ${adj} acceptance criterion (${label}) of ${teaStr} ${authority} (42 CFR §493.1255(b)(3)). ${cvFailing.length ? `One or more levels did not satisfy this criterion (${cvFailing.map(seriesNickname).join(", ")}).` : "No analyzer readings were entered."}</b> `;
+    ? `<b>Calibration verification: each level on each analyzer was individually evaluated against the ${adj} acceptance criterion (${label}) of ${teaStr} ${authority} (42 CFR §493.1255(b)(2) and §493.1253(b)(3)). All levels on every analyzer satisfied this criterion.</b> `
+    : `<b>Calibration verification: each level on each analyzer was individually evaluated against the ${adj} acceptance criterion (${label}) of ${teaStr} ${authority} (42 CFR §493.1255(b)(2) and §493.1253(b)(3)). ${cvFailing.length ? `One or more levels did not satisfy this criterion (${cvFailing.map(seriesNickname).join(", ")}).` : "No analyzer readings were entered."}</b> `;
   if (comps.length) {
     narrative += mcPass
       ? `<b>Correlation: each sample on each comparison analyzer was individually evaluated against the same criterion relative to ${pNick} (42 CFR §493.1281(a)). All samples on every comparison analyzer satisfied this criterion.</b> `
