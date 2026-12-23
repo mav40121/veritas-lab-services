@@ -15,6 +15,9 @@
 //   6. Veritas support can't sign or unlock
 //   7. a review of the event links the investigation as its corrective action; another event's investigation is refused
 //   8. the gate, the view-only allow-list, the signature purposes and the export and purge rules know the new pieces
+//   9. an ungraded or educational result the laboratory evaluated as acceptable (one click: the referee results or intended
+//      response) no longer calls for an investigation; an unacceptable newest evaluation, or none, still does; the referee method
+//      is an evaluation's only, never an alternative assessment record's (Michael 2026-12-23 with Lifepoint)
 // Run: npx tsx tests/integration/pt-investigations.test.ts (scratch DB_PATH)
 import { inspectionWorld, type Login } from "./inspectionFixture";
 
@@ -156,6 +159,36 @@ async function main() {
   check("8c. three signature purposes", ["pt_investigation_investigator", "pt_investigation_admin_director", "pt_investigation_medical_director"].every((p) => isSignaturePurpose(p)));
   check("8d. Download all records takes both tables", !!(EXPORT_TABLES as any).pt_investigations && !!(EXPORT_TABLES as any).pt_investigation_signatures);
   check("8e. a sister lab sees none of them", (await call(EDITOR, "GET", P("investigations", B))).s !== 200 || ((await call(EDITOR, "GET", P("investigations", B))).j || []).length === 0);
+
+  // ── 9. One-click acceptable on an ungraded result ─────────────────────────
+  const { ptInvAssessmentOf } = await import("../../shared/ptInvestigation");
+  const { PT_REFEREE_CRITERIA } = await import("../../shared/ptEvents");
+  const edu = (await rec({ event_id: "2026-E", analyte: "Cell ID", pass_fail: "ungraded", ungraded_reason: "educational" })).j.id;
+  const cons = (await rec({ event_id: "2026-E", analyte: "WBC", your_result: 7.1, pass_fail: "ungraded", ungraded_reason: "no_consensus" })).j.id;
+  const eventOf = async (id: number) => (await call(EDITOR, "GET", P(`events/${id}`))).j.event;
+  const a0 = ptInvAssessmentOf((await eventOf(edu)).results);
+  check("9a. before any evaluation, the educational and ungraded results call for an investigation", a0.includes("educational") && a0.includes("ungraded"), a0.join());
+  const QUICK = { method: "referee", method_notes: "", acceptance_criteria: PT_REFEREE_CRITERIA, result_summary: "", conclusion: "pass", performed_date: "2026-03-05" };
+  const q1 = await call(EDITOR, "POST", P(`results/${edu}/evaluations`), QUICK);
+  const e1 = await eventOf(edu);
+  const r1 = e1.results.find((r: any) => r.id === edu);
+  check("9b. the one-click evaluation is taken: compared against the referee results, acceptable, who and when", q1.s === 201 && r1.evaluation_open === false && r1.evaluations[0].method === "referee"
+    && r1.evaluations[0].conclusion === "pass" && r1.evaluations[0].acceptance_criteria === PT_REFEREE_CRITERIA && r1.evaluations[0].recorded_by_name === "Ed Editor" && r1.status === "ungraded", `${q1.s} ${q1.text.slice(0, 160)}`);
+  const a1 = ptInvAssessmentOf(e1.results);
+  check("9c. the educational result evaluated acceptable no longer calls for an investigation; the other ungraded one still does", !a1.includes("educational") && a1.includes("ungraded"), a1.join());
+  await call(EDITOR, "POST", P(`results/${cons}/evaluations`), { ...QUICK, conclusion: "fail" });
+  const a2 = ptInvAssessmentOf((await eventOf(cons)).results);
+  check("9d. an ungraded result whose newest evaluation is unacceptable still calls for one", a2.includes("ungraded") && !a2.includes("educational"), a2.join());
+  await call(EDITOR, "POST", P(`results/${cons}/evaluations`), QUICK);
+  const e3 = await eventOf(cons);
+  check("9e. a newer acceptable evaluation settles it, and the event calls for none", ptInvAssessmentOf(e3.results).length === 0, ptInvAssessmentOf(e3.results).join());
+  const byHand = await open(edu);
+  check("9f. one can still be opened by hand; it doesn't list the settled results as samples needing a look", byHand.s === 201 && byHand.j.content.assessment.length === 0
+    && byHand.j.content.samples.length === 2, `${byHand.s} ${JSON.stringify(byHand.j?.content?.samples?.map((x: any) => x.analyte))}`);
+  const aaRef = await call(EDITOR, "POST", "/api/pt/aa-records", { analyte: "Lipase", method: "referee", frequency_per_year: 2 }, A);
+  const aaOk = await call(EDITOR, "POST", "/api/pt/aa-records", { analyte: "Lipase", method: "peer_group", frequency_per_year: 2 }, A);
+  check("9g. the referee method is an evaluation's only: an alternative assessment record refuses it and keeps its own list", aaRef.s === 400 && aaOk.s < 300, `${aaRef.s} ${aaOk.s}`);
+  check("9h. a view-only seat can't record the one-click evaluation", (await call(VIEWER, "POST", P(`results/${cons}/evaluations`), QUICK)).s === 403);
   finish();
 }
 

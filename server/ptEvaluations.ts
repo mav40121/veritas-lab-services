@@ -3,14 +3,15 @@
 // Ungraded VeritaPT results (B11, 2026-11-24). A result the program didn't grade carries its reason and stays open until the
 // laboratory records its own evaluation: what it compared against, its conclusion, who and when. The fields are the
 // alternative assessment record's (aa_records: method, acceptance criteria, result, pass or fail, date), with the same list of
-// methods, because both are the laboratory verifying its own accuracy. They aren't aa_records rows: those count an analyte as
+// methods plus the program's referee results or intended response (PT_EVALUATION_METHODS, 2026-12-23), because both are the
+// laboratory verifying its own accuracy. They aren't aa_records rows: those count an analyte as
 // covered by alternative assessment, which one ungraded event doesn't make it.
 //
 // An evaluation is never edited or removed; a second one is added and the newest counts. It never changes the result's status:
 // the flags, the pass rate and the digest read pass_fail alone. Recording needs VeritaPT edit; Veritas support can't
 // (server/vlsSupport.ts).
 import type { Express } from "express";
-import { PT_AAA_METHODS, PT_UNGRADED_REASONS, type PtEvaluation, type PtResult } from "@shared/ptEvents";
+import { PT_EVALUATION_METHODS, PT_UNGRADED_REASONS, type PtEvaluation, type PtResult } from "@shared/ptEvents";
 import { isPtDay, ptAudit, ptToday, type PtDeps } from "./ptEvents";
 
 const txt = (v: unknown, max = 4000): string => String(v ?? "").trim().slice(0, max);
@@ -55,7 +56,7 @@ export function registerPtEvaluationRoutes(app: Express, deps: PtDeps) {
       result_summary: txt(b.result_summary) || null, conclusion: txt(b.conclusion, 10), performed_date: txt(b.performed_date, 10),
       recorded_by_user_id: req.userId, recorded_by_name: (sqlite().prepare("SELECT name FROM users WHERE id = ?").get(req.userId) as any)?.name ?? null, recorded_at: new Date().toISOString(),
     };
-    if (!PT_AAA_METHODS.some((m) => m.value === row.method)) return res.status(400).json({ error: "Pick what the result was compared against." });
+    if (!PT_EVALUATION_METHODS.some((m) => m.value === row.method)) return res.status(400).json({ error: "Pick what the result was compared against." });
     if (row.method === "other" && !row.method_notes) return res.status(400).json({ error: "Describe what the result was compared against." });
     if (!row.acceptance_criteria) return res.status(400).json({ error: "Enter the criteria the result was compared to." });
     if (row.conclusion !== "pass" && row.conclusion !== "fail") return res.status(400).json({ error: "Record the laboratory's conclusion: acceptable or unacceptable." });
