@@ -12,6 +12,7 @@ import { isReservedTestAddress, isHoneypotFilled, newsletterRateLimitOk, newslet
 import { blockNonOperatorSeat } from "./seatAccess";
 import { isDelegationPosition, isDelegationComplexity, sanitizeResponsibilities, DELEGATION_CATALOG, DELEGATION_POSITIONS, DELEGATION_COMPLEXITIES } from "./directorDelegation";
 import { mayAttestAsDirectorOrDesignee, complexityForAnalyte, labHighestComplexity, isLabOwnerUser } from "./delegationGate";
+import { cliaPositionText, cliaStartingTextNote, labLevelFromComplexities } from "@shared/cliaPositionDescriptions";
 import { readSignature, signAs, signatureColumns, studyComplexity, studiesComplexity, type Signature } from "./verificationSignatures";
 import { isQualifiedSigningRequest } from "./qualifiedSigning";
 import { vlsContext, isVlsSupportUser, actsAsVlsSupportIn, labAllowsVlsSupport, vlsSupportBlocked, recordVlsActivity } from "./vlsSupport";
@@ -33037,11 +33038,19 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
        WHERE lab_id = ?`
     ).all(labId) as Array<{ role: string; title: string | null; description: string | null; updated_at: string; updated_by_user_id: number | null }>;
     const byRole = new Map(rows.map(r => [r.role, r]));
+    // The CLIA starting text for each role (Michael 2026-12-23; shared/cliaPositionDescriptions.ts), at the lab's level from its
+    // active VeritaMap tests. Read only: nothing is stored until the lab saves, and a saved description is never replaced.
+    const complexities = ((db as any).$client.prepare(
+      "SELECT t.complexity AS c FROM veritamap_tests t JOIN veritamap_maps m ON m.id = t.map_id WHERE m.lab_id = ? AND t.active = 1"
+    ).all(labId) as Array<{ c: string | null }>).map((x) => x.c);
+    const { level, basis } = labLevelFromComplexities(complexities);
     const result = CLIA_ROLE_ALLOWLIST.map(role => {
       const r = byRole.get(role);
+      const t = cliaPositionText(role, level);
+      const clia = { ...t, basis, note: cliaStartingTextNote(t, basis) };
       return r
-        ? { role, title: r.title, description: r.description, updated_at: r.updated_at, updated_by_user_id: r.updated_by_user_id }
-        : { role, title: null, description: null, updated_at: null, updated_by_user_id: null };
+        ? { role, title: r.title, description: r.description, updated_at: r.updated_at, updated_by_user_id: r.updated_by_user_id, clia }
+        : { role, title: null, description: null, updated_at: null, updated_by_user_id: null, clia };
     });
     res.json(result);
   });

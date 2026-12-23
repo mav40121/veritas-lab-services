@@ -3134,7 +3134,16 @@ interface PositionDescription {
   description: string | null;
   updated_at: string | null;
   updated_by_user_id: number | null;
+  // The CLIA starting text (shared/cliaPositionDescriptions.ts, Michael 2026-12-23), shown only while nothing is saved.
+  clia?: { title: string; description: string; note: string } | null;
 }
+
+/** Saved title or description on file for the role. */
+const pdSaved = (p?: PositionDescription | null): boolean => !!(p && ((p.title && p.title.trim()) || (p.description && p.description.trim())));
+/** What the form starts from: the saved description, else the CLIA text, else empty. */
+const pdSeed = (p?: PositionDescription | null): { title: string; description: string } =>
+  pdSaved(p) ? { title: p!.title || "", description: p!.description || "" }
+    : p?.clia ? { title: p.clia.title, description: p.clia.description } : { title: "", description: "" };
 
 const PD_ROLE_LABELS: Record<string, string> = {
   LD: "Lab Director",
@@ -3167,17 +3176,13 @@ function PositionDescriptionsCard({ className = "" }: { className?: string }) {
     enabled: !!url,
   });
 
-  function ensureDraft(role: string) {
-    if (drafts[role]) return drafts[role];
-    const existing = pds.find(p => p.role === role);
-    const seed = { title: existing?.title || "", description: existing?.description || "" };
-    setDrafts(d => ({ ...d, [role]: seed }));
-    return seed;
-  }
+  // A draft exists only once someone edits the form; until then the form shows the latest read (saved text, else the CLIA
+  // text), so a role opened before the read comes back still fills when it lands.
+  const formFor = (role: string) => drafts[role] || pdSeed(pds.find(p => p.role === role));
 
   async function save(role: string) {
     if (!activeLabId) return;
-    const draft = drafts[role] || ensureDraft(role);
+    const draft = formFor(role);
     setSaving(role);
     try {
       const r = await fetch(`${API_BASE}/api/labs/${activeLabId}/staff/position-descriptions/${role}`, {
@@ -3212,20 +3217,16 @@ function PositionDescriptionsCard({ className = "" }: { className?: string }) {
         <div className="space-y-2">
           {PD_ROLE_ORDER.map(role => {
             const existing = pds.find(p => p.role === role);
-            const hasContent = !!(existing && (existing.title || existing.description));
+            const hasContent = pdSaved(existing);
+            const showingClia = !hasContent && !!existing?.clia;
             const isOpen = expanded === role;
-            const draft = drafts[role] || { title: existing?.title || "", description: existing?.description || "" };
+            const draft = formFor(role);
             return (
               <div key={role} className="rounded-md border border-border">
                 <button
                   type="button"
                   onClick={() => {
-                    if (isOpen) {
-                      setExpanded(null);
-                    } else {
-                      ensureDraft(role);
-                      setExpanded(role);
-                    }
+                    setExpanded(isOpen ? null : role);
                   }}
                   className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-muted/50 transition-colors"
                 >
@@ -3238,6 +3239,10 @@ function PositionDescriptionsCard({ className = "" }: { className?: string }) {
                       <Badge className="text-[10px] border bg-emerald-500/10 text-emerald-700 border-emerald-500/30">
                         On file
                       </Badge>
+                    ) : showingClia ? (
+                      <Badge className="text-[10px] border bg-amber-500/10 text-amber-700 border-amber-500/30" data-testid={`pd-badge-clia-${role}`}>
+                        CLIA text, not saved
+                      </Badge>
                     ) : (
                       <Badge className="text-[10px] border bg-amber-500/10 text-amber-700 border-amber-500/30">
                         No description yet
@@ -3247,7 +3252,12 @@ function PositionDescriptionsCard({ className = "" }: { className?: string }) {
                   </div>
                 </button>
                 {isOpen && (
-                  <div className="border-t border-border p-3 space-y-2">
+                  <div className="border-t border-border p-3 space-y-2" data-testid={`pd-form-${role}`}>
+                    {showingClia && (
+                      <p className="text-xs rounded border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 px-2 py-1.5" data-testid={`pd-clia-note-${role}`}>
+                        {existing!.clia!.note}
+                      </p>
+                    )}
                     <div>
                       <label className="text-xs font-medium text-muted-foreground">Title</label>
                       <Input
@@ -3260,8 +3270,9 @@ function PositionDescriptionsCard({ className = "" }: { className?: string }) {
                     <div>
                       <label className="text-xs font-medium text-muted-foreground">Description</label>
                       <Textarea
-                        rows={5}
+                        rows={showingClia ? 14 : 5}
                         value={draft.description}
+                        data-testid={`pd-description-${role}`}
                         onChange={(e) => setDrafts(d => ({ ...d, [role]: { ...draft, description: e.target.value } }))}
                         placeholder="Duties, responsibilities, minimum qualifications, reporting relationships..."
                         disabled={readOnly}
@@ -3275,6 +3286,7 @@ function PositionDescriptionsCard({ className = "" }: { className?: string }) {
                         size="sm"
                         onClick={() => save(role)}
                         disabled={readOnly || saving === role}
+                        data-testid={`pd-save-${role}`}
                       >
                         {saving === role ? "Saving..." : "Save"}
                       </Button>
