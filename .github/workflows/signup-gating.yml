@@ -731,6 +731,11 @@ jobs:
       - name: VeritaCheck Accepted on a FAIL needs a reason (M5)
         # Single and group sign-off refuse without one; stored; printed on page 1.
         run: npm run test:accept-despite-fail
+      - name: VeritaCheck stored verdict follows the censoring setting (linearity, the boot recompute, a PUT)
+        # Server and screen agree under every setting; held rows; the counts read.
+        run: npm run test:linearity-censoring-verdict
+      - name: VeritaCheck linearity verdict under each censoring setting, the math
+        run: npx tsx scripts/verify-linearity-censoring-verdict.mts
       - name: VeritaCheck instrument column names (nickname, serial number, map, number; never two alike)
         run: npx tsx scripts/verify-veritacheck-instrument-names.mts
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)

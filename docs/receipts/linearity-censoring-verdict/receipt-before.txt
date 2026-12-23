@@ -1,0 +1,9 @@
+PASS  0. saved under Exclude (the default): both PASS
+PASS  1. linearity under half of the bound: the results page reads it not verified
+PASS  2. the results page reads FAIL under the setting
+FAIL  2. Edit, Run Study: stored FAIL, the verdict the results page shows  :: pass
+FAIL  dashboard: ran to the end  :: locator.waitFor: Timeout 20000ms exceeded.
+PASS  3. no page errors
+
+4 passed, 2 failed
+2 FAILED
