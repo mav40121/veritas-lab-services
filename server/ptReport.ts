@@ -12,13 +12,14 @@
 import type { Express } from "express";
 import { PT_SUBMISSION_LABEL, ptReviewOpen, type PtSubmission } from "@shared/ptEvents";
 import { ptPeriod, type PtPeriod, type PtReport } from "@shared/ptReport";
-import { ptEventsOfLab, ptStaffOwn, ptToday, type PtDeps } from "./ptEvents";
+import { ptCountedEventsOfLab, ptStaffOwn, ptToday, type PtDeps } from "./ptEvents";
 import { ptResultCounts } from "./ptSummary";
 import { ptTrendsForLab } from "./ptTrends";
 
 export function ptPeriodReport(sqlite: any, labId: number, period: PtPeriod): PtReport {
   const inPeriod = (d: string | null | undefined) => !!d && d >= period.start && d <= period.end;
-  const events = ptEventsOfLab(sqlite, labId);
+  // A test import batch counts in no part of the report, as ptResultCounts leaves it out of the headline (server/ptCounted.ts).
+  const events = ptCountedEventsOfLab(sqlite, labId);
   const due = events.filter((e) => inPeriod(e.due_date)).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)) || a.name.localeCompare(b.name));
   const counts = Object.fromEntries(Object.keys(PT_SUBMISSION_LABEL).map((k) => [k, due.filter((e) => e.submission === k).length])) as Record<PtSubmission, number>;
   const c = ptResultCounts(sqlite, labId, period.start, period.end);

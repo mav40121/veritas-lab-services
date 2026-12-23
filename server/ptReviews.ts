@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { PT_REVIEW_NONE, filterPtEvents, sortPtEvents, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtLinkedInvestigation, type PtResult, type PtStatus } from "@shared/ptEvents";
 import { ptInvState } from "@shared/ptInvestigation";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
-import { filtersOf, ptAudit, ptEventOfResult, ptEventsOfLab, ptPrograms, ptStaffOwn, ptToday, type PtDeps } from "./ptEvents";
+import { filtersOf, ptAudit, ptCountedEventsOfLab, ptEventOfResult, ptEventsOfLab, ptPrograms, ptStaffOwn, ptToday, type PtDeps } from "./ptEvents";
 import type { PtReviewPrintable, PtReviewPrintResult } from "./ptReviewPdf";
 
 const txt = (v: unknown, max = 4000): string => String(v ?? "").trim().slice(0, max);
@@ -176,7 +176,8 @@ export function registerPtReviewRoutes(app: Express, deps: PtDeps) {
   app.get("/api/labs/:labId/pt/event-reviews/pdf", ...read, async (req: any, res: any) => {
     if (!plan(req, res) || !notStaff(req, res)) return;
     const labId = req.scope.labId, f = filtersOf(req.query);
-    const events = ptEventsOfLab(sqlite(), labId);
+    // A test import batch's events aren't in the bundle (server/ptCounted.ts); one review still prints from its event.
+    const events = ptCountedEventsOfLab(sqlite(), labId);
     const shown = sortPtEvents(filterPtEvents(events, f), "date", "desc");
     const rows = sqlite().prepare("SELECT * FROM pt_event_reviews WHERE lab_id = ? ORDER BY id DESC").all(labId) as any[];
     const byKey = new Map<string, any[]>();

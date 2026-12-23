@@ -993,6 +993,7 @@ import { PT_PROGRAM_HOLDS_RECORDS, ptProgramHoldsRecords, ptResultsHoldRecords }
 import { registerPtReviewRoutes } from "./ptReviews";
 import { registerPtInvestigationRoutes } from "./ptInvestigations";
 import { registerPtApiImportRoutes } from "./ptApiImport";
+import { PT_COUNTED } from "./ptCounted";
 import { registerPtBiasRoutes } from "./ptBiasRoutes";
 import { registerPtReportRoutes } from "./ptReport";
 import { registerPtDocumentRoutes } from "./ptDocuments";
@@ -22722,11 +22723,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
     const testMenu = Array.from(seenByAnalyte.values());
 
-    // Get lab's current pt_enrollments_v2 - seed demo defaults if needed
+    // Get lab's current pt_enrollments_v2 - seed demo defaults if needed. A program a test import batch made is no coverage
+    // (server/ptCounted.ts).
     const enrollments = (db as any).$client.prepare(
       labId
-        ? "SELECT * FROM pt_enrollments_v2 WHERE lab_id = ?"
-        : "SELECT * FROM pt_enrollments_v2 WHERE user_id = ?"
+        ? `SELECT * FROM pt_enrollments_v2 WHERE lab_id = ? AND ${PT_COUNTED()}`
+        : `SELECT * FROM pt_enrollments_v2 WHERE user_id = ? AND ${PT_COUNTED()}`
     ).all(labId ?? userId) as any[];
 
     const enrolledCategories = new Set(enrollments.map((e: any) => e.pt_category));
@@ -22975,10 +22977,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // Scope to the ACTIVE lab (caller-based); WHERE user_id merged every lab the
     // account/seat owner belongs to. Fall back to user scope when no lab.
     const labId = resolveActiveLabForRequest(req.userId, req)?.id ?? null;
+    // A program a test import batch made isn't listed as an enrollment (server/ptCounted.ts).
     const rows = (db as any).$client.prepare(
       labId
-        ? "SELECT * FROM pt_enrollments_v2 WHERE lab_id = ? ORDER BY year_enrolled DESC, pt_category"
-        : "SELECT * FROM pt_enrollments_v2 WHERE user_id = ? ORDER BY year_enrolled DESC, pt_category"
+        ? `SELECT * FROM pt_enrollments_v2 WHERE lab_id = ? AND ${PT_COUNTED()} ORDER BY year_enrolled DESC, pt_category`
+        : `SELECT * FROM pt_enrollments_v2 WHERE user_id = ? AND ${PT_COUNTED()} ORDER BY year_enrolled DESC, pt_category`
     ).all(labId ?? dataUserId);
     res.json(rows);
   });
@@ -23233,8 +23236,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
   });
   app.get("/api/labs/:labId/pt/enrollments", authMiddleware, labScopeMiddleware, (req: any, res) => {
+    // A program a test import batch made isn't listed as an enrollment (server/ptCounted.ts).
     const rows = (db as any).$client.prepare(
-      "SELECT * FROM pt_enrollments_v2 WHERE lab_id = ? ORDER BY year_enrolled DESC, pt_category"
+      `SELECT * FROM pt_enrollments_v2 WHERE lab_id = ? AND ${PT_COUNTED()} ORDER BY year_enrolled DESC, pt_category`
     ).all(req.scope.labId);
     res.json(rows);
   });
@@ -35510,14 +35514,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // every lab's enrollments/events/CAs. Same class as /summary and /trends.
       const ptLabId = resolveLegacyLabId(req);
       const enrollments = (db as any).$client.prepare("SELECT * FROM pt_enrollments WHERE lab_id = ? AND status = 'active' ORDER BY enrollment_year DESC, analyte").all(ptLabId);
-      const events = (db as any).$client.prepare("SELECT * FROM pt_events WHERE lab_id = ? ORDER BY event_date DESC").all(ptLabId);
+      // A test import batch's results are left out of the PDF, its list and its counts (server/ptCounted.ts).
+      const events = (db as any).$client.prepare(`SELECT * FROM pt_events WHERE lab_id = ? AND ${PT_COUNTED()} ORDER BY event_date DESC`).all(ptLabId);
       const cas = (db as any).$client.prepare("SELECT ca.*, e.analyte, e.event_date FROM pt_corrective_actions ca JOIN pt_events e ON e.id = ca.event_id WHERE ca.lab_id = ? ORDER BY ca.date_initiated DESC").all(ptLabId);
       const currentYear = new Date().getFullYear().toString();
-      // A test import batch's results print with the rest but never count (server/ptCounted.ts).
-      const testBatches = new Set(((db as any).$client.prepare("SELECT id FROM pt_import_batches WHERE is_test = 1").all() as any[]).map((b) => Number(b.id)));
-      const counted = events.filter((e: any) => e.import_batch_id == null || !testBatches.has(Number(e.import_batch_id)));
-      const eventsThisYear = counted.filter((e: any) => e.event_date?.startsWith(currentYear)).length;
-      const gradedEvents = counted.filter((e: any) => e.pass_fail === 'pass' || e.pass_fail === 'fail');
+      const eventsThisYear = events.filter((e: any) => e.event_date?.startsWith(currentYear)).length;
+      const gradedEvents = events.filter((e: any) => e.pass_fail === 'pass' || e.pass_fail === 'fail');
       const passRate = gradedEvents.length > 0 ? (gradedEvents.filter((e: any) => e.pass_fail === 'pass').length / gradedEvents.length) * 100 : 0;
       const openCAs = cas.filter((c: any) => c.status === 'open').length;
       const pdfBuffer = await generateVeritaPTPDF({
@@ -35661,10 +35663,11 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         const m = matchAnalyte(e.analyte);
         enrolledSet.add(nzKey(m ? m.name : e.analyte));
       }
+      // A program a test import batch made covers nothing (server/ptCounted.ts).
       const ptEnrollmentsV2 = (db as any).$client.prepare(
         labId
-          ? "SELECT pt_category FROM pt_enrollments_v2 WHERE lab_id = ?"
-          : "SELECT pt_category FROM pt_enrollments_v2 WHERE user_id = ?"
+          ? `SELECT pt_category FROM pt_enrollments_v2 WHERE lab_id = ? AND ${PT_COUNTED()}`
+          : `SELECT pt_category FROM pt_enrollments_v2 WHERE user_id = ? AND ${PT_COUNTED()}`
       ).all(labId ?? userId) as { pt_category: string }[];
       const enrolledCategories = new Set<string>();
       for (const e of ptEnrollmentsV2) {

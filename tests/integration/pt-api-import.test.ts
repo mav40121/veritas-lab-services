@@ -10,7 +10,9 @@
 //      prefilled and opened by "API import (<label>)", never a person; educational results open for evaluation; the label on the
 //      event; the preview's total required (409 COUNT_CHANGED)
 //   4. a rerun of the same files adds nothing
-//   5. a test batch counts nowhere (summary, period counts, trends, readiness); the same rows count once it isn't a test
+//   5. a test batch counts nowhere (summary, period counts, trends, readiness); the same rows count once it isn't a test. Beside
+//      a real event, the period report's tables, open reviews and open evaluations, the events workbook, bias, the enrollment
+//      list, the competency PT picker and getting started read only the real one; the events list keeps the batch, labeled
 //   6. undo: a dry run says what would go; refused while anyone has acted on the batch (an evaluation, a signature); then removes
 //      everything it made in one step and keeps the batch row and the audit trail
 // Run: npx tsx tests/integration/pt-api-import.test.ts (scratch DB_PATH)
@@ -129,6 +131,43 @@ async function main() {
   const cntL = ptResultCounts(sqlite, A, "2026-01-01", "2026-12-31"), trL = ptTrendsForLab(sqlite, A);
   check("5b. the same rows count once the batch isn't a test", cntL.unacceptable === 1 && cntL.acceptable === 3 && cntL.ungraded === 2 && trL.trends.some((x: any) => x.analyte === "POTASSIUM"), JSON.stringify(cntL));
   sqlite.prepare("UPDATE pt_import_batches SET is_test = 1 WHERE id = ?").run(batchId);
+
+  // A real event beside the test batch, entered on the screen's route: one unacceptable result and one educational result.
+  const realProg = Number(sqlite.prepare("INSERT INTO pt_enrollments_v2 (user_id, lab_id, vendor, program_name, pt_category, year_enrolled) VALUES (?, ?, 'CAP', 'Made-up real program', 'General Chemistry', 2026)").run(w.OWNER.id, A).lastInsertRowid);
+  const rr = (body: any) => call(EDITOR, "POST", `/api/labs/${A}/pt/results`, { enrollment_id: realProg, event_id: "2026-R", event_date: "2026-10-01", ...body });
+  const real1 = await rr({ analyte: "CHLORIDE", your_result: 120, peer_mean: 104, peer_sd: 2, acceptable_low: 99, acceptable_high: 109, pass_fail: "fail" });
+  const real2 = await rr({ analyte: "MADE-UP CELL ID", pass_fail: "ungraded", ungraded_reason: "educational" });
+  const realIds = [real1.j?.id, real2.j?.id].map(Number);
+  check("5c. a real event recorded beside the test batch", real1.s === 201 && real2.s === 201 && realIds.every((n) => n > 0), JSON.stringify([real1.s, real1.j, real2.s]));
+  const rep = (await call(EDITOR, "GET", `/api/labs/${A}/pt/report?period=2026`)).j;
+  const names = (rows: any[]) => (rows ?? []).map((r: any) => r.name).sort();
+  const sum = (rows: any[], k: string) => (rows ?? []).reduce((n: number, r: any) => n + Number(r[k] || 0), 0);
+  check("5d. the period report's table by analyte lists only the real event's results", JSON.stringify(names(rep?.by_analyte)) === JSON.stringify(["CHLORIDE", "MADE-UP CELL ID"]), JSON.stringify(rep?.by_analyte));
+  check("5e. and its table by department counts only them", sum(rep?.by_department, "unacceptable") === 1 && sum(rep?.by_department, "ungraded") === 1, JSON.stringify(rep?.by_department));
+  check("5f. its open reviews and open evaluations are the real event's alone", (rep?.open_reviews ?? []).length === 1 && rep.open_reviews[0].event === "2026-R" && rep?.open_evaluations === 1, JSON.stringify({ r: rep?.open_reviews, e: rep?.open_evaluations }));
+  check("5g. its headline counts agree", rep?.results?.unacceptable === 1 && rep?.results?.ungraded === 1 && rep?.results?.acceptable === 0, JSON.stringify(rep?.results));
+  const listed = (await call(EDITOR, "GET", `/api/labs/${A}/pt/events`)).j?.events ?? [];
+  check("5h. the events list still opens the batch's events, labeled, beside the real one", listed.filter((e: any) => e.imported?.is_test === true).length === 2 && listed.some((e: any) => e.name === "2026-R" && !e.imported), JSON.stringify(listed.map((e: any) => [e.name, e.imported?.is_test ?? null])));
+  const { default: ExcelJS } = await import("exceljs");
+  const xl = await call(EDITOR, "GET", `/api/labs/${A}/pt/events/export.xlsx`);
+  const wbk = new ExcelJS.Workbook(); await wbk.xlsx.load(xl.buf as any);
+  const cells: string[] = []; wbk.eachSheet((ws) => ws.eachRow((r) => r.eachCell((c) => { cells.push(String(c.value ?? "")); })));
+  check("5i. the events workbook holds the real event and none of the batch", xl.s === 200 && cells.includes("CHLORIDE") && !cells.includes("POTASSIUM") && !cells.includes("BLOOD CELL IDENTIFICATION"), `${xl.s}`);
+  const bias = (await call(EDITOR, "GET", `/api/labs/${A}/pt/bias`)).j;
+  const biasNames = (bias?.analytes ?? []).map((a: any) => a.analyte);
+  check("5j. bias and trend chart only the real event", biasNames.includes("CHLORIDE") && !biasNames.includes("POTASSIUM") && !biasNames.includes("GLUCOSE"), JSON.stringify(biasNames));
+  const enr = (await call(EDITOR, "GET", `/api/labs/${A}/pt/enrollments`)).j ?? [];
+  check("5k. the programs the batch made aren't listed as enrollments", enr.length === 1 && enr[0].program_name === "Made-up real program", JSON.stringify(enr.map((e: any) => e.program_name)));
+  const { ptSamplePicks } = await import("../../server/ptSamples");
+  const picks = ptSamplePicks(sqlite, { labId: A, analytes: [], person: null }).map((p: any) => Number(p.id));
+  check("5l. the competency PT picker offers the real results and none of the batch", picks.length === 2 && picks.every((n: number) => realIds.includes(n)), JSON.stringify(picks));
+  sqlite.prepare("UPDATE pt_import_batches SET is_test = 0 WHERE id = ?").run(batchId);
+  const repL = (await call(EDITOR, "GET", `/api/labs/${A}/pt/report?period=2026`)).j;
+  check("5m. once the batch isn't a test, its results are in the report's tables too", names(repL?.by_analyte).includes("POTASSIUM") && (repL?.open_reviews ?? []).length === 3, JSON.stringify({ a: names(repL?.by_analyte), r: (repL?.open_reviews ?? []).length }));
+  sqlite.prepare("UPDATE pt_import_batches SET is_test = 1 WHERE id = ?").run(batchId);
+  // The real event goes again, so section 6 counts only what the batch made.
+  sqlite.prepare(`DELETE FROM pt_events WHERE id IN (${realIds.map(() => "?").join(", ")})`).run(...realIds);
+  sqlite.prepare("DELETE FROM pt_enrollments_v2 WHERE id = ?").run(realProg);
 
   // ── 6. Undo ────────────────────────────────────────────────────────────────
   const undo = async (body: any) => { const r = await fetch(`${base}/api/admin/pt/api-import/${batchId}/undo`, { method: "POST", headers: { "x-admin-secret": ADMIN, "Content-Type": "application/json" }, body: JSON.stringify(body) }); return { s: r.status, j: await r.json().catch(() => null) as any }; };

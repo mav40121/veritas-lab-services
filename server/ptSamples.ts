@@ -15,6 +15,7 @@
 // A pick only fills the form: the evaluator still marks the element, saves and signs. An ungraded or not yet graded result fills
 // no Acceptable.
 import { PT_STATUS_LABEL, ptStatus } from "@shared/ptEvents";
+import { PT_COUNTED } from "./ptCounted";
 
 export interface PtSamplePick {
   id: number;
@@ -57,7 +58,7 @@ export function ptSamplePicks(sqlite: any, o: {
             (SELECT TRIM(COALESCE(se.last_name, '') || ', ' || COALESCE(se.first_name, '')) FROM staff_employees se
               WHERE se.id = e.tested_by_employee_id AND se.tier2_lab_id = e.lab_id) AS tested_by_name
        FROM pt_events e
-      WHERE e.lab_id = @lab AND date(e.event_date) >= date(@since)
+      WHERE e.lab_id = @lab AND date(e.event_date) >= date(@since) AND ${PT_COUNTED("e.")}
         AND (@mode = 'all' OR e.tested_by_employee_id = @person OR (@mode = 'others' AND e.tested_by_employee_id IS NULL))
       ORDER BY date(e.event_date) DESC, e.id DESC
       LIMIT 200`
