@@ -78,6 +78,7 @@ export function studyRowToClient(row: any): any {
     // B4 (2026-11-27; server/verificationSignatures.ts): how the signature was recorded, and what it chose. Empty on a study
     // signed before name-and-password signing, so the PDF says it was typed.
     finalized_decision: row.finalized_decision,
+    finalized_accept_reason: row.finalized_accept_reason, // M5: the reason a FAIL was signed Accepted
     signed_with: row.signed_with,
     signed_with_provider: row.signed_with_provider,
     finalized_capacity: row.finalized_capacity,

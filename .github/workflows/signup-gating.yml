@@ -728,6 +728,9 @@ jobs:
       - name: VeritaCheck note on studies whose columns shared one set of values (M7)
         # The 619 shape gets the note on page 1 above the narrative; the lab 2 shape doesn't; nothing stored changes.
         run: npm run test:shared-values-note
+      - name: VeritaCheck Accepted on a FAIL needs a reason (M5)
+        # Single and group sign-off refuse without one; stored; printed on page 1.
+        run: npm run test:accept-despite-fail
       - name: VeritaCheck instrument column names (nickname, serial number, map, number; never two alike)
         run: npx tsx scripts/verify-veritacheck-instrument-names.mts
       - name: VeritaPT bias and trend math (difference, percent, SDI, the two review flags)

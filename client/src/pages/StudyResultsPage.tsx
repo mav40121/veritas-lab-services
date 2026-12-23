@@ -107,6 +107,13 @@ import { studyToCsv, defaultCsvFilename } from "@/lib/studyCsvAdapter";
 import { StudyExportButtons } from "@/components/StudyExportButtons";
 import { LabRulesCard, studyRulesEvaluation } from "@/components/LabRulesCard";
 import { overallWithRules } from "@shared/labAcceptanceRules";
+import { acceptReasonLine } from "@shared/acceptDespiteFail";
+
+// M5 (2026-12-23): a FAIL needs the signer's reason when signed Accepted; a draft's verdict is worked out at signing.
+const acceptReasonNeed = (study: any): boolean | "maybe" => {
+  const st = String(study?.status ?? "").toLowerCase();
+  return st === "fail" ? true : st === "draft" ? "maybe" : false;
+};
 
 async function downloadPDF(study: Study, results: StudyResults) {
   const res = await fetch(`${API_BASE}/api/generate-pdf`, {
@@ -2312,10 +2319,11 @@ function StudySignPanel({ study, isReadOnly, onEdit, onFinalized }: { study: Stu
         ) : (
           <span className="text-xs text-emerald-700 dark:text-emerald-400" data-testid="study-signed-off">
             <strong>Signed Off</strong> by {s.finalized_signature} on {s.finalized_at ? labLocaleDate(s.finalized_at) : ""}.
+            {acceptReasonLine(s) ? <span className="block text-foreground mt-0.5" data-testid="study-accept-reason">{acceptReasonLine(s)}</span> : null}
           </span>
         )}
       </div>
-      <StudyFinalizeDialog open={open} onOpenChange={setOpen} studyId={study.id} onFinalized={onFinalized} />
+      <StudyFinalizeDialog open={open} onOpenChange={setOpen} studyId={study.id} onFinalized={onFinalized} acceptNeedsReason={acceptReasonNeed(study)} />
     </>
   );
 }
@@ -3380,8 +3388,10 @@ function StudyResultsPage() {
             >
               Amend this study
             </Button>
-            <span className="text-xs text-emerald-700 dark:text-emerald-400">
+            <span className="text-xs text-emerald-700 dark:text-emerald-400" data-testid="study-signed-off">
               <strong>Signed Off</strong> by {(study as any).finalized_signature} on {(study as any).finalized_at ? labLocaleDate((study as any).finalized_at) : ""}.
+              {/* M5 (2026-12-23): a FAIL signed Accepted shows its reason with the sign-off. */}
+              {acceptReasonLine(study as any) ? <span className="block text-foreground mt-0.5" data-testid="study-accept-reason">{acceptReasonLine(study as any)}</span> : null}
             </span>
             <Button hidden={isReadOnly} variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setArchiveOpen(true)} data-testid="open-archive-button" data-fn="delete">
               <Archive size={13} className="mr-1" />Archive
@@ -3395,6 +3405,7 @@ function StudyResultsPage() {
         onOpenChange={setFinalizeOpen}
         studyId={study.id}
         onFinalized={() => refreshSavedStudy(queryClient, id)}
+        acceptNeedsReason={acceptReasonNeed(study)}
       />
       <StudyArchiveDialog
         open={archiveOpen}

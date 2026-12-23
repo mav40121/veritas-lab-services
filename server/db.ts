@@ -2580,6 +2580,8 @@ try { sqlite.exec("CREATE INDEX IF NOT EXISTS idx_signoff_groups_lab ON study_si
     ["finalized_capacity_label", "TEXT"], ["finalized_title", "TEXT"], ["finalized_delegation_id", "INTEGER"],
   ];
   add("studies", signed);
+  // M5 (Michael 2026-12-23): the reason a FAIL study was signed Accepted (shared/acceptDespiteFail.ts); empty on every other row.
+  add("studies", [["finalized_accept_reason", "TEXT"]]);
   add("study_signoff_groups", [["signed_signature", "TEXT"], ["signed_decision", "TEXT"], ["signed_with", "TEXT"], ["signed_with_provider", "TEXT"], ["signed_capacity_label", "TEXT"]]);
 }
 try { sqlite.exec("ALTER TABLE studies ADD COLUMN signoff_group_id INTEGER"); } catch {}
