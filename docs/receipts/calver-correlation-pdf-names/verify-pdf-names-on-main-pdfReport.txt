@@ -1,0 +1,14 @@
+FAIL  1. two Alinity c analyzers with serials: both serials in the header  :: Abbott Alinity c
+PASS  1. nicknames print as before (BUG-056's Fred, Barney, Wilma)
+FAIL  1. a mix: the nickname, else the serial, and the rest counted  :: Abbott Alinity c (Stat Alinity)
+FAIL  1. neither nickname nor serial: the count, never one model name for two  :: Abbott Alinity c
+PASS  1. two models, one of each: each model as before (no serial when it is the only one)
+PASS  1. one analyzer: unchanged, the nickname beside the model
+PASS  1. no analyzer links (typed names): the study's names as saved
+PASS  2. scatter: short names stay on one row, plot where it was
+FAIL  2. scatter: long names wrap, each starts and ends inside the chart, plot one row lower  :: {"wt":[{"x":48,"y":29,"t":"● Abbott Alinity c (S/N MU-AC10001)"},{"x":219,"y":29,"t":"● Abbott Alinity c (S/N MU-AC10002)"}],"ends":[209,380],"top":38}
+PASS  2. Bland-Altman: short names stay on one row, plot where it was
+FAIL  2. Bland-Altman: long names wrap, each starts and ends inside the chart, plot one row lower  :: {"wt":[{"x":48,"y":29,"t":"● Abbott Alinity c (S/N MU-AC10001)"},{"x":219,"y":29,"t":"● Abbott Alinity c (S/N MU-AC10002)"}],"ends":[209,380],"top":38}
+PASS  2. recovery: short names stay on one row, plot where it was
+FAIL  2. recovery: long names wrap, each starts and ends inside the chart, plot one row lower  :: {"wt":[{"x":48,"y":29,"t":"● Abbott Alinity c (S/N MU-AC10001)"},{"x":219,"y":29,"t":"● Abbott Alinity c (S/N MU-AC10002)"}],"ends":[209,380],"top":38}
+6 FAILED

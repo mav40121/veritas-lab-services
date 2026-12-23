@@ -1,0 +1,8 @@
+PASS  1. Load Demo Data puts the demo's columns in
+FAIL  1. ...and the two analyzer links are gone from Setup  :: linked before 2, after 2
+FAIL  1. Save Draft stores the demo's columns with no analyzer links  :: {"instruments":"[\"ATELLICA 2 Run 1\",\"ATELLICA 2 Run 2\"]","instrument_meta":"{\"0\":{\"instrument_id\":15,\"model\":\"Abbott Alinity c\",\"nickname\":null,\"serial_number\":\"MU-AC10001\"},\"1\":{\"instrument_id\":16,\"model
+PASS  2. Download PDF downloads a PDF
+FAIL  2. page 1 header names both analyzers by serial  :: Instruments: Abbott Alinity c 
+FAIL  2. the chart legend holds both names whole: the second on its own row, inside the left chart  :: {"first":[129.04022216796875,151.6578369140625,176.23394775390625,157.9420166015625],"second":[257.29022216796875,151.6578369140625,304.4840393066406,157.9420166015625],"chartRight":306}
+PASS  3. no page errors
+3 passed, 4 failed

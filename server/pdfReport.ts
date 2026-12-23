@@ -539,22 +539,36 @@ function seriesNickname(n: string): string {
   return i > 0 && i <= 20 ? n.substring(0, i) : abbreviateInstrumentName(n);
 }
 
-// Legend as one row under the chart title, so it never covers a data point.
-function legendSVG(series: CompSeries[], xLeft: number, y: number, colorOffset = 0): string {
-  let x = xLeft;
-  return series.map((sr, i) => {
+// Legend under the chart title, so it never covers a data point. It wraps to another row when the next name would run
+// past the chart's right edge (2026-12-23: "Abbott Alinity c (S/N MU-AC10002)" was cut off), and the chart moves its plot
+// down one row height per extra row (legendRows).
+const LEGEND_ROW = 9;
+function legendItems(series: CompSeries[], xLeft: number, xRight: number): Array<{ x: number; row: number; label: string }> {
+  let x = xLeft, row = 0;
+  return series.map((sr) => {
     const label = `\u25CF ${sr.name}`;
-    const out = `<text x="${x}" y="${y}" font-size="7.5" fill="${SERIES_COLORS[(i + colorOffset) % SERIES_COLORS.length]}" font-weight="600">${escapeHtml(label)}</text>`;
-    x += label.length * 4.6 + 10;
+    const width = label.length * 4.6;
+    if (x > xLeft && x + width > xRight) { x = xLeft; row++; }
+    const out = { x, row, label };
+    x += width + 10;
     return out;
-  }).join("");
+  });
+}
+function legendRows(series: CompSeries[], xLeft: number, xRight: number): number {
+  const items = legendItems(series, xLeft, xRight);
+  return items.length ? items[items.length - 1].row + 1 : 1;
+}
+function legendSVG(series: CompSeries[], xLeft: number, y: number, colorOffset = 0, xRight = Infinity): string {
+  return legendItems(series, xLeft, xRight).map((it, i) =>
+    `<text x="${it.x}" y="${y + it.row * LEGEND_ROW}" font-size="7.5" fill="${SERIES_COLORS[(i + colorOffset) % SERIES_COLORS.length]}" font-weight="600">${escapeHtml(it.label)}</text>`).join("");
 }
 let chartClipSeq = 0;
 
 export function scatterSeriesSVG(series: CompSeries[], xLabel: string, title: string, w = 320, h = 220, yLabel = "Comparison analyzers"): string {
   const allX = series.flatMap((sr) => sr.x), allY = series.flatMap((sr) => sr.y);
   if (!allX.length || !allY.length) return `<svg width="${w}" height="${h}"></svg>`;
-  const ml = 48, mr = 16, mt = 38, mb = 36;
+  const ml = 48, mr = 16, mb = 36;
+  const mt = 38 + (legendRows(series, ml, w - 4) - 1) * LEGEND_ROW;
   const clipId = `mcclip${++chartClipSeq}`;
   const pw = w - ml - mr, ph = h - mt - mb;
   const lo = Math.min(...allX, ...allY), hi = Math.max(...allX, ...allY);
@@ -583,7 +597,7 @@ export function scatterSeriesSVG(series: CompSeries[], xLabel: string, title: st
   <text x="${w / 2}" y="16" text-anchor="middle" font-size="10" font-weight="600" fill="#14141e">${escapeHtml(title)}</text>
   <rect x="${ml}" y="${mt}" width="${pw}" height="${ph}" fill="white" stroke="#cdd1d6" stroke-width="0.5"/>
   <defs><clipPath id="${clipId}"><rect x="${ml}" y="${mt}" width="${pw}" height="${ph}"/></clipPath></defs>
-  ${grid}<g clip-path="url(#${clipId})">${identity}${marks}</g>${legendSVG(series, ml, 29)}
+  ${grid}<g clip-path="url(#${clipId})">${identity}${marks}</g>${legendSVG(series, ml, 29, 0, w - 4)}
   <text x="${ml + pw / 2}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#646e78">${escapeHtml(xLabel)}</text>
   <text x="10" y="${mt + ph / 2}" text-anchor="middle" font-size="9" fill="#646e78" transform="rotate(-90,10,${mt + ph / 2})">${escapeHtml(yLabel)}</text>
 </svg>`;
@@ -606,7 +620,8 @@ export function blandAltmanSeriesSVG(series: CompSeries[], tea: number, absolute
   const minY = -span, maxY = span;
   const minX = Math.min(...allAvg), maxX = Math.max(...allAvg);
   const padX = (maxX - minX) * 0.1 || 1;
-  const ml = 48, mr = 16, mt = 38, mb = 36;
+  const ml = 48, mr = 16, mb = 36;
+  const mt = 38 + (legendRows(series, ml, w - 4) - 1) * LEGEND_ROW;
   const clipId = `mcclip${++chartClipSeq}`;
   const pw = w - ml - mr, ph = h - mt - mb;
   const cx = (v: number) => ml + ((v - minX + padX) / (maxX - minX + 2 * padX)) * pw;
@@ -629,7 +644,7 @@ export function blandAltmanSeriesSVG(series: CompSeries[], tea: number, absolute
   <text x="${w / 2}" y="16" text-anchor="middle" font-size="10" font-weight="600" fill="#14141e">Bland-Altman (limits ${limitLabel})</text>
   <rect x="${ml}" y="${mt}" width="${pw}" height="${ph}" fill="white" stroke="#cdd1d6" stroke-width="0.5"/>
   <defs><clipPath id="${clipId}"><rect x="${ml}" y="${mt}" width="${pw}" height="${ph}"/></clipPath></defs>
-  ${grid}<g clip-path="url(#${clipId})">${zeroLine}${upper}${lower}${marks}</g>${legendSVG(series, ml, 29, colorOffset)}
+  ${grid}<g clip-path="url(#${clipId})">${zeroLine}${upper}${lower}${marks}</g>${legendSVG(series, ml, 29, colorOffset, w - 4)}
   <text x="${ml + pw / 2}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#646e78">Mean of Methods</text>
   <text x="10" y="${mt + ph / 2}" text-anchor="middle" font-size="9" fill="#646e78" transform="rotate(-90,10,${mt + ph / 2})">${yLabel}</text>
 </svg>`;
@@ -653,7 +668,8 @@ export function recoverySeriesSVG(series: CompSeries[], tea: number, absolute: b
   const minX = Math.min(...all.map((p) => p.x)), maxX = Math.max(...all.map((p) => p.x));
   const padX = (maxX - minX) * 0.1 || 1;
   const legend = series.length > 1;
-  const ml = 48, mr = 16, mt = legend ? 38 : 28, mb = 36;
+  const ml = 48, mr = 16, mb = 36;
+  const mt = legend ? 38 + (legendRows(series, ml, w - 4) - 1) * LEGEND_ROW : 28;
   const clipId = `mcclip${++chartClipSeq}`;
   const pw = w - ml - mr, ph = h - mt - mb;
   const cx = (v: number) => ml + ((v - (minX - padX)) / (maxX - minX + 2 * padX)) * pw;
@@ -677,7 +693,7 @@ export function recoverySeriesSVG(series: CompSeries[], tea: number, absolute: b
   <text x="${w / 2}" y="16" text-anchor="middle" font-size="10" font-weight="600" fill="#14141e">${title}</text>
   <rect x="${ml}" y="${mt}" width="${pw}" height="${ph}" fill="white" stroke="#cdd1d6" stroke-width="0.5"/>
   <defs><clipPath id="${clipId}"><rect x="${ml}" y="${mt}" width="${pw}" height="${ph}"/></clipPath></defs>
-  ${grid}<g clip-path="url(#${clipId})">${band}${midLine}${upperLine}${lowerLine}${marks}</g>${legend ? legendSVG(series, ml, 29) : ""}
+  ${grid}<g clip-path="url(#${clipId})">${band}${midLine}${upperLine}${lowerLine}${marks}</g>${legend ? legendSVG(series, ml, 29, 0, w - 4) : ""}
   <text x="${ml + pw / 2}" y="${h - 4}" text-anchor="middle" font-size="9" fill="#646e78">Assigned Value</text>
   <text x="10" y="${mt + ph / 2}" text-anchor="middle" font-size="9" fill="#646e78" transform="rotate(-90,10,${mt + ph / 2})">${yLabel}</text>
 </svg>`;
@@ -954,14 +970,20 @@ function instrumentDisplayInline(study: Study): string {
     const d = entries[0];
     return d.nickname ? `${d.model} (${d.nickname})` : d.model;
   }
-  // Same-model analyzers collapse to one model name with their nicknames: "Roche cobas 8000 (c702 module) (Fred, Barney, Wilma)".
-  const byModel = new Map<string, string[]>();
-  for (const d of entries) {
-    const list = byModel.get(d.model) || [];
-    if (d.nickname) list.push(d.nickname);
-    byModel.set(d.model, list);
-  }
-  return Array.from(byModel.entries()).map(([model, nicks]) => (nicks.length ? `${model} (${nicks.join(", ")})` : model)).join("; ");
+  // Same-model analyzers collapse to one model name with what tells each apart: its nickname, else its serial number
+  // ("Roche cobas 8000 (c702 module) (Fred, Barney, Wilma)", "Abbott Alinity c (S/N MU-AC10001, S/N MU-AC10002)").
+  // 2026-12-23: two Alinity c analyzers with serials and no nicknames printed as one "Abbott Alinity c". One with neither
+  // is still counted, so the header never reads as fewer analyzers than the study holds.
+  const byModel = new Map<string, typeof entries>();
+  for (const d of entries) byModel.set(d.model, [...(byModel.get(d.model) || []), d]);
+  return Array.from(byModel.entries()).map(([model, group]) => {
+    // The only analyzer of its model needs nothing to tell it apart: its nickname, as before, and no serial.
+    if (group.length === 1) return group[0].nickname ? `${model} (${group[0].nickname})` : model;
+    const named = group.map((d) => d.nickname || (d.serial_number ? `S/N ${d.serial_number}` : null)).filter((l): l is string => !!l);
+    const unnamed = group.length - named.length;
+    if (!named.length) return `${model} (${group.length} analyzers)`;
+    return `${model} (${named.join(", ")}${unnamed ? ` and ${unnamed} more` : ""})`;
+  }).join("; ");
 }
 
 // Abbreviate an instrument name from study.instruments for compact page-1 display.
