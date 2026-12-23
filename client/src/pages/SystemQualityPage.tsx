@@ -21,8 +21,7 @@ import { ArrowLeft, BarChart3, Download, Edit2, FileText, ListChecks, Lock, Plus
 import { PeriodPicker, RESULT_COLOR, firstPeriod } from "@/components/veritaqa/LabReportTab";
 import {
   ORG_FREQUENCIES, ORG_FREQUENCY_LABEL, ORG_INDICATOR_KINDS, ORG_KIND_LABEL, orgUnit, targetText, valueText,
-  type OrgIndicatorKind, type OrgIndicatorVersion, type OrgFrequency, type PeriodResult, type TotalResult,
-} from "@shared/qualityIndicators";
+  type OrgIndicatorKind, type OrgIndicatorVersion, type OrgFrequency, type PeriodResult, type TotalResult, bandTargetText } from "@shared/qualityIndicators";
 
 interface OrgLab { lab_id: number; lab_name: string | null; clia_number: string | null; can_turn_on: boolean }
 interface OrgIndicator { id: number; current: OrgIndicatorVersion | null; versions: (OrgIndicatorVersion & { changed_at: string })[]; labs: { lab_id: number; on: boolean; turned_on_at: string; turned_off_at: string | null; entries: number }[] }
@@ -184,7 +183,7 @@ function ReportView({ org, initialGroup, onIndicators }: { org: Organization; in
                 </CardContent>
               </Card>
             ))}
-            <p className="text-xs text-muted-foreground">Totals add up numerators and denominators; percents are never averaged. No entry is neither met nor missed. Targets are your organization's own.</p>
+            <p className="text-xs text-muted-foreground">Totals add up numerators and denominators; percents are never averaged. No entry is neither met nor missed. Targets are your organization's own. Watch: past the target, within your yellow band.</p>
           </>
         )}
     </div>
@@ -216,7 +215,7 @@ function IndicatorsView({ org }: { org: Organization }) {
               <div className="flex flex-wrap items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{v.name}</div>
-                  <div className="text-xs text-muted-foreground">{v.department}. {ORG_KIND_LABEL[v.kind]}. {ORG_FREQUENCY_LABEL[v.frequency]}. Target: {targetText(v.target, v.direction, orgUnit(v.kind, v.unit))}.</div>
+                  <div className="text-xs text-muted-foreground">{v.department}. {ORG_KIND_LABEL[v.kind]}. {ORG_FREQUENCY_LABEL[v.frequency]}. Target: {bandTargetText(v.target, v.target_yellow, v.direction, orgUnit(v.kind, v.unit))}.</div>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => setLabsFor(i)} data-testid={`system-quality-labs-${i.id}`}>On in {on} of {org.labs.length}</Button>
                 <Button size="sm" variant="outline" onClick={() => setEdit(i)} data-testid={`system-quality-edit-${i.id}`}><Edit2 size={13} className="mr-1" />Change</Button>
@@ -247,7 +246,7 @@ function IndicatorDialog({ org, indicator, onClose, onSaved }: { org: Organizati
   const thisMonth = labTodayIso().slice(0, 7);
   const [f, setF] = useState({
     name: last?.name ?? "", department: last?.department ?? "", definition: last?.definition ?? "", numerator_text: last?.numerator_text ?? "", denominator_text: last?.denominator_text ?? "",
-    kind: (last?.kind ?? "percent") as OrgIndicatorKind, unit: last?.unit ?? "", target: last?.target != null ? String(last.target) : "", direction: last?.direction ?? "lower_is_better", frequency: (last?.frequency ?? "monthly") as OrgFrequency,
+    kind: (last?.kind ?? "percent") as OrgIndicatorKind, unit: last?.unit ?? "", target: last?.target != null ? String(last.target) : "", target_yellow: last?.target_yellow != null ? String(last.target_yellow) : "", direction: last?.direction ?? "lower_is_better", frequency: (last?.frequency ?? "monthly") as OrgFrequency,
     effective_from: last && last.effective_from > thisMonth ? last.effective_from : thisMonth,
   });
   const [busy, setBusy] = useState(false);
@@ -257,7 +256,7 @@ function IndicatorDialog({ org, indicator, onClose, onSaved }: { org: Organizati
     setBusy(true); setError("");
     try {
       const url = indicator ? `/api/org-quality/indicators/${indicator.id}` : "/api/org-quality/indicators";
-      const r = await fetch(`${API_BASE}${url}`, { method: indicator ? "PUT" : "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ ...f, target: f.target.trim() === "" ? null : f.target.trim(), organizationId: org.id }) });
+      const r = await fetch(`${API_BASE}${url}`, { method: indicator ? "PUT" : "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ ...f, target: f.target.trim() === "" ? null : f.target.trim(), target_yellow: f.target_yellow.trim() === "" ? null : f.target_yellow.trim(), organizationId: org.id }) });
       if (!r.ok) { setError(await responseErrorText(r, "That could not be saved")); return; }
       toast({ title: indicator ? "New version saved" : "Indicator added", description: indicator ? `It starts in ${f.effective_from}. Entries already made keep the target they were entered under.` : "Turn it on in the laboratories that will enter it." });
       onSaved();
@@ -281,8 +280,9 @@ function IndicatorDialog({ org, indicator, onClose, onSaved }: { org: Organizati
           </div>
           <div className={field}><Label htmlFor="oq-numerator">{f.kind === "count" ? "What is counted" : "Numerator: what it counts"}</Label><Input id="oq-numerator" value={f.numerator_text} onChange={(e) => set("numerator_text", e.target.value)} data-testid="oq-numerator" /></div>
           {f.kind !== "count" && <div className={field}><Label htmlFor="oq-denominator">Denominator: what it counts</Label><Input id="oq-denominator" value={f.denominator_text} onChange={(e) => set("denominator_text", e.target.value)} data-testid="oq-denominator" /></div>}
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3">
             <div className={field}><Label htmlFor="oq-target">Your target (optional)</Label><Input id="oq-target" type="text" inputMode="decimal" value={f.target} onChange={(e) => set("target", e.target.value)} data-testid="oq-target" /></div>
+            <div className={field}><Label htmlFor="oq-yellow">Watch band to (optional)</Label><Input id="oq-yellow" type="text" inputMode="decimal" value={f.target_yellow} onChange={(e) => set("target_yellow", e.target.value)} disabled={f.target.trim() === ""} placeholder={f.direction === "higher_is_better" ? "below the target" : "above the target"} data-testid="oq-yellow" /></div>
             <div className={field}><Label htmlFor="oq-direction">Met when</Label><select id="oq-direction" className={`${selectCls} w-full`} value={f.direction} onChange={(e) => set("direction", e.target.value)}><option value="lower_is_better">At or below it</option><option value="higher_is_better">At or above it</option></select></div>
             {(f.kind === "ratio" || f.kind === "count") && <div className={field}><Label htmlFor="oq-unit">Unit (optional)</Label><Input id="oq-unit" value={f.unit} maxLength={40} onChange={(e) => set("unit", e.target.value)} placeholder={f.kind === "ratio" ? "minutes" : "complaints"} /></div>}
           </div>

@@ -11983,7 +11983,10 @@ sqlite.exec(`
     ["effective_from", "TEXT"], ["definition", "TEXT"], ["numerator_text", "TEXT"], ["denominator_text", "TEXT"], ["kind", "TEXT NOT NULL DEFAULT 'percent'"], ["unit", "TEXT"],
     ["target", "REAL"], ["direction", "TEXT NOT NULL DEFAULT 'lower_is_better'"], ["frequency", "TEXT NOT NULL DEFAULT 'monthly'"], ["department", "TEXT NOT NULL DEFAULT ''"],
     ["changed_by_user_id", "INTEGER"], ["changed_at", "TEXT"],
+    // The organization's yellow (watch) band beside its target (Michael 2026-12-22, Q117 = 1; shared/qualityIndicators.ts bandOf).
+    ["target_yellow", "REAL"],
   ]);
+  addMissing("pi_entries", sqlite.prepare("PRAGMA table_info(pi_entries)").all() as { name: string }[], [["target_yellow", "REAL"]]);
   addMissing("org_quality_indicator_labs", sqlite.prepare("PRAGMA table_info(org_quality_indicator_labs)").all() as { name: string }[], [
     ["turned_on_at", "TEXT"], ["turned_on_by_user_id", "INTEGER"], ["turned_off_at", "TEXT"], ["turned_off_by_user_id", "INTEGER"],
   ]);

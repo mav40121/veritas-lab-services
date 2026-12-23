@@ -26,8 +26,8 @@ import { systemReportExcel, systemReportFilename, systemReportPDF } from "./qual
 import { labToday } from "./dateLocal";
 import { detectPhi } from "@shared/phiPatterns";
 import {
-  DIRECTIONS, ORG_FREQUENCIES, ORG_INDICATOR_KINDS, TARGET_CHANGED, expectedEntries, metText, orgUnit, parsePeriod, rollPeriod, targetText, totalAcross, versionForMonth,
-  type OrgIndicatorVersion, type Period, type PeriodResult, type TotalResult,
+  DIRECTIONS, ORG_FREQUENCIES, ORG_INDICATOR_KINDS, TARGET_CHANGED, expectedEntries, orgUnit, parsePeriod, rollPeriod, totalAcross, versionForMonth,
+  type OrgIndicatorVersion, type Period, type PeriodResult, type TotalResult, bandTargetText, bandText, yellowProblem,
 } from "@shared/qualityIndicators";
 
 const sqliteOf = () => (db as any).$client;
@@ -46,7 +46,7 @@ export function organizationLabs(sqlite: any, userId: number, organizationId: nu
 
 // ── The definition ──────────────────────────────────────────────────────────
 
-const VERSION_FIELDS = ["name", "definition", "numerator_text", "denominator_text", "kind", "unit", "target", "direction", "frequency", "department"] as const;
+const VERSION_FIELDS = ["name", "definition", "numerator_text", "denominator_text", "kind", "unit", "target", "target_yellow", "direction", "frequency", "department"] as const;
 
 function cleanDefinition(b: any, before: OrgIndicatorVersion | null): Omit<OrgIndicatorVersion, "version" | "effective_from"> {
   const raw = (k: (typeof VERSION_FIELDS)[number]) => (b?.[k] !== undefined ? b[k] : before ? (before as any)[k] : undefined);
@@ -74,7 +74,12 @@ function cleanDefinition(b: any, before: OrgIndicatorVersion | null): Omit<OrgIn
   const t = raw("target");
   const target = t == null || t === "" ? null : Number(t);
   if (target != null && !Number.isFinite(target)) throw new QualityError(400, "BAD_VALUE", "The target must be a number, or blank.", { field: "target" });
-  return { name, definition: text("definition", LIMITS.text), numerator_text, denominator_text, kind, unit: kind === "percent" || kind === "per_1000" ? null : text("unit", LIMITS.unit), target, direction, frequency, department };
+  const y = raw("target_yellow");
+  const target_yellow = y == null || y === "" ? null : Number(y);
+  if (target_yellow != null && !Number.isFinite(target_yellow)) throw new QualityError(400, "BAD_VALUE", "The yellow band must be a number, or blank.", { field: "target_yellow" });
+  const yp = yellowProblem(target, target_yellow, direction);
+  if (yp) throw new QualityError(400, "BAD_YELLOW", yp, { field: "target_yellow" });
+  return { name, definition: text("definition", LIMITS.text), numerator_text, denominator_text, kind, unit: kind === "percent" || kind === "per_1000" ? null : text("unit", LIMITS.unit), target, target_yellow, direction, frequency, department };
 }
 
 const thisMonth = () => labToday().slice(0, 7);
@@ -89,8 +94,8 @@ function insertVersion(sqlite: any, indicatorId: number, version: number, effect
 function syncLabRows(sqlite: any, indicatorId: number, versions: OrgIndicatorVersion[]) {
   const v = versionForMonth(versions, thisMonth());
   if (!v) return;
-  sqlite.prepare("UPDATE pi_metrics SET name = ?, unit = ?, direction = ?, benchmark_green = ?, benchmark_yellow = NULL, benchmark_red = NULL, measurement_methodology = ? WHERE org_indicator_id = ?")
-    .run(v.name, orgUnit(v.kind, v.unit), v.direction, v.target, v.definition, indicatorId);
+  sqlite.prepare("UPDATE pi_metrics SET name = ?, unit = ?, direction = ?, benchmark_green = ?, benchmark_yellow = ?, benchmark_red = NULL, measurement_methodology = ? WHERE org_indicator_id = ?")
+    .run(v.name, orgUnit(v.kind, v.unit), v.direction, v.target, v.target_yellow ?? null, v.definition, indicatorId);
 }
 
 function loadIndicator(sqlite: any, userId: number, id: unknown): { indicator: any; versions: StoredVersion[] } {
@@ -134,7 +139,7 @@ export function buildSystemReport(sqlite: any, o: { organization: { id: number; 
   const versions = orgVersions(sqlite, ids.map((r) => r.id));
   const links = sqlite.prepare("SELECT indicator_id, lab_id, metric_id, turned_off_at FROM org_quality_indicator_labs WHERE organization_id = ?").all(o.organization.id) as any[];
   const entries = sqlite.prepare(
-    `SELECT e.metric_id, e.month, e.numerator, e.denominator, e.entry_kind, e.entry_unit, e.target_value, e.target_direction
+    `SELECT e.metric_id, e.month, e.numerator, e.denominator, e.entry_kind, e.entry_unit, e.target_value, e.target_direction, e.target_yellow
        FROM pi_entries e JOIN org_quality_indicator_labs ol ON ol.metric_id = e.metric_id
       WHERE ol.organization_id = ? AND e.year = ? AND e.month IN (SELECT value FROM json_each(?))`
   ).all(o.organization.id, o.period.year, JSON.stringify(o.period.months)) as any[];
@@ -160,9 +165,9 @@ export function buildSystemReport(sqlite: any, o: { organization: { id: number; 
       const result = rollPeriod(own.map(orgEntryOf), expectedEntries(v.frequency, o.period.months));
       rows.push({
         lab_id: lab.id, lab_name: labName(lab), clia_number: lab.clia_number ?? null, off_since: on ? null : String(link.turned_off_at).slice(0, 10), result,
-        result_text: metText(result.met, result.state),
+        result_text: bandText(result),
         // The target the numbers were entered under; with no entry, the one in force at the period's end.
-        target_text: result.state === "no_entry" ? targetText(v.target, v.direction, orgUnit(v.kind, v.unit)) : result.note === TARGET_CHANGED ? "Changed" : targetText(result.target, result.direction, result.unit),
+        target_text: result.state === "no_entry" ? bandTargetText(v.target, v.target_yellow, v.direction, orgUnit(v.kind, v.unit)) : result.note === TARGET_CHANGED ? "Changed" : bandTargetText(result.target, result.target_yellow, result.direction, result.unit),
       });
     }
     if (!rows.length) continue;
@@ -284,8 +289,8 @@ export function registerOrgQualityRoutes(app: Express, deps: { authMiddleware: a
           } else {
             const departmentId = labDepartmentNamed(sqlite, lab.id, Number(row.owner_user_id ?? req.userId), v.department, 0);
             metricId = Number(sqlite.prepare(
-              "INSERT INTO pi_metrics (department_id, account_id, lab_id, org_indicator_id, name, unit, direction, benchmark_green, sort_order, active, created_at, measurement_methodology, is_tat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, 0)"
-            ).run(departmentId, Number(row.owner_user_id ?? req.userId), lab.id, indicator.id, v.name, orgUnit(v.kind, v.unit), v.direction, v.target, now, v.definition).lastInsertRowid);
+              "INSERT INTO pi_metrics (department_id, account_id, lab_id, org_indicator_id, name, unit, direction, benchmark_green, benchmark_yellow, sort_order, active, created_at, measurement_methodology, is_tat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, 0)"
+            ).run(departmentId, Number(row.owner_user_id ?? req.userId), lab.id, indicator.id, v.name, orgUnit(v.kind, v.unit), v.direction, v.target, v.target_yellow ?? null, now, v.definition).lastInsertRowid);
             sqlite.prepare("INSERT INTO org_quality_indicator_labs (indicator_id, organization_id, lab_id, metric_id, turned_on_at, turned_on_by_user_id) VALUES (?, ?, ?, ?, ?, ?)").run(indicator.id, indicator.organization_id, lab.id, metricId, now, req.userId);
           }
           turnedOn.push(lab.id);

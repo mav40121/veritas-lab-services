@@ -40,7 +40,7 @@ import { CORE_BY_KEY } from "@shared/qualityCoreSet";
 import LabReportTab from "@/components/veritaqa/LabReportTab";
 import AssignIndicatorDialog from "@/components/veritaqa/AssignIndicatorDialog";
 import IndicatorFindingsDialog, { type IndicatorFindingLink } from "@/components/veritaqa/IndicatorFindingsDialog";
-import { ACCOUNT_WIDE_LABEL, MONTH_SHORT, entryMonths, indicatorStatus, monthKey, orgUnit, orgValue, targetMet, targetText, valueText, versionForMonth, type OrgFrequency, type OrgIndicatorKind, type OrgIndicatorVersion } from "@shared/qualityIndicators";
+import { ACCOUNT_WIDE_LABEL, MONTH_SHORT, entryMonths, indicatorStatus, monthKey, orgUnit, orgValue, targetMet, targetText, valueText, versionForMonth, type OrgFrequency, type OrgIndicatorKind, type OrgIndicatorVersion, bandOf, bandTargetText } from "@shared/qualityIndicators";
 
 // -- Types --------------------------------------------------------------------
 
@@ -112,6 +112,7 @@ interface PIEntry {
   entry_unit?: string | null;
   target_value?: number | null;
   target_direction?: string | null;
+  target_yellow?: number | null;
 }
 
 interface DashboardMetric {
@@ -1448,9 +1449,10 @@ function VeritaQAForLab() {
     const unit = entry?.entry_kind ? entry.entry_unit ?? "" : v ? orgUnit(v.kind, v.unit) : m.unit;
     const target = entry?.entry_kind ? entry.target_value ?? null : v?.target ?? null;
     const direction = entry?.entry_kind ? entry.target_direction ?? null : v?.direction ?? null;
+    const yellow = entry?.entry_kind ? entry.target_yellow ?? null : v?.target_yellow ?? null;
     const frequency = (v?.frequency ?? org.frequency) as OrgFrequency;
     const open = !!entry || entryMonths(frequency).includes(entryMonth);
-    return { kind, unit, target, direction, frequency, open };
+    return { kind, unit, target, direction, yellow, frequency, open };
   }
 
   // Set of existing metric names (for duplicate detection in library browser)
@@ -1872,7 +1874,7 @@ function VeritaQAForLab() {
                         : core ? orgValue(core.kind, typedNumber(vals.numerator), typedNumber(vals.denominator))
                         : vals.value !== "" ? parseFloat(vals.value) : null;
                       const met = org ? targetMet(parsedVal, org.target, org.direction) : null;
-                      const status = org ? (met == null ? null : met ? "green" : "red") : indicatorStatus(parsedVal, m);
+                      const status = org ? (met == null ? null : bandOf(parsedVal, org.target, org.yellow, org.direction)) : indicatorStatus(parsedVal, m);
                       const savedEntry = entries.find(e => e.metric_id === m.id && e.month === entryMonth) || null;
                       const links = savedEntry ? findingLinks.filter(l => l.entry_id === savedEntry.id) : [];
                       const orgClosed = !!m.org && (!m.org.on || !org!.open);
@@ -1900,7 +1902,7 @@ function VeritaQAForLab() {
                               <div className="mt-1 space-y-0.5 text-xs text-muted-foreground" data-testid={`qa-org-${m.id}`}>
                                 <OrgTag org={m.org} />
                                 <div>{org!.kind === "count" ? `Count: ${m.org.numerator_text ?? ""}` : `Numerator: ${m.org.numerator_text ?? ""}. Denominator: ${m.org.denominator_text ?? ""}`}</div>
-                                <div>Target: {targetText(org!.target, org!.direction, org!.unit)}</div>
+                                <div>Target: {bandTargetText(org!.target, org!.yellow, org!.direction, org!.unit)}</div>
                                 {!m.org.on ? <div className="text-amber-700 dark:text-amber-300">Turned off by your organization. Its entries are kept.</div>
                                   : !org!.open ? <div>{org!.frequency === "yearly" ? "Entered once a year, in December." : `Entered once a quarter, in ${entryMonths("quarterly").map(x => MONTH_SHORT[x - 1]).join(", ")}.`}</div> : null}
                               </div>

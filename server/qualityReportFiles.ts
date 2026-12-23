@@ -79,7 +79,7 @@ export const totalText = (i: SystemReportIndicator): string =>
 
 // ── Across an organization's laboratories ────────────────────────────────────
 
-export const SYSTEM_REPORT_NOTE = "Totals add up numerators and denominators; percents are never averaged. A laboratory with no entry is shown as No entry and counts as neither met nor missed. Targets are the organization's own.";
+export const SYSTEM_REPORT_NOTE = "Totals add up numerators and denominators; percents are never averaged. A laboratory with no entry is shown as No entry and counts as neither met nor missed. Targets are the organization's own. Watch: past the target, within the organization's yellow band.";
 
 const cols = (widths: number[]) => widths.map((w) => `<col style="width:${w}%">`).join("");
 const SYSTEM_COLUMNS = cols([25, 9, 10, 11, 14, 8, 7, 16]);
