@@ -32,7 +32,7 @@ import { registerLabQualityReportRoutes } from "./labQualityReport";
 import { registerQualityFindingRoutes } from "./qualityFindings";
 import { CORE_BY_KEY, checkCoreEntry } from "@shared/qualityCoreSet";
 import { addCoreSetToLab, coreSetStatus, ensureCoreSetForNewLab } from "./qualityCoreSetStore";
-import { ACCOUNT_WIDE_LABEL, entryMonths, indicatorStatus, monthKey, orgValue, rollPeriod, targetMet, versionForMonth, orgUnit, type OrgIndicatorKind } from "@shared/qualityIndicators";
+import { ACCOUNT_WIDE_LABEL, entryMonths, indicatorStatus, monthKey, orgValue, rollPeriod, targetMet, versionForMonth, orgUnit, type OrgIndicatorKind, bandOf } from "@shared/qualityIndicators";
 
 export const QA_LAB_BASE = "/api/labs/:labId/veritaqa/pi";
 const sqliteOf = () => (db as any).$client;
@@ -146,8 +146,8 @@ const scoped = (v: QaView, row: any) => (v.kind === "lab" ? { ...row, scope: row
 /** How an entry reads against the target: an organization's against the target kept with the entry, a lab's own against its thresholds. */
 export function entryStatus(metric: any, entry: any): "green" | "yellow" | "red" | null {
   if (metric.org_indicator_id != null) {
-    const met = targetMet(entry?.value ?? null, entry?.target_value ?? null, entry?.target_direction ?? null);
-    return met == null ? null : met ? "green" : "red";
+    // The yellow band kept with the entry, when the organization gave one (Q117 = 1); else met or missed, as before.
+    return bandOf(entry?.value ?? null, entry?.target_value ?? null, entry?.target_yellow ?? null, entry?.target_direction ?? null);
   }
   return indicatorStatus(entry?.value ?? null, metric);
 }
@@ -175,7 +175,7 @@ function dashboardMetric(metric: any, entries: any[], priorYearEntries: any[]) {
   const allVals = entries.map((e: any) => e.value).filter((x: any): x is number => x != null);
   const pyVals = priorYearEntries.map((e: any) => e.value).filter((x: any): x is number => x != null);
   const avg = (vals: number[]) => (vals.length > 0 ? vals.reduce((s, x) => s + x, 0) / vals.length : null);
-  const orgYear = (es: any[]) => { const r = roll(es); return { value: r.value, status: r.met == null ? null : r.met ? "green" : "red" }; };
+  const orgYear = (es: any[]) => { const r = roll(es); return { value: r.value, status: r.band ?? (r.met == null ? null : r.met ? "green" : "red") }; };
   const coreYear = (es: any[]) => { const value = roll(es).value; return { value, status: indicatorStatus(value, metric) }; };
   const ytd = isOrg ? orgYear(entries) : isCore ? coreYear(entries) : { value: avg(allVals), status: indicatorStatus(avg(allVals), metric) };
   const py = isOrg ? orgYear(priorYearEntries) : isCore ? coreYear(priorYearEntries) : { value: avg(pyVals), status: indicatorStatus(avg(pyVals), metric) };
@@ -406,7 +406,7 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
       if (!metric) return res.status(404).json({ error: "Metric not found" });
       if (!mayEdit(req, v, metric)) return editRefused(res);
       const before = sqlite.prepare("SELECT * FROM pi_entries WHERE metric_id = ? AND year = ? AND month = ?").get(metric.id, b.year, b.month) as any;
-      const row: any = { value: b.value ?? null, volume: b.volume ?? null, notes: b.notes ?? null, numerator: null, denominator: null, entry_kind: null, entry_unit: null, target_value: null, target_direction: null, org_version: null };
+      const row: any = { value: b.value ?? null, volume: b.volume ?? null, notes: b.notes ?? null, numerator: null, denominator: null, entry_kind: null, entry_unit: null, target_value: null, target_direction: null, target_yellow: null, org_version: null };
       if (metric.org_indicator_id != null) {
         const refused = orgEntry(sqlite, metric, before, b, row);
         if (refused) return res.status(refused.status).json({ error: refused.error, code: refused.code });
@@ -421,11 +421,11 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
       const now = new Date().toISOString();
       try {
         sqlite.prepare(`
-          INSERT INTO pi_entries (metric_id, account_id, lab_id, year, month, value, volume, notes, numerator, denominator, entry_kind, entry_unit, target_value, target_direction, org_version, created_at, updated_at)
-          VALUES (@metric_id, @account_id, @lab_id, @year, @month, @value, @volume, @notes, @numerator, @denominator, @entry_kind, @entry_unit, @target_value, @target_direction, @org_version, @now, @now)
+          INSERT INTO pi_entries (metric_id, account_id, lab_id, year, month, value, volume, notes, numerator, denominator, entry_kind, entry_unit, target_value, target_direction, target_yellow, org_version, created_at, updated_at)
+          VALUES (@metric_id, @account_id, @lab_id, @year, @month, @value, @volume, @notes, @numerator, @denominator, @entry_kind, @entry_unit, @target_value, @target_direction, @target_yellow, @org_version, @now, @now)
           ON CONFLICT(metric_id, year, month) DO UPDATE SET
             value = excluded.value, volume = excluded.volume, notes = excluded.notes, numerator = excluded.numerator, denominator = excluded.denominator,
-            entry_kind = excluded.entry_kind, entry_unit = excluded.entry_unit, target_value = excluded.target_value, target_direction = excluded.target_direction, org_version = excluded.org_version,
+            entry_kind = excluded.entry_kind, entry_unit = excluded.entry_unit, target_value = excluded.target_value, target_direction = excluded.target_direction, target_yellow = excluded.target_yellow, org_version = excluded.org_version,
             updated_at = excluded.updated_at
         `).run({ ...row, metric_id: metric.id, account_id: metric.account_id, lab_id: metric.lab_id ?? null, year: b.year, month: b.month, now });
         const after = sqlite.prepare("SELECT * FROM pi_entries WHERE metric_id = ? AND year = ? AND month = ?").get(metric.id, b.year, b.month) as any;
@@ -706,6 +706,7 @@ function orgEntry(sqlite: any, metric: any, before: any, b: any, row: any): { st
   row.entry_unit = before?.entry_kind ? before.entry_unit : orgUnit(v.kind, v.unit);
   row.target_value = before?.entry_kind ? before.target_value : v.target;
   row.target_direction = before?.entry_kind ? before.target_direction : v.direction;
+  row.target_yellow = before?.entry_kind ? (before.target_yellow ?? null) : (v.target_yellow ?? null);
   row.org_version = before?.entry_kind ? before.org_version : v.version;
   return null;
 }

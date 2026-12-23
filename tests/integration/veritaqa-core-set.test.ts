@@ -127,6 +127,13 @@ async function main() {
     check("5b. the year does too, never an average of percents, judged against the laboratory's thresholds",
       Math.abs(dm?.ytdAvg - 11 / 700 * 100) < 1e-9 && dm?.ytdStatus === "yellow", `${dm?.ytdAvg} ${dm?.ytdStatus}`);
 
+    // 5c. the laboratory's own report adds a core indicator's quarter the same way
+    const rep = await call("GET", `${PI(OLD)}/report?period=quarter&year=2026&quarter=1`, undefined, owner.token, OLD);
+    const rrow = (rep.j.sections || []).flatMap((s: any) => s.departments).flatMap((d: any) => d.rows).find((r: any) => r.metric_id === bcc);
+    check("5c. the laboratory's report: Q1 is 10 of 300 (3.33%), Missed against 1 and 3 (past the band), never an average of the months",
+      rep.s === 200 && Math.abs(rrow?.period?.value - 10 / 300 * 100) < 1e-9 && rrow?.period?.numerator === 10 && rrow?.period?.denominator === 300 && rrow?.period_text === "3.33%" && rrow?.result_text === "Missed",
+      JSON.stringify({ s: rep.s, value: rrow?.period?.value, text: rrow?.period_text, result: rrow?.result_text }));
+
     // 6. a deleted core indicator
     await call("DELETE", `${PI(NEW)}/metrics/${one("SELECT id FROM pi_metrics WHERE lab_id = ? AND core_key = 'tat_cbc'", NEW).id}`, undefined, owner2.token, NEW);
     await call("GET", `${PI(NEW)}/departments`, undefined, owner2.token, NEW);

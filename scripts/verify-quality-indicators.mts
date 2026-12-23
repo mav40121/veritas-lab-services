@@ -4,7 +4,7 @@
 // target, what a numerator and denominator make, which version a month takes, periods, and how a period and a system add up.
 // Run: npx tsx scripts/verify-quality-indicators.mts
 import {
-  entryMonths, expectedEntries, indicatorStatus, metText, orgUnit, orgValue, parsePeriod, rollPeriod, targetMet, targetText, totalAcross, trimNumber, valueText, versionForMonth, type OrgEntry,
+  bandOf, bandTargetText, bandText, entryMonths, expectedEntries, indicatorStatus, yellowProblem, metText, orgUnit, orgValue, parsePeriod, rollPeriod, targetMet, targetText, totalAcross, trimNumber, valueText, versionForMonth, type OrgEntry,
 } from "../shared/qualityIndicators";
 
 let failures = 0;
@@ -64,6 +64,20 @@ check("a laboratory whose kind changed: no total", !totalAcross([q, kinds]).show
 check("nobody entered: no total, and it says so", !totalAcross([none, none]).shown && totalAcross([none]).reason === "No entries in this period.");
 const counts = totalAcross([rollPeriod([c(2), c(1)], 3), rollPeriod([c(4)], 3)]);
 check("counts total", counts.shown && counts.numerator === 7 && counts.denominator === null && counts.value === 7);
+
+// An organization's yellow (watch) band (Michael 2026-12-22, Q117 = 1).
+check("band: within the target is green, at the edge too", bandOf(0.8, 1, 3, "lower_is_better") === "green" && bandOf(1, 1, 3, "lower_is_better") === "green");
+check("band: past the target, within the band is yellow; at the band's edge too", bandOf(2, 1, 3, "lower_is_better") === "yellow" && bandOf(3, 1, 3, "lower_is_better") === "yellow");
+check("band: past both is red", bandOf(3.01, 1, 3, "lower_is_better") === "red");
+check("band: higher is better, both ways", bandOf(91, 90, 85, "higher_is_better") === "green" && bandOf(88, 90, 85, "higher_is_better") === "yellow" && bandOf(80, 90, 85, "higher_is_better") === "red");
+check("band: none given reads met or missed", bandOf(2, 1, null, "lower_is_better") === "red" && bandOf(0.5, 1, null, "lower_is_better") === "green");
+check("band: no value or no target is not judged", bandOf(null, 1, 3, "lower_is_better") === null && bandOf(2, null, 3, "lower_is_better") === null);
+check("band: on the wrong side, with no target, or fine", yellowProblem(1, 0.5, "lower_is_better") !== null && yellowProblem(90, 95, "higher_is_better") !== null && yellowProblem(null, 3, "lower_is_better") !== null && yellowProblem(1, 3, "lower_is_better") === null && yellowProblem(1, null, "lower_is_better") === null);
+check("band: the target's words", bandTargetText(1, 3, "lower_is_better", "%") === "At most 1%, Watch to 3%" && bandTargetText(2, 2.5, "lower_is_better", "C:T") === "At most 2 C:T, Watch to 2.5 C:T" && bandTargetText(1, null, "lower_is_better", "%") === "At most 1%");
+const watched = rollPeriod([{ month: 1, numerator: 2, denominator: 100, kind: "percent", unit: "%", target: 1, direction: "lower_is_better", target_yellow: 3 }, { month: 2, numerator: 1, denominator: 100, kind: "percent", unit: "%", target: 1, direction: "lower_is_better", target_yellow: 3 }], 2);
+check("band: a period of 3 of 200 (1.5%) reads Watch", near(watched.value, 1.5) && watched.band === "yellow" && watched.met === false && bandText(watched) === "Watch");
+const changedBand = rollPeriod([{ month: 1, numerator: 2, denominator: 100, kind: "percent", unit: "%", target: 1, direction: "lower_is_better", target_yellow: 3 }, { month: 2, numerator: 1, denominator: 100, kind: "percent", unit: "%", target: 1, direction: "lower_is_better", target_yellow: 4 }], 2);
+check("band: a band that changed during the period isn't judged", changedBand.met === null && /target changed/i.test(changedBand.note || ""));
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASS");
 process.exit(failures ? 1 : 0);

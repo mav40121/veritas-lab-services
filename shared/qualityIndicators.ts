@@ -50,6 +50,8 @@ export interface OrgIndicatorVersion {
   kind: OrgIndicatorKind;
   unit: string | null;
   target: number | null;
+  /** The yellow (watch) band: past the target but not past this reads Watch. Null: no band, a miss is a miss. */
+  target_yellow?: number | null;
   direction: Direction;
   frequency: OrgFrequency;
   department: string;
@@ -89,10 +91,38 @@ export function targetMet(value: number | null, target: number | null | undefine
   return direction === "higher_is_better" ? value >= target : value <= target;
 }
 
+/**
+ * Green within the target; yellow (Watch) past the target but within the yellow band; red past both. Null when there is no value
+ * or no target. A yellow band on the wrong side of the target is ignored.
+ */
+export function bandOf(value: number | null, target: number | null | undefined, yellow: number | null | undefined, direction: string | null | undefined): "green" | "yellow" | "red" | null {
+  const met = targetMet(value, target, direction);
+  if (met == null) return null;
+  if (met) return "green";
+  if (yellow == null || value == null) return "red";
+  return (direction === "higher_is_better" ? value >= yellow : value <= yellow) ? "yellow" : "red";
+}
+
+/** A yellow band given with a target must sit past it: above it when lower is better, below it when higher is better. */
+export function yellowProblem(target: number | null, yellow: number | null, direction: string): string | null {
+  if (yellow == null) return null;
+  if (target == null) return "Set the target before the yellow band.";
+  if (direction === "higher_is_better" ? yellow >= target : yellow <= target) return direction === "higher_is_better" ? "The yellow band must be below the target (higher is better)." : "The yellow band must be above the target (lower is better).";
+  return null;
+}
+
 export function targetText(target: number | null | undefined, direction: string | null | undefined, unit: string | null | undefined): string {
   if (target == null) return "Not set";
   const u = unit ? (unit === "%" ? "%" : ` ${unit}`) : "";
   return `${direction === "higher_is_better" ? "At least" : "At most"} ${trimNumber(target)}${u}`;
+}
+
+/** The target's words, with the yellow band when there is one: "At most 1%, Watch to 3%". */
+export function bandTargetText(target: number | null | undefined, yellow: number | null | undefined, direction: string | null | undefined, unit: string | null | undefined): string {
+  const t = targetText(target, direction, unit);
+  if (target == null || yellow == null) return t;
+  const u = unit ? (unit === "%" ? "%" : ` ${unit}`) : "";
+  return `${t}, Watch to ${trimNumber(yellow)}${u}`;
 }
 
 /** Up to 2 decimals, trailing zeros dropped; 12.5, 3, 0.25. */
@@ -155,6 +185,7 @@ export interface OrgEntry {
   unit: string | null;
   target: number | null;
   direction: string | null;
+  target_yellow?: number | null;
 }
 
 export interface PeriodResult {
@@ -170,6 +201,9 @@ export interface PeriodResult {
   target: number | null;
   direction: string | null;
   met: boolean | null;
+  /** green within the target, yellow (Watch) within the organization's yellow band, red past both; null when not judged. */
+  band?: "green" | "yellow" | "red" | null;
+  target_yellow?: number | null;
   /** Why there is no value or no met or missed, in words. */
   note: string | null;
 }
@@ -187,13 +221,14 @@ export function rollPeriod(entries: OrgEntry[], expected: number): PeriodResult 
   const numerator = got.reduce((s, e) => s + (e.numerator as number), 0);
   const denominator = kind === "count" ? null : got.reduce((s, e) => s + (e.denominator as number), 0);
   const value = orgValue(kind, numerator, denominator);
-  const targets = new Set(got.map((e) => `${e.target ?? ""}|${e.direction ?? ""}`));
+  const targets = new Set(got.map((e) => `${e.target ?? ""}|${e.direction ?? ""}|${e.target_yellow ?? ""}`));
   const base = { state: "entered" as const, entered: got.length, expected, value, numerator, denominator, kind, unit: got[0].unit };
   if (targets.size > 1) return { ...base, target: null, direction: null, met: null, note: TARGET_CHANGED };
   const { target, direction } = got[0];
   if (target == null) return { ...base, target: null, direction, met: null, note: "No target set." };
   if (kind === "count" && got.length > 1) return { ...base, target, direction, met: null, note: "The target is for one entry; this is the total of several." };
-  return { ...base, target, direction, met: targetMet(value, target, direction), note: null };
+  const target_yellow = got[0].target_yellow ?? null;
+  return { ...base, target, direction, target_yellow, met: targetMet(value, target, direction), band: bandOf(value, target, target_yellow, direction), note: null };
 }
 
 export interface TotalResult { shown: boolean; reason: string | null; labs_counted: number; value: number | null; numerator: number | null; denominator: number | null; unit: string | null }
@@ -213,5 +248,9 @@ export function totalAcross(rows: PeriodResult[]): TotalResult {
 
 /** The words a report prints for met, missed and neither. */
 export const metText = (met: boolean | null, state: "entered" | "no_entry"): string => (state === "no_entry" ? "No entry" : met === true ? "Met" : met === false ? "Missed" : "Not judged");
+
+/** The words for a period that may carry a yellow band: Watch when past the target but within it. */
+export const bandText = (r: { met: boolean | null; band?: "green" | "yellow" | "red" | null; state: "entered" | "no_entry" }): string =>
+  r.state === "no_entry" ? "No entry" : r.band === "yellow" ? "Watch" : metText(r.met, r.state);
 
 export const ACCOUNT_WIDE_LABEL = "Account-wide, not assigned to a laboratory";

@@ -11,11 +11,12 @@ import type { Express } from "express";
 import { db } from "./db";
 import { labView, qaDepartments, qaMetrics, entryStatus, type QaLabView } from "./veritaqaPi";
 import { orgEntryOf } from "./orgQualityStore";
+import { CORE_BY_KEY } from "@shared/qualityCoreSet";
 import { storePdfToken } from "./pdfTokens";
 import { labReportExcel, labReportFilename, labReportPDF } from "./qualityReportFiles";
 import { findingLinksFor, type FindingLink } from "./qualityFindings";
 import { labToday } from "./dateLocal";
-import { ACCOUNT_WIDE_LABEL, TARGET_CHANGED, entryMonths, expectedEntries, metText, orgUnit, parsePeriod, rollPeriod, targetText, valueText, versionForMonth, type OrgIndicatorVersion, type Period, type PeriodResult } from "@shared/qualityIndicators";
+import { ACCOUNT_WIDE_LABEL, TARGET_CHANGED, entryMonths, expectedEntries, indicatorStatus, metText, orgUnit, parsePeriod, rollPeriod, targetText, valueText, versionForMonth, type OrgIndicatorVersion, type Period, type PeriodResult } from "@shared/qualityIndicators";
 
 const sqliteOf = () => (db as any).$client;
 
@@ -60,12 +61,17 @@ export function buildLabReport(sqlite: any, view: QaLabView, lab: { id: number; 
     const judged = months.filter((x) => x.status != null).length;
     const met = months.filter((x) => x.status === "green").length;
     const expected = v ? expectedEntries(v.frequency, period.months) : period.months.length;
-    const roll = isOrg ? rollPeriod(own.map(orgEntryOf), expected) : null;
+    // A core indicator (shared/qualityCoreSet.ts) is entered as what was counted, so its period adds up the same way, judged against
+    // the laboratory's own thresholds.
+    const isCore = !isOrg && m.core_key != null && CORE_BY_KEY[m.core_key] != null;
+    const roll = isOrg || isCore ? rollPeriod(own.map(orgEntryOf), expected) : null;
+    const coreStatus = isCore && roll && roll.value != null ? indicatorStatus(roll.value, m) : null;
     // The target the numbers were entered under; with no entry, the one in force at the period's end.
     const target_text = roll && v ? (roll.state === "no_entry" ? targetText(v.target, v.direction, orgUnit(v.kind, v.unit)) : roll.note === TARGET_CHANGED ? "Changed" : targetText(roll.target, roll.direction, roll.unit))
       : m.benchmark_green == null ? "Not set" : targetText(m.benchmark_green, m.direction, m.unit);
     const single = period.kind === "month" ? months[0] : null;
     const result_text = single ? (single.value == null ? "No entry" : single.status ? STATUS_WORD[single.status] : "Not judged")
+      : isCore && roll ? (roll.state === "no_entry" ? "No entry" : coreStatus ? STATUS_WORD[coreStatus] : "Not judged")
       : roll ? metText(roll.met, roll.state) : entered === 0 ? "No entry" : judged === 0 ? "Not judged" : `Met ${met} of ${judged}`;
     const dept = departments.get(Number(m.department_id));
     const section = sections[m.lab_id == null ? 1 : 0];
