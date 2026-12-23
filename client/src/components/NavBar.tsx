@@ -15,7 +15,7 @@ import { useMemberships } from "@/hooks/useMemberships";
 import { useActiveLabId, stripLabPrefix } from "@/hooks/useActiveLabId";
 import { isStockHost, isSingleSiteDemo } from "@/lib/host";
 import { setActiveLabId } from "@/lib/auth";
-import { pickCurrentMembership } from "@/lib/currentLab";
+import { defaultMembership, pickCurrentMembership } from "@/lib/currentLab";
 import { screenPathModule } from "@shared/moduleVisibility";
 
 // Mobile menu IA \u2014 mirrors the desktop nav structure (top-level links +
@@ -151,7 +151,7 @@ export function NavBar() {
   // lazy-loaded form take the computer's day as its default).
   useEffect(() => {
     if (!memberships) return;
-    const m = memberships.find((x) => x.labId === activeLabId) ?? memberships.find((x) => x.isAccountHomeLab) ?? memberships[0];
+    const m = memberships.find((x) => x.labId === activeLabId) ?? memberships.find((x) => x.isAccountHomeLab) ?? defaultMembership(memberships);
     setActiveLabTimeZone(m?.timeZone ?? null);
   }, [memberships, activeLabId]);
   // BUG-041: remember the lab the user is IN (any /labs/:id page), not only

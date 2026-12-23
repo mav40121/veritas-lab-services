@@ -1573,8 +1573,11 @@ function resolveLabForUser(userId: number): any | null {
   for (const cand of [userRow?.lab_id, userRow?.default_lab_id]) {
     if (isActive(cand)) return sqlite.prepare("SELECT * FROM labs WHERE id = ?").get(cand);
   }
+  // 2026-12-23: a system's practice lab only when it is the only one (the client's defaultMembership rule, client/src/lib/currentLab.ts).
   const firstMembership = sqlite.prepare(
-    "SELECT lab_id FROM lab_members WHERE user_id = ? AND status = 'active' ORDER BY is_primary_lab DESC, lab_id ASC LIMIT 1"
+    `SELECT lm.lab_id FROM lab_members lm LEFT JOIN labs l ON l.id = lm.lab_id
+      WHERE lm.user_id = ? AND lm.status = 'active'
+      ORDER BY lm.is_primary_lab DESC, COALESCE(l.is_practice, 0) ASC, lm.lab_id ASC LIMIT 1`
   ).get(userId) as any;
   if (firstMembership?.lab_id) {
     return sqlite.prepare("SELECT * FROM labs WHERE id = ?").get(firstMembership.lab_id);

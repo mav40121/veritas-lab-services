@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { defaultMembership } from "@/lib/currentLab";
 import { useIsStaffLogin } from "@/hooks/useStaffLogin";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/components/AuthContext";
@@ -485,7 +486,7 @@ export default function AccountSettingsPage() {
   // dual, so NYS-CLEP requires a national accreditor already selected.
   const jurisLab = memberships?.find(m => m.labId === activeLabId)
     ?? memberships?.find(m => m.isAccountHomeLab)
-    ?? memberships?.[0];
+    ?? defaultMembership(memberships);
   const canSetJurisdiction = !!jurisLab && (jurisLab.role === "owner" || jurisLab.role === "admin");
   const hasNationalAccreditor = !!(jurisLab && (jurisLab.accreditationTjc || jurisLab.accreditationCap || jurisLab.accreditationCola));
   const jurisdictionMutation = useMutation({
