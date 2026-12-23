@@ -1,0 +1,13 @@
+PASS  1. screen narrative: the criterion and its standing
+PASS  1. screen narrative: the calibration verification limits' paragraphs
+PASS  1. screen narrative: the correlation paragraph
+PASS  1. screen narrative: the failing analyzer (calibration)
+PASS  1. screen narrative: the failing analyzer (correlation)
+PASS  1. screen narrative: the material
+PASS  1. screen narrative: the closing line
+PASS  1. never 493.1255(b)(3) as the limits
+PASS  2. Download PDF downloads a PDF
+PASS  2. no page errors
+
+10 passed, 0 failed
+ALL PASS

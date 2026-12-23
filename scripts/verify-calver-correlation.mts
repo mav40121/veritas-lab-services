@@ -4,7 +4,7 @@
 // (signing a study did not re-stamp the VeritaMap dates). Checks:
 //   1. study 1769's data (2 analyzers): cal ver PASS 10/10, correlation PASS 5/5, overall PASS
 //   2. study 499's data (3 analyzers): cal ver FAIL 11/12 (Instrument 3 at L3, +11.8%), correlation PASS 8/8, overall FAIL
-//   3. report page 1 (499): both verdicts in key statistics, both determinations with 493.1255(b)(3) and 493.1281(a),
+//   3. report page 1 (499): both verdicts in key statistics, both determinations with 493.1255(b)(2) and 493.1253(b)(3) (the limits; 493.1255(b)(3) is how often) and 493.1281(a),
 //      the failing analyzer named, the material and "not patient specimens", one signature block
 //   4. a named material prints instead of the default wording
 //   5. absolute TEa (in-memory fixture): Bland-Altman and errors in units, never a percent of 400
@@ -51,7 +51,7 @@ check("2. study 499 data: cal ver FAIL 11/12 (Instrument 3 at L3), correlation P
 const b = html("lead", N3, B.dp, B.res, 0.1, true, "%", 2.0);
 check("3. page 1: both verdicts, both determinations with their CFR, failing analyzer, material, one signature block",
   b.page1.includes("FAIL (11/12)") && b.page1.includes("PASS (8/8)") && b.page1.includes("Primary for the correlation")
-  && /Calibration verification: each level on each analyzer was individually evaluated[^<]*42 CFR §493\.1255\(b\)\(3\)\)\. One or more levels did not satisfy this criterion \(Instrument 3\)/.test(b.page1)
+  && /Calibration verification: each level on each analyzer was individually evaluated[^<]*42 CFR §493\.1255\(b\)\(2\) and §493\.1253\(b\)\(3\)\)\. One or more levels did not satisfy this criterion \(Instrument 3\)/.test(b.page1)
   && /Correlation: each sample on each comparison analyzer was individually evaluated[^<]*42 CFR §493\.1281\(a\)\)\. All samples on every comparison analyzer satisfied this criterion\./.test(b.page1)
   && b.page1.includes("The comparison used calibration verification material with assigned values, not patient specimens.")
   && b.page1.includes("Final approval and clinical determination must be made by the laboratory director or designee.")
@@ -105,6 +105,23 @@ check("8. client: the type is offered, needs two analyzers, computed with calcul
   page.includes('<SelectItem value="cal_ver_correlation">Calibration Verification + Correlation (CLSI EP06 + EP09)</SelectItem>')
   && page.includes('studyType === "cal_ver_correlation" && instrumentNames.length < 2') && page.includes("calculateCalVerCorrelation(toNumericDataPoints(dataPoints)")
   && src("client/src/lib/studyResults.ts").includes("calculateCalVerCorrelation(rawDataPoints as DataPoint[]")); // the results math moved here from StudyResultsPage (7cca5c2b, 2026-10-16)
+
+
+// 9: the results screen's narrative says what page 1 says (2026-12-23 walk: the screen named no criterion, no CFR paragraph
+// and no failing analyzer). Same criterion, same paragraphs, the failing analyzer, the material and the closing line.
+{
+  const { generateNarrative } = await import("../client/src/lib/studyNarrative");
+  const stB: any = { testName: "lead", studyType: "cal_ver_correlation", instruments: JSON.stringify(N3), cliaAllowableError: 0.1, teaIsPercentage: 1, teaUnit: "%", cliaAbsoluteFloor: 2.0 };
+  const scr = generateNarrative({ type: "cal_ver_correlation", ...B.res } as any, stB);
+  const plain = b.page1.replace(/<[^>]+>/g, "");
+  const want = ["§493.1255(b)(2) and §493.1253(b)(3)", "42 CFR §493.1281(a)", "One or more levels did not satisfy this criterion (Instrument 3)", "All samples on every comparison analyzer satisfied this criterion.", "not patient specimens", "Final approval and clinical determination must be made by the laboratory director or designee."];
+  check("9. screen narrative names the criterion's paragraphs, the failing analyzer and the material, as page 1 does",
+    want.every((w) => scr.includes(w) && plain.includes(w)) && !scr.includes("§493.1255(b)(3))") && !plain.includes("§493.1255(b)(3))"), scr);
+  const stA: any = { testName: "GC1 CREAT", studyType: "cal_ver_correlation", instruments: JSON.stringify(["ATELLICA 2 Run 1", "ATELLICA 2 Run 2"]), cliaAllowableError: 0.1, teaIsPercentage: 1, teaUnit: "%", cliaAbsoluteFloor: 0.2 };
+  const scrA = generateNarrative({ type: "cal_ver_correlation", ...A.res } as any, stA);
+  check("9. a passing study's screen narrative: both halves satisfied, same sentence shape as the failing one",
+    scrA.includes("All levels on every analyzer satisfied this criterion.") && scrA.includes("All samples on every comparison analyzer satisfied this criterion.") && scrA.includes("individually evaluated against the"), scrA);
+}
 
 console.log(fails === 0 ? "ALL PASS" : `${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);
