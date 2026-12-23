@@ -227,8 +227,7 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
   const setLabView = (req: any, _res: any, next: any) => {
     const canEdit = hasModuleEditAccess(Number(req.scope.labId), Number(req.userId), "veritabench");
     req.qaLabView = makeLabView(req, canEdit);
-    // A laboratory created since the core quality set existed starts with it (server/qualityCoreSetStore.ts), once.
-    if (canEdit) { try { ensureCoreSetForNewLab(sqliteOf(), Number(req.scope.labId), Number(req.userId)); } catch (err: any) { console.error("[veritaqa] core set for a new lab:", err?.message || err); } }
+    req.qaCanEdit = canEdit;
     next();
   };
 
@@ -259,6 +258,11 @@ export function registerVeritaQaPiRoutes(app: Express, deps: {
     // GET departments (an empty array when none exist)
     app.get(`${base}/departments`, ...read, (req: any, res: any) => {
       const v = viewOf(req);
+      // A laboratory created since the core quality set existed starts with it, once, when someone who may edit first opens
+      // VeritaQA there (the screen reads its departments first; server/qualityCoreSetStore.ts). No other read adds it.
+      if (v.kind === "lab" && req.qaCanEdit) {
+        try { ensureCoreSetForNewLab(sqliteOf(), v.labId, v.userId); } catch (err: any) { console.error("[veritaqa] core set for a new lab:", err?.message || err); }
+      }
       res.json(qaDepartments(sqliteOf(), v).map((d) => scoped(v, d)));
     });
 
