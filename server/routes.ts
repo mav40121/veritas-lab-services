@@ -347,6 +347,7 @@ import { computeLabReadiness } from "./labReadiness";
 import { openFindingsAcrossLabs } from "./systemFindings";
 import { registerCrossLabRoutes } from "./crossLabMenu";
 import { registerApiKeyRoutes } from "./apiKeys";
+import { registerCertificateReminderScheduleRoutes, rescheduleCertificate } from "./certificateReminderSchedule";
 import { registerApiV1Routes } from "./apiV1";
 import { apiOriginsOf, registerQcApiResultRoutes } from "./apiQcResults";
 import { ptSummaryForLab } from "./ptSummary";
@@ -32357,6 +32358,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // access page (server/apiKeys.ts), and the key reads the organization's laboratories under /api/v1/ (server/apiV1.ts), on the
   // same plan allowlist as the roll-up above. A key opens nothing else, and a sign-in session opens nothing under /api/v1/.
   registerApiKeyRoutes(app, { authMiddleware, sqlite: () => (db as any).$client, planOk: readinessPlanOk });
+  registerCertificateReminderScheduleRoutes(app, { authMiddleware, labScopeMiddleware, sqlite: () => (db as any).$client, adminSecret: () => process.env.ADMIN_SECRET });
   registerApiV1Routes(app, { sqlite: () => (db as any).$client, planOk: readinessPlanOk });
 
   // Roll-up groups, Phase 1 (Michael 2026-11-16; server/rollupGroups.ts): named groups of labs the command center above is
@@ -34284,43 +34286,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     return sent === "" ? null : sent;
   }
 
+  // A certificate's reminders follow its lab's organization schedule (or the default) and keep every notice already sent or
+  // skipped, so an edit never sends a notice again (server/certificateReminderSchedule.ts rescheduleCertificate).
   function scheduleReminders(certId: number, userId: number, expirationDate: string) {
-    // The new schedule (none without a valid expiration date), worked out before anything is written.
-    const rows: { type: string; date: string }[] = [];
-    const exp = new Date(expirationDate || "");
-    if (expirationDate && !isNaN(exp.getTime())) {
-      const reminders: { type: string; months?: number; days?: number }[] = [
-        { type: "9month", months: 9 },
-        { type: "6month", months: 6 },
-        { type: "3month", months: 3 },
-        { type: "30day", days: 30 },
-        { type: "expired" },
-      ];
-      for (const r of reminders) {
-        let scheduledDate: Date;
-        if (r.type === "expired") {
-          scheduledDate = new Date(exp);
-        } else if (r.months) {
-          scheduledDate = new Date(exp);
-          scheduledDate.setMonth(scheduledDate.getMonth() - r.months);
-        } else if (r.days) {
-          scheduledDate = new Date(exp);
-          scheduledDate.setDate(scheduledDate.getDate() - r.days);
-        } else {
-          continue;
-        }
-        rows.push({ type: r.type, date: scheduledDate.toISOString().split("T")[0] });
-      }
-    }
-    // Replace the certificate's reminders in one transaction, so a failed insert never leaves it with none (BUG-094 sweep).
-    const client = (db as any).$client;
-    const stmt = client.prepare(
-      "INSERT INTO lab_certificate_reminders (certificate_id, user_id, reminder_type, scheduled_date, is_sent) VALUES (?, ?, ?, ?, 0)"
-    );
-    client.transaction(() => {
-      client.prepare("DELETE FROM lab_certificate_reminders WHERE certificate_id = ?").run(certId);
-      for (const r of rows) stmt.run(certId, userId, r.type, r.date);
-    })();
+    rescheduleCertificate((db as any).$client, certId, userId, expirationDate || null, { mode: "edit" });
   }
 
   // GET /api/veritalab/certificates - list all certificates for user

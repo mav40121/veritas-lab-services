@@ -155,6 +155,16 @@ export default function VeritaLabAppPage() {
   // the active lab. The list and POST flip; inner cert-id-keyed endpoints
   // (edit, delete, documents) stay legacy since cert IDs are globally unique.
   const activeLabId = useActiveLabId();
+  // Which reminder schedule this lab's certificates follow: its organization's, or the standard one (server/certificateReminderSchedule.ts).
+  const [reminderSchedule, setReminderSchedule] = useState<{ source: "default" | "organization"; organizationName: string | null; summary: string } | null>(null);
+  useEffect(() => {
+    if (!activeLabId) { setReminderSchedule(null); return; }
+    let live = true;
+    fetch(`${API_BASE}/api/labs/${activeLabId}/veritalab/reminder-schedule`, { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (live) setReminderSchedule(b); }).catch(() => {});
+    return () => { live = false; };
+  }, [activeLabId]);
+  const reminderText = reminderSchedule?.summary ?? "9 months, 6 months, 3 months and 30 days before, and on the expiration date";
   const certsListUrl = activeLabId
     ? `${API_BASE}/api/labs/${activeLabId}/veritalab/certificates`
     : `${API_BASE}/api/veritalab/certificates`;
@@ -430,17 +440,25 @@ export default function VeritaLabAppPage() {
             <p className="text-muted-foreground text-sm mt-1">
               Track certificates, store documents, and get renewal reminders.
             </p>
+            {reminderSchedule && (
+              <p className="text-muted-foreground text-xs mt-1" data-testid="veritalab-reminder-schedule">
+                Reminders go {reminderSchedule.summary}
+                {reminderSchedule.source === "organization" && reminderSchedule.organizationName
+                  ? `, ${reminderSchedule.organizationName}'s schedule, set by its organization owners and admins.`
+                  : ", the standard schedule."}
+              </p>
+            )}
           </div>
         </div>
 
         <ModuleHowToCard
           moduleKey="veritalab"
           moduleName="VeritaLab™"
-          whatItDoes="VeritaLab tracks every laboratory certificate and accreditation: CLIA, CAP, TJC, ISO 15189, state laboratory licenses, lab director licenses, and vendor agreements, with COLA and others under Other. Automated email reminders fire at 9 months, 6 months, 3 months, 30 days, and at expiration. Document archive holds the certificate PDF for every cert on the roster."
+          whatItDoes={`VeritaLab tracks every laboratory certificate and accreditation: CLIA, CAP, TJC, ISO 15189, state laboratory licenses, lab director licenses, and vendor agreements, with COLA and others under Other. Automated email reminders go ${reminderText}. Document archive holds the certificate PDF for every cert on the roster.`}
           howToUse={[
             "Add each certificate with its issuing body, certificate number, issue date, and expiration date.",
             "Upload the certificate PDF to the document archive against the cert.",
-            "The system emails you at 9 months, 6 months, 3 months, 30 days, and at expiration; renew before the 30-day warning.",
+            `The system emails you ${reminderText}; renew before the last warning.`,
             "Upload the renewed certificate; the expiration auto-recalculates and the warning cycle resets.",
             "Run the certificate-status report before an inspection or board meeting."
           ]}

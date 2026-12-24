@@ -3016,6 +3016,8 @@ sqlite.exec(`
   ensureOrg("created_at",              "ALTER TABLE organizations ADD COLUMN created_at TEXT");
   ensureOrg("updated_at",              "ALTER TABLE organizations ADD COLUMN updated_at TEXT");
   ensureOrg("finding_due_days",        "ALTER TABLE organizations ADD COLUMN finding_due_days INTEGER");
+  // VeritaLab certificate reminder schedule (2026-12-23; server/certificateReminderSchedule.ts): JSON list of point keys, NULL = default.
+  ensureOrg("cert_reminder_points",    "ALTER TABLE organizations ADD COLUMN cert_reminder_points TEXT");
 
   const omCols = (sqlite.prepare("PRAGMA table_info(organization_members)").all() as any[]).map((c: any) => c.name);
   const ensureOm = (col: string, sql: string) => { if (!omCols.includes(col)) { try { sqlite.exec(sql); omCols.push(col); } catch {} } };

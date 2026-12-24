@@ -80,6 +80,12 @@ jobs:
         run: npm run test:security-settings-org-admin
       - name: Security settings card heading (System-wide for one whole organization)
         run: npx tsx scripts/verify-system-reach-heading.mts
+      - name: Run certificate reminder schedule integration test
+        # 2026-12-23 (Michael option 1, Lifepoint): an organization's owners and admins set when VeritaLab emails before a
+        # certificate expires; default unchanged; no repeat, burst or late notice on a change; an edit never resends.
+        run: npm run test:certificate-reminder-schedule
+      - name: Certificate reminder schedule dates and row planning
+        run: npx tsx scripts/verify-certificate-reminder-schedule.mts
       - name: Run first-lab owner membership integration test
         # Labs are set up by Veritas staff (Q195); a provisioned owner gets an active owner row and can open the lab;
         # the boot backfill covers only pre-2026-10-14 accounts (parking lot #83, updated 2026-10-27).
