@@ -32,8 +32,7 @@ const rowsA = A.blocks.flat();
 ok("A: director name = David McCormick", A.directorName === "David McCormick", A.directorName);
 ok("A: first row is the MD, LD checked", A.blocks[0]?.[0]?.name === "David McCormick" && A.blocks[0][0].ld === true);
 ok("A: un-designated testers excluded (Chen/Martinez/Williams/Nguyen)", !rowsA.some(r => /Chen|Martinez|Williams|Nguyen/.test(r.name)));
-// Since 2026-12-23 each position is its own line and the name prints on the first only, so the TP line belongs to the
-// block that starts with the holder's name.
+// The TP box rides the holder's first line, so it belongs to the block that starts with the holder's name.
 const veriA = A.blocks.find(b => b[0]?.name === "Veri, Michael") || [];
 ok("A: exactly one TP, and it is the explicit holder", rowsA.filter(r => r.tp).length === 1 && veriA.some(r => r.tp));
 
@@ -66,17 +65,16 @@ ok("D: explicit TP with performs_testing=0 is included as TP", D.blocks.flat().s
 const E = cms209Model({ employees: [emp("Roe", "Ray", 1, [{ role: "TP", specialty_number: null }])] });
 ok("E: no MD designation -> director blank, no synthetic LD row", E.directorName === "" && !E.blocks.flat().some(r => r.ld));
 
-// ── 2026-12-23: one line per CLIA position (FORM CMS-209 item 4: "Use a separate line for personnel holding more than one
-// CLIA position"; page 2: a TC or TS in more than one specialty "use a separate line for each"). Order is the form's
-// columns: LD, CC, TC (ascending), TS (ascending), GS, TP, CT/GS, CT. Name on the first line only; M or H on every line.
-// The rosters below are made-up people laid out like the worked examples Jennifer Small sent (12/23): a director holding
-// eight positions, a cytotechnologist, a TC and TS on the same specialty, a moderate-only TC, and testing personnel from
-// outside the laboratory.
+// ── One line per person (Michael 2026-12-24: "I have inspected hundreds of these and have never received them in this
+// format", after the 12/23 one-line-per-position layout). Lines are added only for each TC/TS specialty, ascending, as the
+// form's own example shows (John Smith: TC 8 on one line, TS 1 on the next); a TC and a TS on the same specialty share a
+// line. The name and the LD, CC, GS, TP, CT/GS and CT boxes ride the first line; M or H prints on every line.
+// The rosters below are made-up people.
 const { buildEmployeeRows } = await import("../server/pdfReport.ts");
 const { cms209Listed, withOneDirector, cms209RosterGaps } = await import("../server/cms209Roles.ts");
 const R = (role, s = null) => ({ role, specialty_number: s });
 const person = (last, first, mh, roles, extra = {}) => ({ last_name: last, first_name: first, middle_initial: null, highest_complexity: mh, performs_testing: 1, qualifications_text: null, roles, ...extra });
-// Each line as a short code: the one position it holds ("LD", "TC7", "CT/GS", "-" for none), then M or H, then the name.
+// Each line as a short code: the positions it holds ("LD+CC", "TC8+TS8", "-" for none), then M or H, then the name.
 const code = (r) => {
   const pos = [r.ld && "LD", r.cc && "CC", r.tc && `TC${r.tc}`, r.ts && `TS${r.ts}`, r.gs && "GS", r.tp && "TP", r.ctGs && "CT/GS", r.ct && "CT"].filter(Boolean);
   return `${pos.join("+") || "-"}|${r.mh}|${r.name}`;
@@ -85,38 +83,41 @@ const lines = (p) => buildEmployeeRows(p).map(code);
 const same = (n, got, want) => ok(n, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}`);
 
 // F: a director who is also CC, TS in four pathology specialties, GS and cytology GS (roles stored out of order on purpose).
-same("F1: director's eight positions, eight lines, column order, name once, H on each",
+same("F1: a director who is also CC, TS in four specialties, GS and CT/GS: four lines, one per TS specialty, the other boxes on the first, H on each",
   lines(person("Ardent", "Paul", "H", [R("CT_GS"), R("TS", 16), R("GS"), R("TS", 13), R("CC"), R("TS", 15), R("LD"), R("TS", 14)])),
-  ["LD|H|Ardent, Paul", "CC|H|", "TS13|H|", "TS14|H|", "TS15|H|", "TS16|H|", "GS|H|", "CT/GS|H|"]);
+  ["LD+CC+TS13+GS+CT/GS|H|Ardent, Paul", "TS14|H|", "TS15|H|", "TS16|H|"]);
 same("F2: a cytotechnologist is one CT line", lines(person("Birch", "Nora", "H", [R("CT")])), ["CT|H|Birch, Nora"]);
-same("F3: TC 7, TC 8 and TS 8 are three lines (TC and TS on the same specialty are two), then GS, then TP",
+same("F3: TC 7, TC 8, TS 8, GS and TP are two lines: TC 7 with GS and TP on the first, TC 8 and TS 8 sharing the second, H on both",
   lines(person("Crane", "Lena", "H", [R("TP"), R("TS", 8), R("GS"), R("TC", 8), R("TC", 7)])),
-  ["TC7|H|Crane, Lena", "TC8|H|", "TS8|H|", "GS|H|", "TP|H|"]);
-// G: the second worked example's shapes.
-same("G1: TC 9 and TS 9, GS and TP are four lines", lines(person("Dale", "Iris", "H", [R("TC", 9), R("TS", 9), R("GS"), R("TP")])),
-  ["TC9|H|Dale, Iris", "TS9|H|", "GS|H|", "TP|H|"]);
+  ["TC7+GS+TP|H|Crane, Lena", "TC8+TS8|H|"]);
+// G: more shapes.
+same("G1: TC 9 and TS 9 with GS and TP is one line", lines(person("Dale", "Iris", "H", [R("TC", 9), R("TS", 9), R("GS"), R("TP")])),
+  ["TC9+TS9+GS+TP|H|Dale, Iris"]);
+same("G1b: the form's own example: TC 8 and TS 1 are two lines, TS 1 first (ascending)", lines(person("Smith", "John", "H", [R("TC", 8), R("TS", 1)])),
+  ["TS1|H|Smith, John", "TC8|H|"]);
 same("G2: testing personnel only is one line", lines(person("Ennis", "Kay", "H", [R("TP")])), ["TP|H|Ennis, Kay"]);
 same("G3: a moderate-only TC in two specialties prints M on both lines", lines(person("Frost", "Vida", "M", [R("TC", 4), R("TC", 3)])),
   ["TC3|M|Frost, Vida", "TC4|M|"]);
 same("G4: a nurse doing moderate testing is one TP line, M", lines(person("Gale", "Hope", "M", [R("TP")])), ["TP|M|Gale, Hope"]);
 // H: edge shapes.
-same("H1: a duplicated stored role prints once", lines(person("Hale", "Ian", "H", [R("TS", 7), R("TS", 7), R("TP"), R("TP")])), ["TS7|H|Hale, Ian", "TP|H|"]);
+same("H1: a duplicated stored role prints once", lines(person("Hale", "Ian", "H", [R("TS", 7), R("TS", 7), R("TP"), R("TP")])), ["TS7+TP|H|Hale, Ian"]);
 same("H2: a TC with no specialty yet keeps one blank line with the name (the banner names the gap)", lines(person("Ives", "Jo", "H", [R("TC")])), ["-|H|Ives, Jo"]);
 same("H3: no CLIA position, no line", lines(person("Jory", "Max", "H", [])), []);
-same("H4: CT/GS before CT", lines(person("Kemp", "Ada", "H", [R("CT"), R("CT_GS")])), ["CT/GS|H|Kemp, Ada", "CT|H|"]);
+same("H4: CT/GS and CT on one line", lines(person("Kemp", "Ada", "H", [R("CT"), R("CT_GS")])), ["CT/GS+CT|H|Kemp, Ada"]);
+same("H5: LD, CC, GS and TP with no specialty are one line", lines(person("Lark", "Uma", "H", [R("LD"), R("CC"), R("GS"), R("TP")])), ["LD+CC+GS+TP|H|Lark, Uma"]);
 
 // I: the whole model. The director's block comes first; one person's lines stay together; the synthetic director row
 // (designated but not on the roster) keeps M or H blank.
 const I = cms209Model({ medicalDirectorName: "", employees: [person("Zeal", "Ty", "M", [R("TP")]), person("Ardent", "Paul", "H", [R("LD"), R("CC"), R("TS", 13)])] });
-same("I1: director first, every position on its own line", I.blocks.map(b => b.map(code)), [["LD|H|Ardent, Paul", "CC|H|", "TS13|H|"], ["TP|M|Zeal, Ty"]]);
+same("I1: director first, one line per person", I.blocks.map(b => b.map(code)), [["LD+CC+TS13|H|Ardent, Paul"], ["TP|M|Zeal, Ty"]]);
 const I2 = cms209Model({ medicalDirectorName: "Quinn Oduya", employees: [person("Zeal", "Ty", "M", [R("TP")])] });
 same("I2: a designated director not on the roster is one LD line with M or H blank", I2.blocks[0].map(code), ["LD||Quinn Oduya"]);
 
 // J: only one laboratory director. Two people hold LD; the designated medical director keeps it, the other loses only LD.
 const twoLd = [person("Lowe", "Amy", "H", [R("LD"), R("TS", 7)]), person("Moss", "Ben", "H", [R("LD"), R("TP")])];
 const J = cms209Model({ medicalDirectorName: "Ben Moss", employees: twoLd });
-same("J1: the designated director keeps LD and leads; the other's LD line is gone, the rest stays",
-  J.blocks.map(b => b.map(code)), [["LD|H|Moss, Ben", "TP|H|"], ["TS7|H|Lowe, Amy"]]);
+same("J1: the designated director keeps LD and leads; the other loses only the LD box, the rest stays",
+  J.blocks.map(b => b.map(code)), [["LD+TP|H|Moss, Ben"], ["TS7|H|Lowe, Amy"]]);
 ok("J2: director name is the designated one", J.directorName === "Moss, Ben", J.directorName);
 const J3 = cms209Model({ medicalDirectorName: "", employees: [{ ...twoLd[0], status: "terminated" }, twoLd[1]] });
 ok("J3: no designation: the active holder keeps LD over one who left", J3.directorName === "Moss, Ben" && J3.blocks.flat().filter(r => r.ld).length === 1, J3.directorName);

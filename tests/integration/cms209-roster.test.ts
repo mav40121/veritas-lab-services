@@ -1,15 +1,14 @@
 // tests/integration/cms209-roster.test.ts
 //
-// CMS 209 lines (Michael 2026-12-23: "make sure our 209s are filled out that way", after a Lifepoint director sent the way
-// surveyors expect the form filled). FORM CMS-209 (09/2025) item 4: "List below all personnel with responsibilities for
-// testing in the last two years", "Use a separate line for personnel holding more than one CLIA position", "Only one person
-// may be listed as the laboratory director". Boots the REAL routes on a scratch DB with made-up people and proves:
+// CMS 209 roster (FORM CMS-209 (09/2025) item 4: "List below all personnel with responsibilities for testing in the last two
+// years", "Only one person may be listed as the laboratory director"). One line per person, with lines added only for each
+// TC/TS specialty (Michael 2026-12-24). Boots the REAL routes on a scratch DB with made-up people and proves:
 //   1. who the 209 lists (server/cms209Roster.ts, the one read both PDF routes and both readiness routes use): active people,
 //      people who left in the last two years, not people who left before that; someone who left with no date isn't listed
 //   2. the readiness routes (lab-scoped and legacy) name a second laboratory director and someone who left with no date,
 //      each with its kind, beside the TC/TS specialty gaps; a lab with neither shows only the TC/TS kind
-//   3. both PDF routes still build the form (200, a token, a PDF the token opens); with one position per line the form needs
-//      more lines, so this roster takes two sheets plus the specialty page
+//   3. both PDF routes still build the form (200, a token, a PDF the token opens); this roster is more than one sheet's 14
+//      lines, so it takes two sheets plus the specialty page
 //   4. a Staff login's readiness still shows only their own item
 // Run: npm run test:cms209-roster
 import http from "node:http";
@@ -70,7 +69,7 @@ async function main() {
     const old = await add("Old", [{ role: "TP" }]);
     const nodate = await add("Nodate", [{ role: "GS" }, { role: "TP" }]);
     const blankTc = await add("Blanktc", [{ role: "TC" }]);
-    for (const n of ["A", "B", "C", "D", "E", "F"]) await add(`Bench${n}`, [{ role: "TP" }]);
+    for (const n of ["A", "B", "C", "D", "E", "F", "G", "H"]) await add(`Bench${n}`, [{ role: "TP" }]);
     left(recent, addLabDays(today, -30));
     left(edge, addLabDays(today, 0, -24));
     left(old, addLabDays(today, -1, -24));
@@ -106,7 +105,8 @@ async function main() {
       const pdf = r.j.token ? await fetch(`${base}/api/pdf/${r.j.token}`) : null;
       const bytes = pdf && pdf.ok ? Buffer.from(await pdf.arrayBuffer()) : null;
       const pages = bytes ? (await PDFDocument.load(bytes)).getPageCount() : 0;
-      // Lines: Director LD+TS7 (2), Seconded TP (1, LD left off), Tech 5, Recent 1, Edge 1, Blanktc 1, Bench A-F 6 = 17 > 14.
+      // Lines: Director LD+TS7 (1), Seconded TP (1, LD left off), Tech TC7+GS+TP / TC8+TS8 (2), Recent 1, Edge 1, Blanktc 1,
+      // Bench A-H 8 = 15 > 14.
       check(`3. ${label}: 200, a token, and a PDF of two form sheets plus the specialty page`, r.s === 200 && !!bytes && bytes.subarray(0, 5).toString() === "%PDF-" && pages === 3, `${r.s} pages=${pages}`);
     }
 

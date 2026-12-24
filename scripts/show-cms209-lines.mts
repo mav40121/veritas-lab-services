@@ -1,6 +1,6 @@
 // Prints the CMS 209 lines cms209Model gives one made-up person (TC 7, TC 8, TS 8, GS, TP; highest H), one line per row as
-// "positions|M or H|name". Run from a checkout: npx tsx scripts/show-cms209-lines.mts. Used to show main's layout beside the
-// 2026-12-23 one (verify-cms209-personnel.mjs case F3 is the assertion).
+// "positions|M or H|name". Run from a checkout: npx tsx scripts/show-cms209-lines.mts. Shows one checkout's layout beside
+// another's (verify-cms209-personnel.mjs case F3 is the assertion: two lines, H on both).
 import { cms209Model } from "../server/pdfReport";
 
 const m = cms209Model({

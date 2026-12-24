@@ -7009,9 +7009,10 @@ function buildCMS209HTML(input: CMS209Input): string {
   </body></html>`;
 }
 
-// One printed line. Each line holds exactly one CLIA position (2026-12-23, the form's own instruction: "Use a separate
-// line for personnel holding more than one CLIA position", and on page 2, for a TC or TS in more than one specialty,
-// "use a separate line for each"). The name prints on a person's first line only; M or H prints on every line.
+// One printed line. A person gets one line (Michael 2026-12-24: "I have inspected hundreds of these and have never received
+// them in this format", after the 12/23 one-line-per-position layout). Lines are added only for each TC/TS specialty, as the
+// form's own example shows (John Smith: TC 8 on one line, TS 1 on the next); a TC and a TS on the same specialty share a line.
+// The name and every other position box ride the person's first line; M or H prints on every line.
 interface CMS209Row { name: string; ld: boolean; cc: boolean; tc: string; ts: string; gs: boolean; tp: boolean; ctGs: boolean; ct: boolean; mh: string; }
 
 const CMS209_CLIA_ROLES = CMS209_POSITIONS;
@@ -7020,36 +7021,36 @@ function cms209FmtName(e: { last_name: string; first_name: string; middle_initia
   return `${e.last_name}, ${e.first_name}${e.middle_initial ? " " + e.middle_initial : ""}`;
 }
 
-// One employee's lines, in the form's column order: LD, CC, each TC (specialty ascending), each TS (ascending), GS, TP,
-// CT/GS, CT. A TC and a TS on the same specialty are two lines. M or H is the person's highest level of qualification
-// (item 4: "Indicate each individual's highest level of qualification"), on each of their lines.
+// One employee's lines: a single line, unless they hold TC/TS specialties, in which case one line per specialty number
+// (ascending), TC and TS on the same number on the same line, the name and the LD, CC, GS, TP, CT/GS and CT boxes on the
+// first line. M or H is the person's highest level of qualification (item 4: "Indicate each individual's highest level of
+// qualification"), on each of their lines.
 export function buildEmployeeRows(emp: CMS209Input["employees"][number]): CMS209Row[] {
   const empRoles = emp.roles || [];
   const roleSet = new Set(empRoles.map(r => r.role));
   // Appears on the 209 only if the director assigned a CLIA position. Dropped the
   // old performs_testing-based inclusion: it placed un-designated staff on the form.
   if (!CMS209_CLIA_ROLES.some(role => roleSet.has(role))) return [];
-  const specsOf = (role: string) => Array.from(new Set(empRoles.filter(r => r.role === role && r.specialty_number).map(r => r.specialty_number!))).sort((a, b) => a - b);
-  const name = cms209FmtName(emp);
+  const specsOf = (role: string) => empRoles.filter(r => r.role === role && r.specialty_number).map(r => r.specialty_number!);
+  const tcSpecs = specsOf("TC"), tsSpecs = specsOf("TS");
+  const specs = Array.from(new Set([...tcSpecs, ...tsSpecs])).sort((a, b) => a - b);
   const mh = emp.highest_complexity === "M" ? "M" : "H";
-  const blank: CMS209Row = { name: "", ld: false, cc: false, tc: "", ts: "", gs: false, tp: false, ctGs: false, ct: false, mh };
-  const lines: CMS209Row[] = [];
-  if (roleSet.has("LD")) lines.push({ ...blank, ld: true });
-  if (roleSet.has("CC")) lines.push({ ...blank, cc: true });
-  for (const s of specsOf("TC")) lines.push({ ...blank, tc: String(s) });
-  for (const s of specsOf("TS")) lines.push({ ...blank, ts: String(s) });
-  if (roleSet.has("GS")) lines.push({ ...blank, gs: true });
   // TP prints only when the TP position is explicitly assigned. performs_testing is
   // a roster attribute, not a CLIA position, so it never derives TP (deriving it put
   // un-designated staff on the form as Testing Personnel). Fixed 2026-10-03.
-  if (roleSet.has("TP")) lines.push({ ...blank, tp: true });
-  if (roleSet.has("CT_GS")) lines.push({ ...blank, ctGs: true });
-  if (roleSet.has("CT")) lines.push({ ...blank, ct: true });
-  // A person whose only positions are a TC or TS with no specialty yet still gets their line, blank, as before, and the
-  // readiness banner names the missing number (cms209Gaps).
-  if (!lines.length) lines.push({ ...blank });
-  lines[0] = { ...lines[0], name };
-  return lines;
+  const first: CMS209Row = {
+    name: cms209FmtName(emp), ld: roleSet.has("LD"), cc: roleSet.has("CC"), tc: "", ts: "", gs: roleSet.has("GS"),
+    tp: roleSet.has("TP"), ctGs: roleSet.has("CT_GS"), ct: roleSet.has("CT"), mh,
+  };
+  // A person whose only positions are a TC or TS with no specialty yet still gets their line, blank, and the readiness
+  // banner names the missing number (cms209Gaps).
+  if (!specs.length) return [first];
+  const blank: CMS209Row = { name: "", ld: false, cc: false, tc: "", ts: "", gs: false, tp: false, ctGs: false, ct: false, mh };
+  return specs.map((spec, i) => ({
+    ...(i === 0 ? first : blank),
+    tc: tcSpecs.includes(spec) ? String(spec) : "",
+    ts: tsSpecs.includes(spec) ? String(spec) : "",
+  }));
 }
 
 // Person-BLOCKS, medical director first. Each block is one person's rows and is
