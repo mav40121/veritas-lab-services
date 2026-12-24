@@ -390,9 +390,10 @@ import { lotCohortsFor, pairInCohort } from "@shared/lotToLotCohort";
 import { cms116DirectorName } from "@shared/cms116Form";
 import { calculateRefInterval } from "../client/src/lib/calculations";
 import { deepResolveCensored, computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
+import { linearityVerdict, type LinearityLevelIn } from "@shared/linearityVerdict";
 import { calVerCensoredFails, linearityCensoredFails } from "@shared/censoredLimit";
 import { checkAcceptReason } from "@shared/acceptDespiteFail";
-import { heldForVerdictRuleDecision, refIntervalHoldReasons } from "./verdictRuleHold";
+import { heldForVerdictRuleDecision, linearityCensoringRuleChanges, refIntervalHoldReasons } from "./verdictRuleHold";
 import { computePTCoagStatus, ptCoagStatusByResultsPageRule } from "./ptCoagVerdict";
 // Shown wherever a self-serve path used to create a lab (2026-10-14, Michael Q195 = 1).
 export const LAB_SETUP_BY_STAFF_MESSAGE = "Your lab is set up by the Veritas Lab Services team after a short call. Reach us at www.veritaslabservices.com/contact or info@veritaslabservices.com.";
@@ -808,52 +809,16 @@ export function computeStudyStatus(studyType: string, dataPointsJson: string, in
       return allPass ? "pass" : "fail";
     }
     if (studyType === "linearity") {
-      // CLSI EP06 verification: ordinary-least-squares regression of per-level
-      // measured-mean vs assigned target. Pass when |slope - 1| * 100 <= TEa%
-      // AND r^2 >= 0.95. Replicates per level (Longstreth practice: N=3)
-      // collapse to the per-level mean before regression.
-      // Data shape: { analyte, units, levels: [{ name, assigned_value,
-      // replicates: number[] }] }.
-      const levels = (rawData?.levels || []) as Array<{ name?: string; assigned_value?: number | null; replicates?: number[] }>;
-      if (!Array.isArray(levels) || levels.length < 3) return "fail";
-      // M1: a censored replicate that can't be within its level's limit fails the study (shared/censoredLimit.ts).
-      if (linearityCensoredFails(rawData, cliaAllowableError, teaIsPercentage, cliaAbsoluteFloor).length) return "fail";
-      const pts: { x: number; y: number }[] = [];
-      for (const lvl of levels) {
-        const assigned = Number(lvl?.assigned_value ?? NaN);
-        const reps = (lvl?.replicates || []).filter(v => v !== null && v !== undefined && !isNaN(v as number)) as number[];
-        if (!isFinite(assigned) || reps.length === 0) continue;
-        const mean = reps.reduce((s, v) => s + v, 0) / reps.length;
-        pts.push({ x: assigned, y: mean });
-      }
-      if (pts.length < 3) return "fail";
-      const n = pts.length;
-      const meanX = pts.reduce((s, p) => s + p.x, 0) / n;
-      const meanY = pts.reduce((s, p) => s + p.y, 0) / n;
-      const ssXX = pts.reduce((s, p) => s + (p.x - meanX) ** 2, 0);
-      const ssYY = pts.reduce((s, p) => s + (p.y - meanY) ** 2, 0);
-      const ssXY = pts.reduce((s, p) => s + (p.x - meanX) * (p.y - meanY), 0);
-      if (ssXX === 0 || ssYY === 0) return "fail";
-      const slope = ssXY / ssXX;
-      const r2 = (ssXY * ssXY) / (ssXX * ssYY);
-      const slopeBiasPct = Math.abs(slope - 1) * 100;
-      if (teaIsPercentage) return (slopeBiasPct <= cliaAllowableError * 100 && r2 >= 0.95) ? "pass" : "fail";
-      // A limit in units (Michael 2026-11-08, Q240 = 1): every level's mean within the limit of its assigned value,
-      // and r² >= 0.95, on the levels the results screen uses (assigned value present and not 0; studyResults.ts).
-      // Before this, a units limit was compared as 100% slope error, so r² alone decided.
-      const FP_EPS = 1e-9;
-      const used = pts.filter((p) => p.x !== 0);
-      if (used.length < 3) return "fail";
-      const k = used.length;
-      const mX = used.reduce((s, p) => s + p.x, 0) / k;
-      const mY = used.reduce((s, p) => s + p.y, 0) / k;
-      const sXX = used.reduce((s, p) => s + (p.x - mX) ** 2, 0);
-      const sYY = used.reduce((s, p) => s + (p.y - mY) ** 2, 0);
-      const sXY = used.reduce((s, p) => s + (p.x - mX) * (p.y - mY), 0);
-      if (sXX === 0 || sYY === 0) return "fail";
-      const r2Used = (sXY * sXY) / (sXX * sYY);
-      const levelsPass = used.every((p) => Math.abs(p.y - p.x) <= cliaAllowableError + FP_EPS);
-      return (levelsPass && r2Used >= 0.95 - FP_EPS) ? "pass" : "fail";
+      // CLSI EP06 verification (Michael 2026-12-23, option 1): the results screen's rule (shared/linearityVerdict.ts), on the
+      // replicates resolved through the study's censoring setting as the screen resolves them (deepResolveCensored), after M1's
+      // rule (a censored replicate that can't be within its level's limit fails the study). Before, this branch had its own
+      // regression and dropped every censored replicate whatever the setting; server/verdictRuleHold.ts keeps that reading
+      // (linearityStatusBeforeCensoringRule) to hold the saved rows it judges differently.
+      const levels = (rawData?.levels || []) as LinearityLevelIn[];
+      if (!Array.isArray(levels)) return "fail";
+      const resolved = deepResolveCensored(levels, censoringPolicy) as LinearityLevelIn[];
+      const fails = linearityCensoredFails(rawData, cliaAllowableError, teaIsPercentage, cliaAbsoluteFloor);
+      return linearityVerdict(resolved, cliaAllowableError, teaIsPercentage, cliaAbsoluteFloor, fails).overallPass ? "pass" : "fail";
     }
     if (studyType === "reportable_range") {
       // Reportable Range / AMR Verification per CLIA 493.1255. Lab declares
@@ -926,12 +891,35 @@ export function isUnitsRuleStudy(study: { studyType?: string; study_type?: strin
   return !isPct && (type === "precision" || type === "lot_to_lot" || type === "linearity");
 }
 
+// Michael 2026-12-23 (option 1): a stored verdict follows the study's censoring setting. Until then the boot recompute judged every
+// study under Exclude (getAllStudies never carried studies.censoring_policy), so a study saved under a substitute setting was
+// rewritten to its Exclude verdict on the next deploy. True when the two readings differ for this row: the boot holds it, as saved,
+// until Michael has GET /api/admin/veritacheck/censoring-setting-counts. Linearity has its own comparison (verdictRuleHold.ts
+// linearity_censoring: the old linearity reading against the new one under the setting).
+export function censoringSettingBootChanges(study: { studyType?: string; study_type?: string; dataPoints?: string; data_points?: string; instruments?: string;
+  cliaAllowableError?: number; clia_allowable_error?: number; teaIsPercentage?: number | null; tea_is_percentage?: number | null; cliaAbsoluteFloor?: number | null; clia_absolute_floor?: number | null },
+  policy: CensoringPolicy): boolean {
+  const type = study.studyType ?? study.study_type;
+  if (!type || policy === "exclude" || type === "linearity") return false;
+  const dp = study.dataPoints ?? study.data_points ?? "";
+  if (!String(dp).includes('"censored"')) return false;
+  const args = [dp, study.instruments ?? "[]", Number(study.cliaAllowableError ?? study.clia_allowable_error), (study.teaIsPercentage ?? study.tea_is_percentage) !== 0, (study.cliaAbsoluteFloor ?? study.clia_absolute_floor ?? null) as number | null] as const;
+  const underSetting = computeStudyStatus(type, ...args, policy);
+  if (lastStudyStatusWasError()) return false;
+  const underExclude = computeStudyStatus(type, ...args, "exclude");
+  if (lastStudyStatusWasError()) return false;
+  return underSetting !== underExclude;
+}
+
 // Recompute and fix status for all existing studies
 export function recomputeAllStudyStatuses(): { fixed: number; skipped: number } {
   const allStudies = storage.getAllStudies();
   let fixed = 0;
   let skipped = 0;
   const sqlite = (db as any).$client;
+  // Each study's censoring setting (Michael 2026-12-23). studies.censoring_policy isn't in the drizzle schema, so getAllStudies
+  // never carried it and every boot judged every study under Exclude, whatever the setting the results page applies.
+  const policyOf = new Map<number, string>((sqlite.prepare("SELECT id, censoring_policy FROM studies").all() as any[]).map((r) => [Number(r.id), r.censoring_policy || "exclude"]));
   // B26: studies saved with laboratory acceptance rules (studies.lab_rules_json). Every other study is recomputed exactly as before.
   const ruledRows = new Map<number, any>((sqlite.prepare("SELECT * FROM studies WHERE lab_rules_json IS NOT NULL").all() as any[]).map((r) => [Number(r.id), r]));
   for (const study of allStudies) {
@@ -947,11 +935,15 @@ export function recomputeAllStudyStatuses(): { fixed: number; skipped: number } 
     // reference range row the results page's rule could judge differently from the old stored reading, stay as saved
     // until Michael has GET /api/admin/veritacheck/lot-abnormal-refrange-counts and decides (server/verdictRuleHold.ts). M1 (2026-12-23):
     // a study holding a censored result that can't be within its level's limit is held the same way (censored-limit-counts).
-    if (heldForVerdictRuleDecision(study as any)) continue;
+    const censoringPolicy = (policyOf.get(Number(study.id)) || "exclude") as CensoringPolicy;
+    if (heldForVerdictRuleDecision({ ...(study as any), censoringPolicy })) continue;
+    // A study saved under a substitute setting that the boot, judging under Exclude, read differently stays as saved until
+    // Michael has GET /api/admin/veritacheck/censoring-setting-counts (Michael 2026-12-23, option 1).
+    if (censoringSettingBootChanges(study as any, censoringPolicy)) continue;
     // BUG-150 (2026-11-09): a saved draft has no verdict yet. Without this, every deploy turned every draft into a PASS or FAIL
     // and the dashboard stopped listing it as a draft. It gets its verdict when it is finished.
     if (study.status === "draft") continue;
-    const cliaComputed = computeStudyStatus(study.studyType, study.dataPoints, study.instruments, study.cliaAllowableError, (study as any).teaIsPercentage !== 0, (study as any).cliaAbsoluteFloor ?? null, (study as any).censoringPolicy ?? "exclude");
+    const cliaComputed = computeStudyStatus(study.studyType, study.dataPoints, study.instruments, study.cliaAllowableError, (study as any).teaIsPercentage !== 0, (study as any).cliaAbsoluteFloor ?? null, censoringPolicy);
     // #69 (2026-10-07): an exception inside computeStudyStatus returns the
     // fail-safe "fail", not a verdict. Writing that over a stored status at
     // boot would mark a study FAIL because the recompute could not READ it
@@ -13736,7 +13728,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       payload.cliaAllowableError,
       (payload as any).teaIsPercentage !== 0,
       (payload as any).cliaAbsoluteFloor ?? null,
-      (payload as any).censoringPolicy ?? "exclude"
+      // The study's own censoring setting when the body doesn't carry one (Michael 2026-12-23): it is set on the results page,
+      // and an Edit save sent none, so the stored verdict was judged under Exclude while the screen used the setting.
+      (payload as any).censoringPolicy ?? existing.censoring_policy ?? "exclude"
     );
 
     (db as any).$client.prepare(`
@@ -14131,7 +14125,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       payload.cliaAllowableError,
       (payload as any).teaIsPercentage !== 0,
       (payload as any).cliaAbsoluteFloor ?? null,
-      (payload as any).censoringPolicy ?? "exclude"
+      // The study's own censoring setting when the body doesn't carry one (Michael 2026-12-23): it is set on the results page,
+      // and an Edit save sent none, so the stored verdict was judged under Exclude while the screen used the setting.
+      (payload as any).censoringPolicy ?? existing.censoring_policy ?? "exclude"
     );
 
     (db as any).$client.prepare(`
@@ -36720,6 +36716,65 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       }
     }
     res.json({ ...out, byLab });
+  });
+
+  // ── ADMIN: stored verdicts follow the study's censoring setting (Michael 2026-12-23, option 1). Two groups of saved studies, both
+  // held at boot until Michael decides, and how many saved verdicts the rule would change:
+  //   linearity: the reading from before (every censored replicate dropped, its own regression) and the results screen's rule on the
+  //     study's setting judge it differently (server/verdictRuleHold.ts linearity_censoring; shared/linearityVerdict.ts);
+  //   savedUnderSubstitute: any other type saved under a substitute setting whose verdict under the setting differs from the one under
+  //     Exclude, the only reading the boot recompute used (censoringSettingBootChanges).
+  // Header x-admin-secret only; counts and lab ids, no names. Read-only: nothing is written.
+  app.get("/api/admin/veritacheck/censoring-setting-counts", (req, res) => {
+    if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
+    const sqlite = (db as any).$client;
+    const rows = sqlite.prepare(
+      `SELECT s.lab_id, s.study_type, s.status, s.lifecycle_state, s.clia_allowable_error, s.tea_is_percentage, s.clia_absolute_floor,
+              s.data_points, s.instruments, s.censoring_policy, l.is_demo
+         FROM studies s LEFT JOIN labs l ON l.id = s.lab_id`
+    ).all() as any[];
+    const group = () => ({ studies: 0, drafts: 0, signed: 0, onDemoLabs: 0, savedPass: 0, savedFail: 0, newRulePass: 0, newRuleFail: 0,
+      wouldChange: 0, passToFail: 0, failToPass: 0, signedWouldChange: 0, notEvaluable: 0, byType: {} as Record<string, number>, byPolicy: {} as Record<string, number>,
+      byLab: {} as Record<string, { isDemo: boolean | null; studies: number; drafts: number; signed: number; wouldChange: number }> });
+    const linearity = group(), savedUnderSubstitute = group();
+    const totals = { studies: rows.length, linearityStudies: 0, linearityWithCensoredReplicates: 0, savedUnderSubstituteSetting: 0, heldByM1First: 0 };
+    const add = (g: ReturnType<typeof group>, r: any) => {
+      const lab = String(r.lab_id ?? "none");
+      g.byLab[lab] = g.byLab[lab] || { isDemo: r.lab_id == null || r.is_demo == null ? null : r.is_demo === 1, studies: 0, drafts: 0, signed: 0, wouldChange: 0 };
+      g.studies++; g.byLab[lab].studies++;
+      g.byType[r.study_type] = (g.byType[r.study_type] || 0) + 1;
+      const policy = r.censoring_policy || "exclude";
+      g.byPolicy[policy] = (g.byPolicy[policy] || 0) + 1;
+      if (r.is_demo === 1) g.onDemoLabs++;
+      const signed = r.lifecycle_state === "finalized";
+      if (signed) { g.signed++; g.byLab[lab].signed++; }
+      if (r.status === "draft") { g.drafts++; g.byLab[lab].drafts++; return; }
+      if (r.status === "pass") g.savedPass++; else if (r.status === "fail") g.savedFail++;
+      const next = computeStudyStatus(r.study_type, r.data_points, r.instruments, r.clia_allowable_error, r.tea_is_percentage !== 0, r.clia_absolute_floor ?? null, policy);
+      if (lastStudyStatusWasError()) { g.notEvaluable++; return; }
+      if (next === "pass") g.newRulePass++; else g.newRuleFail++;
+      if (next !== r.status) {
+        g.wouldChange++; g.byLab[lab].wouldChange++;
+        if (r.status === "pass") g.passToFail++; else if (r.status === "fail") g.failToPass++;
+        if (signed) g.signedWouldChange++;
+      }
+    };
+    for (const r of rows) {
+      const policy = (r.censoring_policy || "exclude") as CensoringPolicy;
+      if (policy !== "exclude") totals.savedUnderSubstituteSetting++;
+      if (r.study_type === "linearity") {
+        totals.linearityStudies++;
+        let data: any = null;
+        try { data = JSON.parse(r.data_points || "null"); } catch { /* unreadable */ }
+        if (Array.isArray(data?.levels) && data.levels.some((l: any) => Array.isArray(l?.replicates) && l.replicates.some((v: unknown) => isCensored(v)))) totals.linearityWithCensoredReplicates++;
+      }
+      const held = heldForVerdictRuleDecision(r);
+      if (held === "censored_outside_limit") { if (linearityCensoringRuleChanges(r) || censoringSettingBootChanges(r, policy)) totals.heldByM1First++; continue; }
+      if (held === "linearity_censoring") { add(linearity, r); continue; }
+      if (held) continue;
+      if (censoringSettingBootChanges(r, policy)) add(savedUnderSubstitute, r);
+    }
+    res.json({ totals, linearity, savedUnderSubstitute });
   });
 
   // ── ADMIN: verification slots and verifications on file whose study, analyzer or analyte isn't the verification's own, counts only

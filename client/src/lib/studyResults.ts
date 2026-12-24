@@ -19,6 +19,7 @@ import type { Study } from "../../../shared/schema";
 import { savedRegressionModel } from "../../../shared/regressionModel";
 import { instrumentListText } from "@shared/studyInstrumentNames";
 import { calVerCensoredFails, linearityCensoredFails, censoredFailSentence } from "../../../shared/censoredLimit";
+import { linearityVerdict, type LinearityLevelIn } from "../../../shared/linearityVerdict";
 
 // 2026-06-11: a saved study's data_points may contain censored ("<17") values
 // (Censoring Level 2). The on-screen results are RE-COMPUTED from data_points
@@ -251,59 +252,11 @@ export function computeStudyResults(study: Study): StudyResults {
     const absFloor = ((study as any).cliaAbsoluteFloor ?? null) as number | null;
     const absUnit = ((study as any).cliaAbsoluteUnit ?? null) as string | null;
     const inLevels = Array.isArray(levels) ? levels : [];
-    const FP_EPS = 1e-9;
-    // M1: a censored replicate that can't be within its level's limit fails that level, found on the data as saved.
+    // M1 (a censored replicate that can't be within its level's limit fails that level), found on the data as saved; then the one
+    // linearity rule (shared/linearityVerdict.ts), which the stored verdict uses too.
     const linCensored = linearityCensoredFails(savedDataPoints, tea, teaIsPercentage, absFloor);
-    const censoredByLevel = new Map<number, string[]>();
-    for (const c of linCensored) censoredByLevel.set(c.index, [...(censoredByLevel.get(c.index) || []), c.reason]);
-    // Per-level rows
-    const perLevel = inLevels.map((lv, lvIndex) => {
-      const reps = (lv.replicates || []).filter(v => v !== undefined && v !== null && !isNaN(v as number)) as number[];
-      const n = reps.length;
-      const assigned = lv.assigned_value;
-      if (n === 0 || assigned === null || assigned === undefined || assigned === 0) {
-        const cr = censoredByLevel.get(lvIndex);
-        return { name: lv.name, assigned_value: assigned ?? null, n, mean: null, sd: null, pctRecovery: null, absBias: null, allowance: null, verdict: cr ? "fail" : "incomplete", ...(cr ? { censoredReasons: cr } : {}) };
-      }
-      const mean = reps.reduce((s, v) => s + v, 0) / n;
-      const variance = n > 1 ? reps.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1) : 0;
-      const sdv = Math.sqrt(variance);
-      const pctRecovery = (mean / assigned) * 100;
-      const absBias = Math.abs(mean - assigned);
-      const pctAllowance = teaIsPercentage ? Math.abs(assigned) * tea : 0;
-      const absAllowance = teaIsPercentage ? (absFloor ?? 0) : tea;
-      const allowance = Math.max(pctAllowance, absAllowance);
-      const censoredReasons = censoredByLevel.get(lvIndex);
-      const pass = absBias <= allowance + FP_EPS && !censoredReasons;
-      return { name: lv.name, assigned_value: assigned, n, mean, sd: sdv, pctRecovery, absBias, allowance, verdict: pass ? "pass" : "fail", ...(censoredReasons ? { censoredReasons } : {}) };
-    });
-    // Regression on usable levels (assigned + replicates present)
-    const usablePts = perLevel
-      .filter(l => l.assigned_value !== null && l.assigned_value !== undefined && l.assigned_value !== 0 && l.mean !== null)
-      .map(l => ({ x: l.assigned_value as number, y: l.mean as number }));
-    let slope = 0, intercept = 0, r2 = 0, slopeBiasPct = 0;
-    if (usablePts.length >= 3) {
-      const n = usablePts.length;
-      const meanX = usablePts.reduce((s, p) => s + p.x, 0) / n;
-      const meanY = usablePts.reduce((s, p) => s + p.y, 0) / n;
-      const ssXX = usablePts.reduce((s, p) => s + (p.x - meanX) ** 2, 0);
-      const ssYY = usablePts.reduce((s, p) => s + (p.y - meanY) ** 2, 0);
-      const ssXY = usablePts.reduce((s, p) => s + (p.x - meanX) * (p.y - meanY), 0);
-      slope = ssXX > 0 ? ssXY / ssXX : 0;
-      intercept = meanY - slope * meanX;
-      r2 = (ssXX > 0 && ssYY > 0) ? (ssXY * ssXY) / (ssXX * ssYY) : 0;
-      slopeBiasPct = Math.abs(slope - 1) * 100;
-    }
-    // A percent limit: |slope - 1| x 100 within the percent. A limit in units (Michael 2026-11-08, Q240 = 1): every
-    // usable level's mean within the limit of its assigned value, the test calibration verification already applies to a
-    // units limit; there's no slope percent to compare a number in units with. r² >= 0.95 either way. Server:
-    // computeStudyStatus, same rule.
-    const r2Pass = r2 >= 0.95 - FP_EPS;
-    const judged = perLevel.filter(l => l.verdict === "pass" || l.verdict === "fail");
-    const levelsFailed = judged.filter(l => l.verdict === "fail").length;
-    const maxAbsBias = judged.length ? Math.max(...judged.map(l => l.absBias as number)) : 0;
-    const slopePass = teaIsPercentage ? slopeBiasPct <= tea * 100 + FP_EPS : levelsFailed === 0;
-    const overallPass = usablePts.length >= 3 && slopePass && r2Pass && linCensored.length === 0;
+    const { perLevel, usablePts, slope, intercept, r2, slopeBiasPct, r2Pass, judged, levelsFailed, maxAbsBias, slopePass, overallPass } =
+      linearityVerdict(inLevels as LinearityLevelIn[], tea, teaIsPercentage, absFloor, linCensored);
     const critUnit = criterionForm(study).unit || units || "";
     const teaTxt = teaIsPercentage ? `${(tea * 100).toFixed(1)}%${absFloor ? ` or ${absFloor} ${absUnit || ""}` : ""}` : `±${tea}${critUnit ? ` ${critUnit}` : ""}`;
     const levelTxt = `largest difference ${maxAbsBias.toFixed(3)}${critUnit ? ` ${critUnit}` : ""}`;

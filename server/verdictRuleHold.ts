@@ -17,19 +17,24 @@
 //     Linearity + Correlation / Method Comparison or linearity study holding a censored result that can't be within its
 //     level's limit (shared/censoredLimit.ts). The rule now fails that level whatever the censoring setting; the old one
 //     followed the setting (exclude dropped it). Counted by GET /api/admin/veritacheck/censored-limit-counts.
+//   linearity_censoring (Michael 2026-12-23, option 1): a linearity study the stored reading from before (every censored
+//     replicate dropped, its own regression) and the results screen's rule on the study's censoring setting judge differently.
+//     Counted by GET /api/admin/veritacheck/censoring-setting-counts.
 
 import { lotCohortRuleChanges } from "@shared/lotToLotCohort";
 import { isCensored, type CensoringPolicy } from "@shared/censoring";
 import { calculateRefInterval } from "../client/src/lib/calculations";
 import { deepResolveCensored } from "../client/src/lib/studyResults";
 import { calVerCensoredFails, linearityCensoredFails } from "@shared/censoredLimit";
+import { linearityVerdict, type LinearityLevelIn } from "@shared/linearityVerdict";
 
-export type VerdictRuleHold = "lot_to_lot_one_cohort" | "ref_interval" | "censored_outside_limit";
+export type VerdictRuleHold = "lot_to_lot_one_cohort" | "ref_interval" | "censored_outside_limit" | "linearity_censoring";
 
 type StudyLike = {
   studyType?: string; study_type?: string; dataPoints?: string | null; data_points?: string | null;
   instruments?: string | null; cliaAllowableError?: number; clia_allowable_error?: number;
   teaIsPercentage?: number | boolean; tea_is_percentage?: number | null; cliaAbsoluteFloor?: number | null; clia_absolute_floor?: number | null;
+  censoringPolicy?: string | null; censoring_policy?: string | null;
 };
 
 /** M1: a saved calibration verification, combined or linearity study holding a censored result that can't be within its level's limit. */
@@ -79,10 +84,93 @@ export function refIntervalHoldReasons(dataPoints: unknown, policy: CensoringPol
   };
 }
 
+// linearity_censoring (Michael 2026-12-23, option 1): the stored linearity verdict now follows the study's censoring setting
+// exactly as the results screen does (shared/linearityVerdict.ts). This is the stored reading from before, kept only to find the
+// saved rows the two judge differently: it dropped every censored replicate whatever the setting, and ran its own regression.
+// Frozen as it was on 2026-12-23 (M1's rule included); never use it to judge a study.
+export function linearityStatusBeforeCensoringRule(rawData: any, cliaAllowableError: number, teaIsPercentage: boolean, cliaAbsoluteFloor: number | null): "pass" | "fail" {
+  // CLSI EP06 verification: ordinary-least-squares regression of per-level
+  // measured-mean vs assigned target. Pass when |slope - 1| * 100 <= TEa%
+  // AND r^2 >= 0.95. Replicates per level (Longstreth practice: N=3)
+  // collapse to the per-level mean before regression.
+  // Data shape: { analyte, units, levels: [{ name, assigned_value,
+  // replicates: number[] }] }.
+  const levels = (rawData?.levels || []) as Array<{ name?: string; assigned_value?: number | null; replicates?: number[] }>;
+  if (!Array.isArray(levels) || levels.length < 3) return "fail";
+  // M1: a censored replicate that can't be within its level's limit fails the study (shared/censoredLimit.ts).
+  if (linearityCensoredFails(rawData, cliaAllowableError, teaIsPercentage, cliaAbsoluteFloor).length) return "fail";
+  const pts: { x: number; y: number }[] = [];
+  for (const lvl of levels) {
+    const assigned = Number(lvl?.assigned_value ?? NaN);
+    const reps = (lvl?.replicates || []).filter(v => v !== null && v !== undefined && !isNaN(v as number)) as number[];
+    if (!isFinite(assigned) || reps.length === 0) continue;
+    const mean = reps.reduce((s, v) => s + v, 0) / reps.length;
+    pts.push({ x: assigned, y: mean });
+  }
+  if (pts.length < 3) return "fail";
+  const n = pts.length;
+  const meanX = pts.reduce((s, p) => s + p.x, 0) / n;
+  const meanY = pts.reduce((s, p) => s + p.y, 0) / n;
+  const ssXX = pts.reduce((s, p) => s + (p.x - meanX) ** 2, 0);
+  const ssYY = pts.reduce((s, p) => s + (p.y - meanY) ** 2, 0);
+  const ssXY = pts.reduce((s, p) => s + (p.x - meanX) * (p.y - meanY), 0);
+  if (ssXX === 0 || ssYY === 0) return "fail";
+  const slope = ssXY / ssXX;
+  const r2 = (ssXY * ssXY) / (ssXX * ssYY);
+  const slopeBiasPct = Math.abs(slope - 1) * 100;
+  if (teaIsPercentage) return (slopeBiasPct <= cliaAllowableError * 100 && r2 >= 0.95) ? "pass" : "fail";
+  // A limit in units (Michael 2026-11-08, Q240 = 1): every level's mean within the limit of its assigned value,
+  // and r² >= 0.95, on the levels the results screen uses (assigned value present and not 0; studyResults.ts).
+  // Before this, a units limit was compared as 100% slope error, so r² alone decided.
+  const FP_EPS = 1e-9;
+  const used = pts.filter((p) => p.x !== 0);
+  if (used.length < 3) return "fail";
+  const k = used.length;
+  const mX = used.reduce((s, p) => s + p.x, 0) / k;
+  const mY = used.reduce((s, p) => s + p.y, 0) / k;
+  const sXX = used.reduce((s, p) => s + (p.x - mX) ** 2, 0);
+  const sYY = used.reduce((s, p) => s + (p.y - mY) ** 2, 0);
+  const sXY = used.reduce((s, p) => s + (p.x - mX) * (p.y - mY), 0);
+  if (sXX === 0 || sYY === 0) return "fail";
+  const r2Used = (sXY * sXY) / (sXX * sYY);
+  const levelsPass = used.every((p) => Math.abs(p.y - p.x) <= cliaAllowableError + FP_EPS);
+  return (levelsPass && r2Used >= 0.95 - FP_EPS) ? "pass" : "fail";
+}
+
+/** The saved verdict the current rule gives a linearity row (the results screen's reading of its censoring setting). */
+export function linearityStatusNow(rawData: any, tea: number, pct: boolean, floor: number | null, policy: CensoringPolicy): "pass" | "fail" {
+  const levels = (rawData?.levels || []) as LinearityLevelIn[];
+  if (!Array.isArray(levels)) return "fail";
+  const resolved = deepResolveCensored(levels, policy) as LinearityLevelIn[];
+  return linearityVerdict(resolved, tea, pct, floor, linearityCensoredFails(rawData, tea, pct, floor)).overallPass ? "pass" : "fail";
+}
+
+/** A saved linearity row the reading from before and the current one judge differently (a row M1 holds is M1's). */
+export function linearityCensoringRuleChanges(study: StudyLike): boolean {
+  if ((study.studyType ?? study.study_type) !== "linearity") return false;
+  const c = criterionOf(study);
+  if (!c) return false;
+  const data = parsed(study);
+  if (!data) return false;
+  const policy = ((study.censoringPolicy ?? study.censoring_policy) || "exclude") as CensoringPolicy;
+  try {
+    return linearityStatusBeforeCensoringRule(data, c.tea, c.pct, c.floor) !== linearityStatusNow(data, c.tea, c.pct, c.floor, policy);
+  } catch { return false; }
+}
+
+function criterionOf(study: StudyLike): { tea: number; pct: boolean; floor: number | null } | null {
+  const tea = Number(study.cliaAllowableError ?? study.clia_allowable_error);
+  if (!Number.isFinite(tea)) return null;
+  const pctRaw = study.teaIsPercentage ?? study.tea_is_percentage;
+  const pct = pctRaw === undefined || pctRaw === null ? true : pctRaw !== 0 && pctRaw !== false;
+  return { tea, pct, floor: (study.cliaAbsoluteFloor ?? study.clia_absolute_floor ?? null) as number | null };
+}
+
 export function heldForVerdictRuleDecision(study: StudyLike): VerdictRuleHold | null {
   const type = study.studyType ?? study.study_type;
   if (type === "lot_to_lot") return lotCohortRuleChanges(parsed(study)) ? "lot_to_lot_one_cohort" : null;
   if (type === "ref_interval") return refIntervalRuleChanges(parsed(study)) ? "ref_interval" : null;
   if (censoredOutsideLimitRow(study)) return "censored_outside_limit";
+  if (linearityCensoringRuleChanges(study)) return "linearity_censoring";
   return null;
 }
