@@ -127,6 +127,9 @@ async function main() {
     const bad = await putSchedule(orgX, ["12month"], C.token);
     check("3h. an unknown point is refused", bad.status === 400 && bad.body?.code === "POINTS_INVALID");
     check("3i. nothing written by the refusals", audits(orgX).length === 0 && JSON.stringify(pending(ca)) === JSON.stringify(want(exp400, null)));
+    const lget = await req("GET", `/api/organizations/${orgX}/certificate-reminder-schedule`, undefined, L.token);
+    const qget = await req("GET", `/api/organizations/${orgX}/certificate-reminder-schedule`, undefined, Q.token);
+    check("3j. someone who doesn't manage X can't read X's schedule (an admin of one of its labs, another organization's owner)", lget.status === 403 && lget.body?.code === "ORG_ADMIN_ONLY" && qget.status === 403, `${lget.status} ${qget.status}`);
 
     // 4) The org admin sets 6 months, 3 months, 60 days, 30 days.
     const put1 = await putSchedule(orgX, LIFEPOINT, C.token);
