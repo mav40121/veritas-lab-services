@@ -11,6 +11,7 @@ import { itemsForPosition, positionLabel, complexityLabel, isDelegationPosition,
 import { competencyAttestationText } from "@shared/delegationCompetencyAttestation";
 import { stampPdfAuthor } from "./pdfMeta";
 import { labLocalDate, labToday } from "./dateLocal";
+import { CMS209_POSITIONS, cms209NameTokens, withOneDirector } from "./cms209Roles";
 import type { Study } from "@shared/schema";
 import { isQuizImage } from "@shared/quizImages";
 import { shownOptions } from "@shared/quizOptions";
@@ -6784,6 +6785,9 @@ interface CMS209Input {
     performs_testing: number;
     qualifications_text: string | null;
     roles: { role: string; specialty_number: number | null }[];
+    // Read by withOneDirector: an active holder of LD is kept over one who left. The routes pass only the people the 209
+    // lists (cms209Listed: active, and anyone who left in the last two years).
+    status?: string | null;
   }[];
   specialties: Record<number, string>;
   medicalDirectorName?: string | null;
@@ -6997,52 +7001,47 @@ function buildCMS209HTML(input: CMS209Input): string {
   </body></html>`;
 }
 
-// One printable line per person, but TC/TS split into one row per specialty
-// (name + the other roles ride the first of those rows).
+// One printed line. Each line holds exactly one CLIA position (2026-12-23, the form's own instruction: "Use a separate
+// line for personnel holding more than one CLIA position", and on page 2, for a TC or TS in more than one specialty,
+// "use a separate line for each"). The name prints on a person's first line only; M or H prints on every line.
 interface CMS209Row { name: string; ld: boolean; cc: boolean; tc: string; ts: string; gs: boolean; tp: boolean; ctGs: boolean; ct: boolean; mh: string; }
 
-// One employee's rows: a single row, unless they hold TC/TS specialties, in
-// which case one row per specialty (name + the other roles ride the first row).
-const CMS209_CLIA_ROLES = ["LD", "CC", "TC", "TS", "GS", "TP", "CT", "CT_GS"] as const;
+const CMS209_CLIA_ROLES = CMS209_POSITIONS;
 
 function cms209FmtName(e: { last_name: string; first_name: string; middle_initial?: string | null }): string {
   return `${e.last_name}, ${e.first_name}${e.middle_initial ? " " + e.middle_initial : ""}`;
 }
-// Order-insensitive name key for matching a free-text MD designation ("David
-// McCormick") to a roster employee ("McCormick" / "David"), ignoring case + punctuation.
-function cms209NameTokens(s: string): string {
-  return (s || "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
-}
 
-function buildEmployeeRows(emp: CMS209Input["employees"][number]): CMS209Row[] {
+// One employee's lines, in the form's column order: LD, CC, each TC (specialty ascending), each TS (ascending), GS, TP,
+// CT/GS, CT. A TC and a TS on the same specialty are two lines. M or H is the person's highest level of qualification
+// (item 4: "Indicate each individual's highest level of qualification"), on each of their lines.
+export function buildEmployeeRows(emp: CMS209Input["employees"][number]): CMS209Row[] {
   const empRoles = emp.roles || [];
   const roleSet = new Set(empRoles.map(r => r.role));
   // Appears on the 209 only if the director assigned a CLIA position. Dropped the
   // old performs_testing-based inclusion: it placed un-designated staff on the form.
   if (!CMS209_CLIA_ROLES.some(role => roleSet.has(role))) return [];
-  const tcSpecs = empRoles.filter(r => r.role === "TC" && r.specialty_number).map(r => r.specialty_number!);
-  const tsSpecs = empRoles.filter(r => r.role === "TS" && r.specialty_number).map(r => r.specialty_number!);
-  const name = `${emp.last_name}, ${emp.first_name}${emp.middle_initial ? " " + emp.middle_initial : ""}`;
-  const specs = Array.from(new Set([...tcSpecs, ...tsSpecs])).sort((a, b) => a - b);
+  const specsOf = (role: string) => Array.from(new Set(empRoles.filter(r => r.role === role && r.specialty_number).map(r => r.specialty_number!))).sort((a, b) => a - b);
+  const name = cms209FmtName(emp);
+  const mh = emp.highest_complexity === "M" ? "M" : "H";
+  const blank: CMS209Row = { name: "", ld: false, cc: false, tc: "", ts: "", gs: false, tp: false, ctGs: false, ct: false, mh };
+  const lines: CMS209Row[] = [];
+  if (roleSet.has("LD")) lines.push({ ...blank, ld: true });
+  if (roleSet.has("CC")) lines.push({ ...blank, cc: true });
+  for (const s of specsOf("TC")) lines.push({ ...blank, tc: String(s) });
+  for (const s of specsOf("TS")) lines.push({ ...blank, ts: String(s) });
+  if (roleSet.has("GS")) lines.push({ ...blank, gs: true });
   // TP prints only when the TP position is explicitly assigned. performs_testing is
   // a roster attribute, not a CLIA position, so it never derives TP (deriving it put
   // un-designated staff on the form as Testing Personnel). Fixed 2026-10-03.
-  const tp = roleSet.has("TP");
-  if (!specs.length) {
-    return [{ name, ld: roleSet.has("LD"), cc: roleSet.has("CC"), tc: "", ts: "", gs: roleSet.has("GS"), tp, ctGs: roleSet.has("CT_GS"), ct: roleSet.has("CT"), mh: emp.highest_complexity === "M" ? "M" : "H" }];
-  }
-  return specs.map((spec, i) => ({
-    name: i === 0 ? name : "",
-    ld: i === 0 && roleSet.has("LD"),
-    cc: i === 0 && roleSet.has("CC"),
-    tc: tcSpecs.includes(spec) ? String(spec) : "",
-    ts: tsSpecs.includes(spec) ? String(spec) : "",
-    gs: i === 0 && roleSet.has("GS"),
-    tp: i === 0 && tp,
-    ctGs: i === 0 && roleSet.has("CT_GS"),
-    ct: i === 0 && roleSet.has("CT"),
-    mh: i === 0 ? (emp.highest_complexity === "M" ? "M" : "H") : "",
-  }));
+  if (roleSet.has("TP")) lines.push({ ...blank, tp: true });
+  if (roleSet.has("CT_GS")) lines.push({ ...blank, ctGs: true });
+  if (roleSet.has("CT")) lines.push({ ...blank, ct: true });
+  // A person whose only positions are a TC or TS with no specialty yet still gets their line, blank, as before, and the
+  // readiness banner names the missing number (cms209Gaps).
+  if (!lines.length) lines.push({ ...blank });
+  lines[0] = { ...lines[0], name };
+  return lines;
 }
 
 // Person-BLOCKS, medical director first. Each block is one person's rows and is
@@ -7062,9 +7061,11 @@ function buildCMS209Blocks(input: CMS209Input): CMS209Row[][] {
 // else (3) synthesize a minimal LD-only row so the director still appears with LD
 // even when they are not on the VeritaStaff roster. Returns the model so the row
 // logic is unit-testable (scripts/verify-cms209-personnel.mjs) without rendering.
+// Only one person may be listed as the laboratory director (item 4): withOneDirector (server/cms209Roles.ts) keeps LD for
+// the designated medical director when more than one person holds it, and the readiness banner names the others.
 export function cms209Model(input: CMS209Input): { directorName: string; blocks: CMS209Row[][] } {
   const mdName = (input.medicalDirectorName || "").trim();
-  let employees = input.employees || [];
+  let employees = withOneDirector(input.employees || [], mdName).employees;
   let directorName = "";
   const rosterLD = employees.find((e) => (e.roles || []).some((r) => r.role === "LD"));
   if (rosterLD) {
@@ -7109,6 +7110,26 @@ function paginateCMS209Blocks(blocks: CMS209Row[][], cap: number): CMS209Row[][]
   return pages;
 }
 
+// The template's field names for one of its 14 lines. Government form field-name quirks: LD row1 has no "1";
+// CC/TC/TS/CT-GS/CT use two spaces; GS/TP one; M OR H uses a capital "Row". Row 7's GS box is named "CG1 row7" (it sits
+// in the GS column; no "GS1 row7" exists), so a GS on row 7 never printed before 2026-12-23. The fill below reads only
+// these names; scripts/verify-cms209-personnel.mjs checks every one is on the template.
+export const CMS209_ROWS_PER_SHEET = 14;
+export function cms209RowFields(n: number) {
+  return {
+    name: `EMPLOYEE NAMES ${n}`,
+    ld: n === 1 ? "LD row1" : `LD1 row${n}`,
+    cc: `CC1  row${n}`,
+    tc: `TC1  row${n}`,
+    ts: `TS1  row${n}`,
+    gs: n === 7 ? "CG1 row7" : `GS1 row${n}`,
+    tp: `TP1 row${n}`,
+    ctGs: `CT/GS1  row${n}`,
+    ct: `CT1  row${n}`,
+    mh: `M OR H Row${n}`,
+  };
+}
+
 // Fills the OFFICIAL fillable CMS-209 AcroForm (server/data/cms-209-template.pdf).
 // On the real form TC and TS are TEXT fields holding the CMS specialty number
 // (per the form's own instruction). Personnel never bleed across pages: each
@@ -7129,7 +7150,7 @@ export async function generateCMS209PDF(input: CMS209Input, _licenseCtx?: Partia
 
   const { lab } = input;
   const { directorName, blocks } = cms209Model(input);
-  const pages = paginateCMS209Blocks(blocks, 14);
+  const pages = paginateCMS209Blocks(blocks, CMS209_ROWS_PER_SHEET);
   const total = pages.length;
 
   const out = await PDFDocument.create();
@@ -7148,20 +7169,18 @@ export async function generateCMS209PDF(input: CMS209Input, _licenseCtx?: Partia
     setText("ZIP CODE", lab.lab_address_zip || "");
     if (directorName) setText("Printed name of laboratory director", directorName);
 
-    // Government form field-name quirks: LD row1 has no "1"; CC/TC/TS/CT-GS/CT
-    // use two spaces; GS/TP one; M OR H uses a capital "Row".
     pages[p].forEach((r, idx) => {
-      const n = idx + 1;
-      if (r.name) setText(`EMPLOYEE NAMES ${n}`, r.name);
-      if (r.ld) check(n === 1 ? "LD row1" : `LD1 row${n}`);
-      if (r.cc) check(`CC1  row${n}`);
-      if (r.tc) setText(`TC1  row${n}`, r.tc);
-      if (r.ts) setText(`TS1  row${n}`, r.ts);
-      if (r.gs) check(`GS1 row${n}`);
-      if (r.tp) check(`TP1 row${n}`);
-      if (r.ctGs) check(`CT/GS1  row${n}`);
-      if (r.ct) check(`CT1  row${n}`);
-      if (r.mh) setText(`M OR H Row${n}`, r.mh);
+      const f = cms209RowFields(idx + 1);
+      if (r.name) setText(f.name, r.name);
+      if (r.ld) check(f.ld);
+      if (r.cc) check(f.cc);
+      if (r.tc) setText(f.tc, r.tc);
+      if (r.ts) setText(f.ts, r.ts);
+      if (r.gs) check(f.gs);
+      if (r.tp) check(f.tp);
+      if (r.ctGs) check(f.ctGs);
+      if (r.ct) check(f.ct);
+      if (r.mh) setText(f.mh, r.mh);
     });
     if (p < total - 1) check("Check Box6"); // "additional space needed" on every sheet but the last
 

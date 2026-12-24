@@ -2,10 +2,12 @@
 // (template resolution, block pagination, AcroForm fill + flatten, multi-page
 // stacking, stampPdfAuthor). Run: npx tsx scripts/verify-cms209-fill.mts <outPath>
 //
-// The sample deliberately forces MULTIPLE pages and a person whose block cannot
-// split: 8 TP techs fill most of page 1, then Veri (entire-lab TC+TS, specialties
-// 1-9 = 9 rows) will not fit and must move WHOLE to page 2. The LD (Gilles) is
-// listed LAST to prove the sort forces the director to row 1 of page 1.
+// The sample deliberately forces MULTIPLE pages: 8 TP techs fill most of page 1, then
+// Veri will not fit and moves to page 2. Since 2026-12-23 every CLIA position is its
+// own line, so Veri (TC and TS in specialties 1-9, GS, TP) is 20 lines, more than a
+// sheet's 14, the one case a person's lines are split across sheets. The LD (Gilles)
+// is listed LAST to prove the sort forces the director to row 1 of page 1.
+// scripts/render-cms209-lines-pdf.mts renders the one-position-per-line layout.
 import { writeFileSync } from "node:fs";
 import { generateCMS209PDF } from "../server/pdfReport";
 
