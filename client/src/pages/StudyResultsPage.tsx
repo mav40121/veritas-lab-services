@@ -585,7 +585,8 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
 
   const scatterData = instrumentNames.map((name) => ({
     name,
-    data: levelResults.filter((r) => r.instruments[name]).map((r) => ({ x: r.assignedValue, y: r.instruments[name].value })),
+    // M1: a censored result the setting left out (inStats false) is counted as a Fail and never drawn as a number.
+    data: levelResults.filter((r) => r.instruments[name] && r.instruments[name].inStats !== false).map((r) => ({ x: r.assignedValue, y: r.instruments[name].value })),
   }));
 
   // Axes around the data (a 120 to 140 study drawn from 0 put every point in one corner), the same range on both so 1:1 stays diagonal.
@@ -693,7 +694,11 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
               <tbody>
                 {levelResults.map((r) => (
                   <tr key={r.level} className="border-b border-border/40">
-                    <td className="py-2 pr-3 font-mono">L{r.level}</td>
+                    <td className="py-2 pr-3 font-mono">
+                      L{r.level}
+                      {/* M1 (2026-12-23): why a censored result failed this level whatever the censoring setting. */}
+                      {r.censoredReasons?.length ? <div className="text-[11px] font-sans text-red-600 dark:text-red-400 mt-0.5" data-testid={`calver-censored-reason-${r.level}`}>{r.censoredReasons.join("; ")}</div> : null}
+                    </td>
                     <td className="text-right py-2 pr-3 font-mono">{r.assignedValue.toFixed(3)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{r.mean.toFixed(3)}</td>
                     <td className="text-right py-2 pr-3 font-mono">{r.pctRecovery.toFixed(1)}%</td>
@@ -708,11 +713,12 @@ function CalVerReport({ study, results }: { study: Study; results: CalVerResults
                           // each cell says its difference and Pass or Fail; the mean column alone hid a failing analyzer.
                           multi ? (
                             <span className="inline-flex items-center justify-end gap-1.5">
-                              <span>{r.instruments[n].value.toFixed(3)}</span>
-                              <span className="text-[10px] text-muted-foreground">({units ? signed(r.instruments[n].value - r.assignedValue) : `${signed(r.instruments[n].obsError * 100)}%`})</span>
+                              <span>{r.instruments[n].censored ?? r.instruments[n].value.toFixed(3)}</span>
+                              {/* M1: a censored result reads as typed; it has no difference to show. */}
+                              {r.instruments[n].censored ? null : <span className="text-[10px] text-muted-foreground">({units ? signed(r.instruments[n].value - r.assignedValue) : `${signed(r.instruments[n].obsError * 100)}%`})</span>}
                               <span className={r.instruments[n].passFail === "Pass" ? "pass-badge" : "fail-badge"}>{r.instruments[n].passFail}</span>
                             </span>
-                          ) : r.instruments[n].value.toFixed(3)
+                          ) : (r.instruments[n].censored ?? r.instruments[n].value.toFixed(3))
                         ) : "-"}
                       </td>
                     ))}
@@ -1891,7 +1897,7 @@ function reportableRangeChartSVG(
 function LinearityReport({ study, results }: { study: Study; results: any }) {
   const fmt = (n: any, d = 3) => (n === null || n === undefined || isNaN(n)) ? "-" : Number(n).toFixed(d);
   const fmtPct = (n: any, d = 2) => (n === null || n === undefined || isNaN(n)) ? "-" : `${Number(n).toFixed(d)}%`;
-  const levels = (results.levels || []) as Array<{ name: string; assigned_value: number | null; n: number; mean: number | null; sd: number | null; pctRecovery: number | null; absBias?: number | null; verdict: "pass" | "fail" | "incomplete" }>;
+  const levels = (results.levels || []) as Array<{ name: string; assigned_value: number | null; n: number; mean: number | null; sd: number | null; pctRecovery: number | null; absBias?: number | null; verdict: "pass" | "fail" | "incomplete"; censoredReasons?: string[] }>;
   const units = results.units || "";
   const overallPass = !!results.overallPass;
   const levelRule = results.teaIsPercentage === false;
@@ -1978,7 +1984,10 @@ function LinearityReport({ study, results }: { study: Study; results: any }) {
               <tbody>
                 {levels.map((lv, i) => (
                   <tr key={i} className="border-b border-border/40">
-                    <td className="py-2 pr-3">{lv.name}</td>
+                    <td className="py-2 pr-3">
+                      {lv.name}
+                      {lv.censoredReasons?.length ? <div className="text-[11px] text-red-600 dark:text-red-400 mt-0.5" data-testid={`linearity-censored-reason-${i}`}>{lv.censoredReasons.join("; ")}</div> : null}
+                    </td>
                     <td className="text-right py-2 pr-3 font-mono">{lv.assigned_value === null ? "-" : fmt(lv.assigned_value)} {units}</td>
                     <td className="text-right py-2 pr-3 font-mono">{lv.n}</td>
                     <td className="text-right py-2 pr-3 font-mono">{fmt(lv.mean)} {units}</td>

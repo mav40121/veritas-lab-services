@@ -1,3 +1,4 @@
+import { calVerCensoredFails } from "@shared/censoredLimit";
 import { useSEO } from "@/hooks/useSEO";
 import { labTodayIso } from "@/lib/labDate";
 import { useIsReadOnly } from "@/components/SubscriptionBanner";
@@ -2284,9 +2285,12 @@ export default function VeritaCheckPage() {
     }
     // Censored cells normalize to null (exclude) for the client status
     // calc; JSON.stringify(dataPoints) below keeps the "<17" object.
+    // M1 (2026-12-23): a censored result that can't be within its level's limit fails that level whatever the setting, as the
+    // server's stored verdict and the results page judge it (shared/censoredLimit.ts).
+    const censoredFails = calVerCensoredFails(dataPoints, instrumentNames, cliaValue, teaIsPercentage, cliaAbsoluteFloor ?? null);
     const results = studyType === "cal_ver_correlation"
-      ? calculateCalVerCorrelation(toNumericDataPoints(dataPoints), instrumentNames, cliaValue, teaIsPercentage, cliaAbsoluteFloor ?? null)
-      : calculateStudy(toNumericDataPoints(dataPoints), instrumentNames, cliaValue, studyType as "cal_ver" | "method_comparison", teaIsPercentage);
+      ? calculateCalVerCorrelation(toNumericDataPoints(dataPoints), instrumentNames, cliaValue, teaIsPercentage, cliaAbsoluteFloor ?? null, null, null, censoredFails)
+      : calculateStudy(toNumericDataPoints(dataPoints), instrumentNames, cliaValue, studyType as "cal_ver" | "method_comparison", teaIsPercentage, null, null, censoredFails);
     const study: InsertStudy = {
       testName: testName.trim(), instrument: instrumentNames.join(", "), analyst: analyst.trim() || "---",
       date, studyType, cliaAllowableError: cliaValue,

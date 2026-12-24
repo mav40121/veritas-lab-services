@@ -1,0 +1,8 @@
+FAIL  1. stored verdict: FAIL with "<17" at 120 under Exclude  :: pass
+PASS  4. stored verdict: PASS with ">118" at 120 (could be within; Exclude drops it as before)
+FAIL  results: ran to the end  :: locator.waitFor: Timeout 20000ms exceeded.
+PASS  4. no reason line on a study the rule doesn't touch
+PASS  4. no page errors
+
+3 passed, 2 failed
+2 FAILED

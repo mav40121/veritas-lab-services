@@ -1,5 +1,6 @@
 // Relative import: the server bundles this file (studyResults.ts, computeStudyStatus).
 import { lotCohortsFor, pairInCohort } from "../../../shared/lotToLotCohort";
+import { censoredFailSentence, type CensoredFail } from "../../../shared/censoredLimit";
 import {
   LOD_FACTOR_FORMULA, ep17FormulaFactor, lodFactorMethodOf, lowLevelSamples, pooledSd, supersededTableFactor, type LodFactorMethod,
 } from "../../../shared/lodFactor";
@@ -562,8 +563,12 @@ export interface CalVerLevelResult {
       value: number;
       obsError: number;    // (value - assigned) / assigned
       passFail: "Pass" | "Fail";
+      censored?: string;   // M1 (2026-12-23): a censored result that can't be within the limit, as typed ("<17")
+      reason?: string;     // "<17 cannot be within 116 to 124"
+      inStats?: boolean;   // false when the censoring setting left it out of the means and lines (only the verdict counts it)
     };
   };
+  censoredReasons?: string[]; // the level's censored results that can't be within its limit, each with its analyzer
 }
 
 export interface CalVerResults {
@@ -585,17 +590,24 @@ export function calculateCalVer(
   cliaError: number,
   teaIsPercentage: boolean = true,
   cliaAbsoluteFloor: number | null = null,
-  unit: string | null = null       // the limit's unit (teaIsPercentage false) or its floor's unit (true), for the summary
+  unit: string | null = null,      // the limit's unit (teaIsPercentage false) or its floor's unit (true), for the summary
+  censoredFails: readonly CensoredFail[] = [], // M1: from shared/censoredLimit.ts calVerCensoredFails on the data as saved
 ): CalVerResults {
+  // M1 (Michael 2026-12-23, option 1): a censored result that can't be within its level's limit fails that level whatever
+  // the censoring setting. The caller finds them on the data as saved (the values here are already resolved by the setting),
+  // keyed by the data point's position and the analyzer.
+  const failAt = new Map<string, CensoredFail>();
+  for (const f of censoredFails) if (f.analyzer) failAt.set(`${f.index}|${f.analyzer}`, f);
   // VeritaCheck Phase 2 parity (2026-06-15): drop director-excluded points so
   // the verdict, regression, and per-point table honor documented exclusions
   // (mirrors the server computeStudyStatus filter, so the on-screen and PDF
   // verdict match the exclusion-aware stored status). Excluded points are
   // documented separately in the PDF "Exclusions and Determination Record".
-  dataPoints = dataPoints.filter((dp: any) => !(dp && dp.excluded));
-  const valid = dataPoints.filter(
-    (dp) => dp.expectedValue !== null && instrumentNames.some((n) => dp.instrumentValues[n] !== null)
+  const indexed = dataPoints.map((dp, i) => ({ dp, i })).filter(({ dp }) => !((dp as any) && (dp as any).excluded));
+  const validIdx = indexed.filter(
+    ({ dp, i }) => dp.expectedValue !== null && instrumentNames.some((n) => dp.instrumentValues[n] !== null || failAt.has(`${i}|${n}`))
   );
+  const valid = validIdx.map(({ dp }) => dp);
 
   // Floating-point tolerance to absorb binary float noise (e.g. boundary at 0.2 mg/dL)
   const FP_EPS = 1e-9;
@@ -613,7 +625,7 @@ export function calculateCalVer(
     return cliaError;
   };
 
-  const levelResults: CalVerLevelResult[] = valid.map((dp) => {
+  const levelResults: CalVerLevelResult[] = validIdx.map(({ dp, i: dpIndex }) => {
     const assigned = dp.expectedValue!;
     const vals = instrumentNames.map((n) => dp.instrumentValues[n]).filter((v): v is number => v !== null);
     const meanVal = vals.length ? mean(vals) : assigned;
@@ -624,9 +636,16 @@ export function calculateCalVer(
     const meanDiff = meanVal - assigned;
 
     const instruments: CalVerLevelResult["instruments"] = {};
+    const censoredReasons: string[] = [];
     instrumentNames.forEach((n) => {
       const v = dp.instrumentValues[n];
-      if (v !== null && v !== undefined) {
+      const cf = failAt.get(`${dpIndex}|${n}`);
+      if (cf) {
+        // Counted as a Fail; its number stays in the means and lines only if the setting kept it (as before).
+        const shownValue = v !== null && v !== undefined ? v : cf.bound;
+        instruments[n] = { value: shownValue, obsError: assigned !== 0 ? (shownValue - assigned) / assigned : 0, passFail: "Fail", censored: cf.shown, reason: cf.reason, inStats: v !== null && v !== undefined };
+        censoredReasons.push(`${cf.reason} (${n})`);
+      } else if (v !== null && v !== undefined) {
         const e = assigned !== 0 ? (v - assigned) / assigned : 0;
         const diff = v - assigned;
         instruments[n] = { value: v, obsError: e, passFail: Math.abs(diff) <= allowance + FP_EPS ? "Pass" : "Fail" };
@@ -640,8 +659,9 @@ export function calculateCalVer(
       mean: meanVal,
       pctRecovery,
       obsError,
-      passFailMean: Math.abs(meanDiff) <= allowance + FP_EPS ? "Pass" : "Fail",
+      passFailMean: censoredReasons.length || Math.abs(meanDiff) > allowance + FP_EPS ? "Fail" : "Pass",
       instruments,
+      ...(censoredReasons.length ? { censoredReasons } : {}),
     };
   });
 
@@ -656,7 +676,7 @@ export function calculateCalVer(
   }
   instrumentNames.forEach((n) => {
     const xs: number[] = [], ys: number[] = [];
-    levelResults.forEach((r) => { if (r.instruments[n]) { xs.push(r.assignedValue); ys.push(r.instruments[n].value); } });
+    levelResults.forEach((r) => { if (r.instruments[n] && r.instruments[n].inStats !== false) { xs.push(r.assignedValue); ys.push(r.instruments[n].value); } });
     if (xs.length >= 2) {
       const s = slopeFn(xs, ys), b = interceptFn(xs, ys);
       const ci = olsCI(xs, ys);
@@ -692,7 +712,8 @@ export function calculateCalVer(
     `Adopted Acceptance Criterion (TEa) was ${teaLabel}. ` +
     `${passCount} of ${totalCount} measured results were within TEa. ` +
     `Maximum deviation from 100% recovery was ${maxDev.toFixed(1)}%. ` +
-    `The calibration verification ${overallPass ? "PASSED" : "FAILED"} the adopted acceptance criterion.`;
+    `The calibration verification ${overallPass ? "PASSED" : "FAILED"} the adopted acceptance criterion.` +
+    censoredFailSentence(censoredFails.filter((f) => f.analyzer && validIdx.some(({ i }) => i === f.index)));
 
   return { type: "cal_ver", levelResults, regression, overallPass, passCount, totalCount, maxPctRecovery, minPctRecovery, avgObsError, summary };
 }
@@ -2126,8 +2147,9 @@ export function calculateCalVerCorrelation(
   cliaAbsoluteFloor: number | null = null,
   unit: string | null = null,
   model: RegressionModel | null = null, // B14e: the correlation half's line; null computes as Deming
+  censoredFails: readonly CensoredFail[] = [], // M1: the calibration part only; the correlation half is unchanged
 ): CalVerCorrelationResults {
-  const calVer = calculateCalVer(dataPoints, instrumentNames, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit);
+  const calVer = calculateCalVer(dataPoints, instrumentNames, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit, censoredFails);
   const [primary, ...comps] = instrumentNames;
   // Same remap the results page uses for a correlation: the primary's reading is the reference value. Excluded flags
   // ride along so calculateMethodComparison drops the same points calculateCalVer dropped.
@@ -2162,12 +2184,13 @@ export function calculateStudy(
   studyType: "cal_ver" | "method_comparison" = "cal_ver",
   teaIsPercentage: boolean = true,
   cliaAbsoluteFloor: number | null = null,
-  unit: string | null = null
+  unit: string | null = null,
+  censoredFails: readonly CensoredFail[] = [], // M1: calibration verification only
 ): CalVerResults | MethodCompResults {
   if (studyType === "method_comparison") {
     return calculateMethodComparison(dataPoints, instrumentNames, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit);
   }
-  return calculateCalVer(dataPoints, instrumentNames, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit);
+  return calculateCalVer(dataPoints, instrumentNames, cliaError, teaIsPercentage, cliaAbsoluteFloor, unit, censoredFails);
 }
 
 // ─── Export Deming for reuse ──────────────────────────────────────────────────

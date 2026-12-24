@@ -542,6 +542,11 @@ function seriesNickname(n: string): string {
   return shortInstrumentName(n);
 }
 
+// M1 (2026-12-23): why a censored result failed a level whatever the censoring setting, under the level's name in its row.
+function censoredReasonLine(r: { censoredReasons?: string[] }): string {
+  return r.censoredReasons?.length ? `<div style="font-size:6.5pt;color:#A12C7B;line-height:1.2">${escapeHtml(r.censoredReasons.join("; "))}</div>` : "";
+}
+
 // Legend under the chart title, so it never covers a data point. It wraps to another row when the next name would run
 // past the chart's right edge (2026-12-23: "Abbott Alinity c (S/N MU-AC10002)" was cut off), and the chart moves its plot
 // down one row height per extra row (legendRows).
@@ -1692,7 +1697,7 @@ function narrativeHTML(
       const reg: any = (results.regression || {})[`${n} vs. Assigned`];
       const rows = (results.levelResults || []).filter((r: any) => r.instruments?.[n]);
       if (rows.some((r: any) => r.instruments[n].passFail !== "Pass")) failing.push(seriesNickname(n));
-      const errs = rows.map((r: any) => isAbsolute ? Math.abs(r.instruments[n].value - r.assignedValue) : Math.abs((r.instruments[n].obsError ?? 0) * 100));
+      const errs = rows.filter((r: any) => r.instruments[n].inStats !== false).map((r: any) => isAbsolute ? Math.abs(r.instruments[n].value - r.assignedValue) : Math.abs((r.instruments[n].obsError ?? 0) * 100));
       const maxE = errs.length ? Math.max(...errs) : 0;
       const maxStr = isAbsolute ? `${sf(maxE, 2)} ${unit}`.trim() : `${sf(maxE, 1)}%`;
       return `${seriesNickname(n)}: slope ${sf(reg?.slope ?? 1, 3)}, intercept ${sf(reg?.intercept ?? 0, 3)}, maximum observed error ${maxStr}`;
@@ -1887,7 +1892,8 @@ interface CalVerData {
   levelResults: Array<{
     level: number; assignedValue: number; mean: number;
     pctRecovery: number; obsError: number; passFailMean: string;
-    instruments: { [name: string]: { value: number; obsError: number; passFail: string } };
+    instruments: { [name: string]: { value: number; obsError: number; passFail: string; censored?: string; reason?: string; inStats?: boolean } };
+    censoredReasons?: string[]; // M1: a censored result that can't be within the level's limit
   }>;
   regression: { [key: string]: { slope: number; intercept: number; proportionalBias: number; r2: number; n: number } };
   overallPass: boolean; passCount: number; totalCount: number; summary: string;
@@ -1903,7 +1909,7 @@ export function buildCalVerHTML(study: Study, results: CalVerData): string {
   // analyzer's scatter and the mean of all analyzers' slope). Page-1 charts run shorter then so the signature stays on page 1.
   const multiInst = instrumentNames.length > 1;
   const cvSeries: CompSeries[] = instrumentNames.map(n => {
-    const rows = levelResults.filter(r => r.instruments?.[n]);
+    const rows = levelResults.filter(r => r.instruments?.[n] && r.instruments[n].inStats !== false); // M1: never draw a left-out censored bound
     return { name: seriesNickname(n), x: rows.map(r => r.assignedValue), y: rows.map(r => r.instruments[n].value) };
   });
   const scatterPoints = levelResults.map(r => ({
@@ -1921,7 +1927,7 @@ export function buildCalVerHTML(study: Study, results: CalVerData): string {
     <tbody>${instrumentNames.map((n, i) => {
       const reg: any = (results.regression || {})[`${n} vs. Assigned`];
       const rows = levelResults.filter(r => r.instruments?.[n]);
-      const recs = rows.map(r => r.assignedValue !== 0 ? (r.instruments[n].value / r.assignedValue) * 100 : 100);
+      const recs = rows.filter(r => r.instruments[n].inStats !== false).map(r => r.assignedValue !== 0 ? (r.instruments[n].value / r.assignedValue) * 100 : 100);
       const passed = rows.filter(r => r.instruments[n].passFail === "Pass").length;
       return `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td><span style="color:${SERIES_COLORS[i % SERIES_COLORS.length]}">●</span> ${escapeHtml(abbreviateInstrumentName(n))}</td>
         <td class="text-right">${reg ? sf(reg.slope, 4) : "---"}</td><td class="text-right">${reg ? sf(reg.r2, 4) : "---"}</td>
@@ -1952,11 +1958,11 @@ export function buildCalVerHTML(study: Study, results: CalVerData): string {
   const dataRows = levelResults.map((r, ri) => {
     const instrCells = instrumentNames.map(n => {
       const v = r.instruments[n];
-      return v ? `<td class="text-right">${sf(v.value, 3)}</td>` : `<td class="text-right">-</td>`;
+      return v ? `<td class="text-right${v.censored ? " fail" : ""}">${v.censored ? escapeHtml(v.censored) : sf(v.value, 3)}</td>` : `<td class="text-right">-</td>`;
     }).join("");
     const pfClass = r.passFailMean === "Pass" ? "pass" : "fail";
     return `<tr class="${ri % 2 === 1 ? "stripe" : ""}">
-      <td>${(r as any).customLabel ? escapeHtml(String((r as any).customLabel)) : `L${r.level}`}</td>
+      <td>${(r as any).customLabel ? escapeHtml(String((r as any).customLabel)) : `L${r.level}`}${censoredReasonLine(r)}</td>
       <td class="text-right">${sf(r.assignedValue, 3)}</td>
       <td class="text-right">${sf(r.mean, 3)}</td>
       <td class="text-right">${sf(r.pctRecovery, 1)}%</td>
@@ -2068,7 +2074,7 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
   const analyte = study.testName;
 
   const cvSeries: CompSeries[] = names.map((n) => {
-    const rows = levels.filter((r) => r.instruments?.[n]);
+    const rows = levels.filter((r) => r.instruments?.[n] && (r.instruments[n] as any).inStats !== false); // M1
     return { name: seriesNickname(n), x: rows.map((r) => r.assignedValue), y: rows.map((r) => r.instruments[n].value) };
   });
   const mcSeries: CompSeries[] = comps.map((n) => {
@@ -2080,7 +2086,7 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
 
   // Per-analyzer accuracy and agreement.
   const maxErr = (n: string) => {
-    const rows = levels.filter((r) => r.instruments?.[n]);
+    const rows = levels.filter((r) => r.instruments?.[n] && (r.instruments[n] as any).inStats !== false); // M1: no left-out bound
     const errs = rows.map((r) => absolute ? Math.abs(r.instruments[n].value - r.assignedValue) : Math.abs((r.instruments[n].obsError ?? 0) * 100));
     return errs.length ? Math.max(...errs) : 0;
   };
@@ -2141,9 +2147,10 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
     const reg: any = (cv.regression || {})[`${n} vs. Assigned`];
     return reg ? `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${dot(n)} ${escapeHtml(abbreviateInstrumentName(n))}</td><td class="text-right">${reg.n ?? 0}</td><td class="text-right">${sf(reg.slope, 4)}</td><td class="text-right">${sf(reg.intercept, 4)}</td><td class="text-right">${sf((reg.proportionalBias ?? 0) * 100, 2)}%</td><td class="text-right">${sf(Math.sqrt(reg.r2 ?? 0), 4)}</td></tr>` : "";
   }).join("");
-  const cvRows = levels.map((r, ri) => `<tr class="${ri % 2 === 1 ? "stripe" : ""}"><td>${(r as any).customLabel ? escapeHtml(String((r as any).customLabel)) : `L${r.level}`}</td><td class="text-right">${sf(r.assignedValue, 3)}</td>${names.map((n) => {
+  const cvRows = levels.map((r, ri) => `<tr class="${ri % 2 === 1 ? "stripe" : ""}"><td>${(r as any).customLabel ? escapeHtml(String((r as any).customLabel)) : `L${r.level}`}${censoredReasonLine(r)}</td><td class="text-right">${sf(r.assignedValue, 3)}</td>${names.map((n) => {
     const v = r.instruments[n];
     if (!v) return `<td class="text-right">-</td>`;
+    if (v.censored) return `<td class="text-right fail">${escapeHtml(v.censored)}</td>`;
     const err = absolute ? `${v.value - r.assignedValue >= 0 ? "+" : ""}${sf(v.value - r.assignedValue, 2)}` : `${v.obsError >= 0 ? "+" : ""}${sf(v.obsError * 100, 1)}%`;
     return `<td class="text-right ${v.passFail === "Pass" ? "pass" : "fail"}">${sf(v.value, 3)} (${err})</td>`;
   }).join("")}</tr>`).join("");
@@ -3667,6 +3674,7 @@ export function buildLinearityHTML(study: Study, results: any): string {
     pctRecovery: number | null;
     absBias?: number | null;
     verdict: "pass" | "fail" | "incomplete";
+    censoredReasons?: string[]; // M1: a censored replicate that can't be within the level's limit
   }>;
   const overallPass = !!results.overallPass;
   const passClass = overallPass ? "pass" : "fail";
@@ -3688,7 +3696,7 @@ export function buildLinearityHTML(study: Study, results: any): string {
     const pfClass = l.verdict === "pass" ? "pass" : l.verdict === "fail" ? "fail" : "";
     const verdictLabel = l.verdict === "pass" ? "Pass" : l.verdict === "fail" ? "Fail" : "Incomplete";
     return `<tr class="${i % 2 === 1 ? "stripe" : ""}">
-      <td>${l.name || `L${i + 1}`}</td>
+      <td>${escapeHtml(String(l.name || `L${i + 1}`))}${censoredReasonLine(l)}</td>
       <td class="text-right">${l.assigned_value === null ? "-" : sf(l.assigned_value, 3)}</td>
       <td class="text-right">${l.n}</td>
       <td class="text-right">${l.mean === null ? "-" : sf(l.mean, 3)}</td>
