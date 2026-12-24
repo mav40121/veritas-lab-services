@@ -118,7 +118,7 @@ await shot(page, "event_review_section", tid(`pt-review-record-${rGlu.id}`));
 const two = await download(page, tid(`pt-review-print-${rGlu.id}`), "PTPRINT_unacceptable_review.pdf");
 const q1 = two.pages[0] || "";
 check("R2. Print review downloads the event's review: the unacceptable result, its investigation, the director or designee review not yet recorded",
-  two.suggested === `VeritaPT_Event_Review_${rGlu.id}.pdf` && q1.includes("Glucose") && q1.includes("Unacceptable") && q1.includes("90 - 110") && q1.includes(`PT investigation #${inv} (`) && q1.includes("Not yet recorded.") && q1.includes("Reviewed at the monthly QA meeting."), q1.slice(0, 400));
+  two.suggested === `VeritaPT_Event_Review_${rGlu.id}.pdf` && q1.includes("Glucose") && q1.includes("Unacceptable") && q1.includes("90 - 110") && q1.includes(`PT investigation #${inv} of `) && q1.includes("Not yet recorded.") && q1.includes("Reviewed at the monthly QA meeting."), q1.slice(0, 400));
 pagePng(two.file, 0, "ptprint_unacceptable_review_p1.png");
 await page.keyboard.press("Escape");
 await page.waitForTimeout(500);

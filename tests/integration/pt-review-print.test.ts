@@ -79,7 +79,8 @@ async function main() {
   check("1c. the event and every result as reviewed", p1.includes("PROFICIENCY TESTING EVENT REVIEW") && p1.includes("CAP Chemistry Core") && p1.includes("2026-B") && p1.includes("2026-03-02")
     && p1.includes("Glucose") && p1.includes("Unacceptable") && p1.includes("130") && p1.includes("90 - 110") && p1.includes("Sodium") && p1.includes("Acceptable"), p1);
   check("1d. who reviewed, on the lab's own day, with the notes", p1.includes("Reviewed by Ed Editor") && p1.includes(labLocalDate(reviewedAt, false, labTimeZoneById(sqlite, A))) && p1.includes("Reviewed with the bench lead."), p1);
-  check("1e. the investigation it links, with its state", new RegExp(`PT investigation #${inv} \\(`).test(p1), p1);
+  // Since 2026-12-24 a linked investigation prints the analytes it holds (one per failing analyte, or a grouped one).
+  check("1e. the investigation it links, with its analytes and state", new RegExp(`PT investigation #${inv} of Glucose \\(In progress\\)`).test(p1), p1);
   check("1f. the director or designee review on page 1: not yet recorded", p1.includes("LABORATORY DIRECTOR OR DESIGNEE REVIEW") && p1.includes("Not yet recorded."), p1);
   check("1g. the CFR sentence and the closing line", p1.includes("42 CFR §493.1236(a)") && p1.includes("Final approval and clinical determination must be made by the laboratory medical director or designee."), p1);
   check("1h. the footer, the page number and the author", p1.includes("VeritaAssure® | VeritaPT™ | Confidential - For Internal Lab Use Only") && p1.includes("Page 1 of 2") && g.meta?.author === "Perplexity Computer", `${g.meta?.author} ${p1.slice(-200)}`);

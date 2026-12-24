@@ -7,7 +7,7 @@
 // cover line. The lab's name and CLIA number are in the header and the VeritaPT footer is on every page. Every text from the lab
 // is escaped. No em dashes: this is a customer-facing PDF.
 import { PT_CONCLUSION_LABEL, PT_STATUS_LABEL, PT_SUBMISSION_LABEL, ptMethodLabel, ptUngradedReasonText, type PtEventReview, type PtStatus, type PtSubmission } from "@shared/ptEvents";
-import { PT_INV_STATE_LABEL, type PtInvState } from "@shared/ptInvestigation";
+import { ptLinkedInvestigationText } from "@shared/ptInvestigation";
 import { setPdfContent } from "./pdfContent";
 import { stampPdfAuthor } from "./pdfMeta";
 import { applyLicenseToPuppeteer, getBrowser } from "./pdfReport";
@@ -35,7 +35,10 @@ export interface PtReviewPrintResult {
   result_text?: string | null;
   expected_text?: string | null;
   evaluation: { conclusion: "pass" | "fail"; method: string; method_notes: string | null; acceptance_criteria: string; result_summary: string | null; performed_date: string; recorded_by_name: string | null } | null;
+  /** The live PT investigation holding this result now (2026-12-24: one per failing analyte, or a grouped one), or null. */
+  investigation_id?: number | null;
 }
+
 
 /** One review, ready to print. Dates are the lab's own days (and times), already worked out. */
 export interface PtReviewPrintable {
@@ -78,10 +81,10 @@ function reviewHTML(v: PtReviewPrintable, lab: { labName: string | null; clia: s
       ? `<b>${esc(PT_CONCLUSION_LABEL[ev.conclusion])}</b>, ${esc(ev.performed_date)}. ${esc(ptMethodLabel(ev.method))}${ev.method_notes ? ` (${esc(ev.method_notes)})` : ""}; ${esc(ev.acceptance_criteria)}.${ev.result_summary ? ` ${esc(sentence(ev.result_summary))}` : ""} Recorded by ${esc(ev.recorded_by_name || "name not on file")}.`
       : x.status === "ungraded" ? "None on file when reviewed" : "";
     const reason = x.status === "ungraded" ? ptUngradedReasonText(x.ungraded_reason, x.ungraded_reason_text) : "";
-    return `<tr><td>${esc(x.analyte)}${x.sample ? `<div class="sm">Sample ${esc(x.sample)}</div>` : ""}</td><td class="st st-${x.status}">${esc(PT_STATUS_LABEL[x.status] ?? x.status)}</td><td>${esc(x.result_text ?? num(x.your_result))}</td><td>${esc(x.peer_mean == null && x.expected_text && x.acceptable_low == null && x.acceptable_high == null ? x.expected_text : peer(x.peer_mean, x.peer_sd))}</td><td>${esc(range(x.acceptable_low, x.acceptable_high))}</td><td>${esc(reason)}</td><td>${evText}</td></tr>`;
+    return `<tr><td>${esc(x.analyte)}${x.sample ? `<div class="sm">Sample ${esc(x.sample)}</div>` : ""}${x.investigation_id != null ? `<div class="sm">In investigation #${x.investigation_id}</div>` : ""}</td><td class="st st-${x.status}">${esc(PT_STATUS_LABEL[x.status] ?? x.status)}</td><td>${esc(x.result_text ?? num(x.your_result))}</td><td>${esc(x.peer_mean == null && x.expected_text && x.acceptable_low == null && x.acceptable_high == null ? x.expected_text : peer(x.peer_mean, x.peer_sd))}</td><td>${esc(range(x.acceptable_low, x.acceptable_high))}</td><td>${esc(reason)}</td><td>${evText}</td></tr>`;
   }).join("");
   const links = [
-    ...(r.investigations ?? []).map((i) => i.state ? `PT investigation #${i.id} (${esc(PT_INV_STATE_LABEL[i.state as PtInvState] ?? i.state)})` : `PT investigation #${i.id} (no longer on file)`),
+    ...(r.investigations ?? []).map((i) => esc(ptLinkedInvestigationText(i))),
     ...r.corrective_actions.map((c) => c.corrective_action ? `Corrective action: ${c.analyte ? `${esc(c.analyte)}: ` : ""}${esc(c.corrective_action)}${c.status ? ` (${esc(c.status)})` : ""}${c.date_initiated ? `, initiated ${esc(c.date_initiated)}` : ""}` : `Corrective action #${c.id} (no longer on file)`),
     ...r.findings.map((f) => f.status ? `VeritaResponse&trade; finding ${esc(f.finding_number || `#${f.id}`)}${f.pt_analyte ? `, ${esc(f.pt_analyte)}` : ""}${f.pt_event ? ` ${esc(f.pt_event)}` : ""} (${esc(f.status.replace(/_/g, " "))})` : `VeritaResponse&trade; finding #${f.id} (no longer on file)`),
   ];

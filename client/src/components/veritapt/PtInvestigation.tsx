@@ -12,17 +12,23 @@ import { useFreshRecord } from "@/lib/freshRecord";
 import { signedWithText } from "@shared/eSignature";
 import type { PtEvent } from "@shared/ptEvents";
 import {
-  emptyPtInvSample, ptInvAssessmentOf, PT_INV_ASSESSMENTS, PT_INV_CATEGORIES, PT_INV_EVENT_NUMBERS, PT_INV_GRID, PT_INV_MAX_SAMPLES, PT_INV_PURPOSE,
+  emptyPtInvSample, ptAnalyteKey, ptInvAnalytesToOpen, ptInvAssessmentOf, PT_INV_ASSESSMENTS, PT_INV_CATEGORIES, PT_INV_EVENT_NUMBERS, PT_INV_GRID, PT_INV_MAX_SAMPLES, PT_INV_PURPOSE,
   PT_INV_ROLE_LABEL, PT_INV_ROLE_WORDS, PT_INV_ROOT_CAUSES, PT_INV_STATE_LABEL, PT_INV_VENDORS, type PtInvContent, type PtInvRole, type PtInvSample, type PtInvState,
 } from "@shared/ptInvestigation";
 import { PtError, PtField, ptInputClass, ptSelectClass, ptRequest, usePtChanged } from "./ptUi";
 import { ptImportedLabel } from "@shared/ptEvents";
 
-interface PtInvListRow { id: number; state: PtInvState; next_role: PtInvRole | null; created_at: string; created_by_name: string | null; locked_at: string | null }
+type PtInvScope = "analyte" | "event" | "group";
+interface PtInvMember { id: number; analytes: string[] }
+interface PtInvListRow {
+  id: number; state: PtInvState; next_role: PtInvRole | null; created_at: string; created_by_name: string | null; locked_at: string | null;
+  scope?: PtInvScope; analytes?: string[]; signed?: boolean; members?: PtInvMember[] | null;
+}
 interface PtInvView {
   id: number; event_label: string | null; program_label: string | null; content: PtInvContent; state: PtInvState; next_role: PtInvRole | null; missing: string[];
   locked_at: string | null; created_by_name: string | null; created_at: string; updated_at: string;
   imported?: { batch_id: number; label: string; is_test: boolean } | null;
+  scope?: PtInvScope; analytes?: string[]; members?: PtInvMember[] | null; grouped_into_id?: number | null; ended?: { at: string; day: string | null; reason: string | null } | null;
   signatures: Array<{ role: PtInvRole; label: string; signature: { typed_name: string; signed_at: string; signed_day: string | null; signed_with: string | null; signed_with_provider: string | null; via: string | null } | null }>;
   history: Array<{ role: PtInvRole; typed_name: string; signed_at: string; signed_day: string | null; revoked_at: string; revoked_day: string | null; revoke_reason: string }>;
   can: { sign: boolean; unlock: boolean } | null;
@@ -36,21 +42,50 @@ const STATE_TONE: Record<PtInvState, string> = {
 const nameOf = (e: RosterName) => `${e.first_name} ${e.last_name}`.trim();
 const assessmentWords = (keys: string[]) => keys.map((k) => PT_INV_ASSESSMENTS.find((a) => a.value === k)?.label ?? k).join(", ");
 
-/** The investigations of an event, on its screen. */
+/** What an investigation covers, in words: one analyte, several grouped under one cause, or the whole event. */
+export function ptInvCoverText(v: { scope?: PtInvScope; analytes?: string[]; members?: PtInvMember[] | null }): string {
+  const list = (v.analytes ?? []).join(", ");
+  if (v.scope === "group") return `Grouped: one cause for ${list}${v.members?.length ? ` (from investigations ${v.members.map((m) => `#${m.id}`).join(", ")})` : ""}`;
+  if (v.scope === "event") return `The whole event${list ? ` (${list})` : ""}`;
+  return list || "No analyte on file";
+}
+
+const OPEN_EACH = "__each__", OPEN_WHOLE = "__whole__";
+
+/** The investigations of an event, on its screen: one per failing analyte, grouped where one cause explains several (2026-12-24). */
 export function PtInvestigationSection({ labId, event, canEdit }: { labId: number; event: PtEvent; canEdit: boolean }) {
   const url = `/api/labs/${labId}/pt/investigations?result_id=${event.id}`;
   const list = useQuery<PtInvListRow[]>({ queryKey: [url], queryFn: () => ptRequest(url), retry: false });
   const [openId, setOpenId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [opening, setOpening] = useState<string>("");
   const changed = usePtChanged(labId);
   const called = ptInvAssessmentOf(event.results);
+  const rows = list.data ?? [];
+  // What live investigations already hold: an investigation of the whole event holds every analyte.
+  const held = new Set(rows.flatMap((r) => (r.scope === "event" ? event.analytes : r.analytes ?? []).map(ptAnalyteKey)));
+  const toOpen = ptInvAnalytesToOpen(event.results).filter((a) => !held.has(ptAnalyteKey(a)));
+  const choice = opening || (toOpen.length ? OPEN_EACH : OPEN_WHOLE);
+  const groupable = (r: PtInvListRow) => canEdit && !r.signed && r.scope !== "event";
   if (list.error) return null; // a reader the server refuses (a limited Staff login) sees no section
-  const start = async () => {
+  const run = async (fn: () => Promise<any>) => {
     setBusy(true); setError(null);
-    try { const v = await ptRequest(`/api/labs/${labId}/pt/investigations`, { method: "POST", json: { result_id: event.id } }); changed(); setOpenId(v.id); }
-    catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    try { await fn(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
+  const start = () => run(async () => {
+    const json = choice === OPEN_EACH ? { result_id: event.id } : choice === OPEN_WHOLE ? { result_id: event.id, whole_event: true } : { result_id: event.id, analyte: choice };
+    const v = await ptRequest(`/api/labs/${labId}/pt/investigations`, { method: "POST", json });
+    changed(); setOpening("");
+    if ((v.opened ?? []).length <= 1) setOpenId(v.id);
+  });
+  const group = () => run(async () => {
+    const v = await ptRequest(`/api/labs/${labId}/pt/investigations/group`, { method: "POST", json: { ids: picked } });
+    setPicked([]); changed(); setOpenId(v.id);
+  });
+  const ungroup = (id: number) => run(async () => { await ptRequest(`/api/labs/${labId}/pt/investigations/${id}/ungroup`, { method: "POST", json: {} }); setPicked([]); changed(); });
+  const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   return (
     <section className="space-y-2" data-testid="pt-investigations">
       <h3 className="text-sm font-semibold">Investigation and corrective action</h3>
@@ -58,14 +93,39 @@ export function PtInvestigationSection({ labId, event, canEdit }: { labId: numbe
       <p className="text-xs text-muted-foreground" data-testid="pt-investigation-called">
         {called.length ? `This event calls for an investigation: ${assessmentWords(called)}.` : "No result of this event calls for an investigation. One can still be opened."}
       </p>
-      {(list.data ?? []).map((r) => (
+      <p className="text-xs text-muted-foreground" data-testid="pt-investigation-how">Each failing analyte gets its own investigation. When one cause explains several (a sample swap fails every analyte on those samples), tick them and group them: one shared cause, corrective action and sign-off for all of them. A grouped investigation can be ungrouped while nothing on it is signed.</p>
+      {rows.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2 text-xs" data-testid={`pt-investigation-row-${r.id}`}>
-          <span>Investigation #{r.id}, opened {labDayOf(r.created_at)}{r.created_by_name ? ` by ${r.created_by_name}` : ""}. <span className={`font-medium ${STATE_TONE[r.state]}`}>{PT_INV_STATE_LABEL[r.state]}</span></span>
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpenId(r.id)} data-testid={`pt-investigation-open-${r.id}`}>Open</Button>
+          <span className="flex items-start gap-2">
+            {groupable(r) && <input type="checkbox" className="mt-0.5" checked={picked.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Choose investigation #${r.id} to group`} data-testid={`pt-investigation-pick-${r.id}`} />}
+            <span>
+              <span className="font-medium" data-testid={`pt-investigation-cover-${r.id}`}>{ptInvCoverText(r)}</span>
+              <span className="block">Investigation #{r.id}, opened {labDayOf(r.created_at)}{r.created_by_name ? ` by ${r.created_by_name}` : ""}. <span className={`font-medium ${STATE_TONE[r.state]}`}>{PT_INV_STATE_LABEL[r.state]}</span></span>
+            </span>
+          </span>
+          <span className="flex gap-2">
+            {r.scope === "group" && canEdit && !r.signed && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => ungroup(r.id)} data-testid={`pt-investigation-ungroup-${r.id}`}>Ungroup</Button>}
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpenId(r.id)} data-testid={`pt-investigation-open-${r.id}`}>Open</Button>
+          </span>
         </div>
       ))}
+      {canEdit && picked.length >= 2 && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-primary/50 bg-primary/5 p-2 text-xs" data-testid="pt-investigation-group-bar">
+          <span>{picked.length} chosen. Group them when one cause explains these failures; their samples and answers go on one investigation.</span>
+          <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={group} data-testid="pt-investigation-group">{busy ? "Grouping..." : "Group as one investigation"}</Button>
+        </div>
+      )}
       <PtError error={error} />
-      {canEdit && <Button size="sm" variant={called.length && !(list.data ?? []).length ? "default" : "outline"} disabled={busy} onClick={start} data-testid="pt-investigation-start">{busy ? "Opening..." : "Open an investigation"}</Button>}
+      {canEdit && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select className={ptSelectClass} value={choice} onChange={(e) => setOpening(e.target.value)} aria-label="What to open an investigation for" data-testid="pt-investigation-start-for">
+            {toOpen.length > 0 && <option value={OPEN_EACH}>Each failing analyte without one ({toOpen.join(", ")})</option>}
+            {event.analytes.map((a) => <option key={a} value={a} disabled={held.has(ptAnalyteKey(a))}>{a}{held.has(ptAnalyteKey(a)) ? " (has one)" : ""}</option>)}
+            <option value={OPEN_WHOLE}>The whole event</option>
+          </select>
+          <Button size="sm" variant={toOpen.length && !rows.length ? "default" : "outline"} disabled={busy} onClick={start} data-testid="pt-investigation-start">{busy ? "Opening..." : "Open an investigation"}</Button>
+        </div>
+      )}
       {openId != null && <PtInvestigationDialog labId={labId} id={openId} canEdit={canEdit} onClose={() => setOpenId(null)} />}
     </section>
   );
@@ -142,7 +202,9 @@ function InvestigationBody({ labId, data, canEdit, roster, refetch }: { labId: n
   const [reason, setReason] = useState("");
   const changed = usePtChanged(labId);
   const signedAny = data.signatures.some((s) => s.signature);
-  const editable = canEdit && !signedAny;
+  // One grouped into another, or ended (ungrouped, or replaced by one per analyte), is read-only: the server refuses it too.
+  const live = data.grouped_into_id == null && !data.ended;
+  const editable = canEdit && !signedAny && live;
   const dirty = useMemo(() => JSON.stringify(c) !== JSON.stringify(data.content), [c, data.content]);
   const set = <K extends keyof PtInvContent>(k: K, v: PtInvContent[K]) => setC((p) => ({ ...p, [k]: v }));
   const toggle = (k: "assessment" | "root_causes", v: string) => setC((p) => ({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] }));
@@ -177,6 +239,9 @@ function InvestigationBody({ labId, data, canEdit, roster, refetch }: { labId: n
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={pdf} data-testid="pt-investigation-pdf">Print (PDF)</Button>
         </div>
       </div>
+      <p className="text-xs" data-testid="pt-investigation-cover"><span className="font-medium">Covers: </span>{ptInvCoverText(data)}.{data.scope === "group" ? " Its sign-offs cover every analyte listed." : ""}</p>
+      {data.grouped_into_id != null && <p className="text-xs rounded border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 text-amber-800 dark:text-amber-300 px-3 py-2" data-testid="pt-investigation-grouped-note">Grouped into investigation #{data.grouped_into_id}, where its cause and corrective action are recorded. Read-only here; ungroup that one to work on this one again.</p>}
+      {data.ended && <p className="text-xs rounded border px-3 py-2 text-muted-foreground" data-testid="pt-investigation-ended-note">{data.ended.reason === "split" ? "Replaced by one investigation for each failing analyte" : "Ungrouped: each analyte has its own investigation again"}{data.ended.day ? ` on ${data.ended.day}` : ""}. Kept on file, read-only.</p>}
       {signedAny && <p className="text-xs text-muted-foreground" data-testid="pt-investigation-locked-note">{data.state === "locked" ? "Signed by the medical director or designee and locked." : "A signature is on file, so the record can't be changed."} Unlocking needs a reason and removes every standing signature (they stay on the record's history).</p>}
 
       <section className="space-y-2">

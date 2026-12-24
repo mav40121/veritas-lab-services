@@ -5084,7 +5084,13 @@ sqlite.exec(`
 `);
 {
   const invCols = (sqlite.prepare("PRAGMA table_info(pt_investigations)").all() as { name: string }[]).map((c) => c.name);
-  for (const [col, ddl] of [["lab_id", "INTEGER"], ["result_ids_json", "TEXT"], ["event_label", "TEXT"], ["program_label", "TEXT"], ["content_json", "TEXT"], ["created_by_user_id", "INTEGER"], ["created_by_name", "TEXT"], ["created_at", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["locked_at", "TEXT"]] as const) {
+  // 2026-12-24 (Michael: one investigation per failing analyte, grouped when one cause explains several; server/ptInvestigations.ts):
+  // analyte = the analyte a per-analyte investigation was opened for (NULL: the whole event, as every one before); a grouped
+  // investigation lists its investigations in group_member_ids_json and each of them points to it in grouped_into_id until it is
+  // ungrouped; ended_at / ended_reason ('ungrouped' on a grouped one taken apart, 'split' on an imported one replaced by one per
+  // analyte) keep a row that is no longer live; split_from_id names the imported investigation a per-analyte one replaced.
+  for (const [col, ddl] of [["lab_id", "INTEGER"], ["result_ids_json", "TEXT"], ["event_label", "TEXT"], ["program_label", "TEXT"], ["content_json", "TEXT"], ["created_by_user_id", "INTEGER"], ["created_by_name", "TEXT"], ["created_at", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["locked_at", "TEXT"],
+    ["analyte", "TEXT"], ["group_member_ids_json", "TEXT"], ["grouped_into_id", "INTEGER"], ["ended_at", "TEXT"], ["ended_reason", "TEXT"], ["ended_by_user_id", "INTEGER"], ["split_from_id", "INTEGER"]] as const) {
     if (!invCols.includes(col)) sqlite.exec(`ALTER TABLE pt_investigations ADD COLUMN ${col} ${ddl}`);
   }
   const sigCols = (sqlite.prepare("PRAGMA table_info(pt_investigation_signatures)").all() as { name: string }[]).map((c) => c.name);

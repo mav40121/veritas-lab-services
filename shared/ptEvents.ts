@@ -150,7 +150,9 @@ export const PT_REVIEW_NONE: PtReviewStanding = { id: null, state: "not_reviewed
 export interface PtLinkedAction { id: number; analyte: string | null; corrective_action: string | null; status: string | null; date_initiated: string | null }
 export interface PtLinkedFinding { id: number; finding_number: string | null; accreditor: string | null; source_type: string | null; standard_ref: string | null; description: string | null; status: string | null; pt_analyte: string | null; pt_event: string | null }
 /** A PT investigation a review links to (server/ptInvestigations.ts); state is null when it is no longer on file. */
-export interface PtLinkedInvestigation { id: number; state: string | null; created_at: string | null }
+/** analytes: what it holds (one per failing analyte, or several grouped; 2026-12-24). grouped_into_id: a linked investigation since
+ *  grouped into that one (state is then that one's). ended: 'ungrouped' or 'split' for one no longer live. */
+export interface PtLinkedInvestigation { id: number; state: string | null; created_at: string | null; analytes?: string[]; grouped_into_id?: number | null; ended?: string | null }
 export interface PtEventReview {
   id: number;
   notes: string | null;

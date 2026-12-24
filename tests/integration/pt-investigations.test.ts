@@ -92,7 +92,9 @@ async function main() {
   check("2d. a view-only seat can't save", (await save(inv1, complete, VIEWER)).s === 403);
 
   // ── 3. Signing in order ────────────────────────────────────────────────────
-  const inc = Number((await open(na)).j.id);
+  // Since 2026-12-24 a second "Open" on an event whose failing analyte has one is refused (ALL_HELD, pinned in
+  // pt-investigations-by-analyte.test.ts); one of the whole event still opens.
+  const inc = Number((await call(EDITOR, "POST", P("investigations"), { result_id: na, whole_event: true })).j.id);
   const incS = await sign(inc, INV, "investigator");
   check("3a. an incomplete investigation isn't signed; it says what's missing", incS.s === 409 && incS.j.code === "INCOMPLETE" && Array.isArray(incS.j.missing) && incS.j.missing.length > 0);
   const wo = await sign(inv1, MD, "medical_director");
