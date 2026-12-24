@@ -336,6 +336,24 @@ Applies to every customer-facing Excel deliverable (VeritaPolicy, VeritaScan, Ve
 - Demo data: never delete demo studies, scans, maps, or trackers without explicit confirmation. Same test name does not mean duplicate; check study_type, date, and instrument first. Before any DELETE, read both records in full, explain the difference, get approval.
 - **DATA PROVENANCE RULE (NON-NEGOTIABLE).** Never write fabricated, synthetic, or "example" data into any lab account. QC readings, control results, study values, competencies, inventory counts, dates, or anything that reads as a real measurement must originate from the user or the user's real source data, never invented by you. This holds even when asked to "seed", "populate", "make the demo look good", or when you judge a feature "invisible without data". Treat EVERY lab as real client/production data unless the user has explicitly designated it a throwaway sandbox in the current conversation. Before writing ANY data to a lab you did not just create as an explicit sandbox: (1) state plainly that you are about to write data, exactly what values and to which lab, and (2) get explicit confirmation that fabricated values are acceptable on THAT specific lab. An instruction to "seed the demo" is NOT that confirmation unless it also confirms the target lab holds no real data. Minting an owner JWT to bulk-write invented data via a script is the exact mechanism that caused the 2026-08-10 violation (12 fabricated QC readings on client lab 19, Gameday); owner-JWT writes are for the user's real actions only. When in doubt, treat the account as real and do not write. Build the feature and let Michael decide how to demonstrate it with real data.
 
+### Client asks: who this changes (Michael 2026-12-24)
+
+Michael: "When we get a client email with a good idea, we make changes to the site. What if it is an equivalent (or bad) idea? We cant be changing other users." Every customer shares one product, so a client's preference built as the new default changes how every other lab works, and they never asked for it. The case that prompted this: Lifepoint's CMS 209 example led to #2095, which changed every lab's 209; Michael rejected it after it went live, and #2097 put it back. Sort every client ask before building:
+
+1. **Broken, or wrong against a regulation:** fix it for everyone (Michael's go as usual).
+2. **Their preference, or an equivalent idea:** build it as a setting for their organization or lab, and every other customer keeps today's default. The pattern is #2096: Lifepoint's certificate reminder schedule is `organizations.cert_reminder_points` (NULL = the default), and tests/integration/certificate-reminder-schedule.test.ts proves another organization and a lab with none are unchanged. A per-organization setting ships with a test like that.
+3. **A better way for everyone:** build it only on Michael's explicit go to a question whose text says it changes every lab, with a before/after shown. Don't tell the client it's coming until he says go.
+4. **A bad idea:** no build. Draft a polite no in Michael's words for his go.
+
+Every PR description carries the section, and customer-scope-gate (.github/workflows/customer-scope-gate.yml, logic in scripts/check_customer_scope.py, receipt scripts/test_check_customer_scope.py) fails the PR without it. Put exactly one scope on its own line:
+
+```
+## Who this changes
+Only: Lifepoint Health organization
+```
+
+For a change to every lab, use `Every lab` plus a line `Michael's go: "<his words, in quotes>"`. For CI, scripts, docs and internal tooling, use `No customer-visible change`.
+
 ---
 
 ## 9. Reasoning Standards

@@ -1,0 +1,55 @@
+name: Customer Scope Gate
+
+# Every PR says who the change reaches (Michael 2026-12-24: "When we get a
+# client email with a good idea, we make changes to the site. What if it is an
+# equivalent (or bad) idea? We cant be changing other users. WHat will prevent
+# that?").
+#
+# The PR description must hold a "## Who this changes" section naming exactly
+# one scope, on its own line:
+#   Only: <organization or lab>    a setting for that customer; everyone else
+#                                  keeps today's default (the #2096 pattern)
+#   Every lab                      changes every customer; also needs a line
+#                                  Michael's go: "<his words>" (10+ characters)
+#   No customer-visible change     CI, scripts, docs, internal tooling
+#
+# The logic is scripts/check_customer_scope.py; its receipt is
+# scripts/test_check_customer_scope.py. CLAUDE.md "Client asks: who this
+# changes" has the rule behind it.
+#
+# Runs on `edited` too, so fixing the description re-runs the check without a
+# new push. The PR body reaches the script only through the PR_BODY env var,
+# never through an expression inside the script (no injection).
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, edited, synchronize, reopened]
+  workflow_dispatch:
+
+jobs:
+  customer-scope-gate:
+    name: customer-scope-gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check the "Who this changes" section
+        shell: bash
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Not a pull request event: there is no PR description to check."
+            exit 0
+          fi
+          python scripts/check_customer_scope.py
