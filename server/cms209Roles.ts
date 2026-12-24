@@ -29,6 +29,9 @@ export interface Cms209Gap {
   name: string;
   role: string;
   reason: string;
+  // specialty: a TC/TS that prints blank (the original gap). director: a second person holding LD, left off as LD
+  // because the form allows one. left_no_date: someone who left with no date on file, so the two-year rule can't place them.
+  kind?: "specialty" | "director" | "left_no_date";
 }
 
 // A TC/TS role the director scoped to the ENTIRE lab. Only TC and TS carry a
@@ -137,11 +140,100 @@ export function cms209Gaps(
       const entireLab = r.all_specialties === 1 || r.all_specialties === true;
       const name = `${emp.last_name}, ${emp.first_name}`;
       if (entireLab && !labHasList) {
-        gaps.push({ employeeId: emp.id, name, role: r.role, reason: "scoped to entire lab, but the lab specialty list is empty" });
+        gaps.push({ employeeId: emp.id, name, role: r.role, reason: "scoped to entire lab, but the lab specialty list is empty", kind: "specialty" });
       } else if (!entireLab && !hasSpecialty) {
-        gaps.push({ employeeId: emp.id, name, role: r.role, reason: "no specialty number assigned" });
+        gaps.push({ employeeId: emp.id, name, role: r.role, reason: "no specialty number assigned", kind: "specialty" });
       }
     }
   }
   return gaps;
+}
+
+// ---- Who is listed, and one laboratory director (2026-12-23, Michael: "make sure our 209s are filled out that way") ----
+// The form's own instructions (FORM CMS-209 (09/2025), item 4): "List below all personnel with responsibilities for testing
+// in the last two years." and "Only one person may be listed as the laboratory director." These helpers decide both; the
+// PDF (server/pdfReport.ts cms209Model) and the readiness gaps read them, so the form and the banner never disagree.
+
+export const CMS209_POSITIONS = ["LD", "CC", "TC", "TS", "GS", "TP", "CT_GS", "CT"] as const;
+export const CMS209_LOOKBACK_MONTHS = 24;
+
+// Order-insensitive name key for matching a free-text MD designation ("David McCormick") to a roster employee
+// ("McCormick" / "David"), ignoring case and punctuation.
+export function cms209NameTokens(s: string): string {
+  return (s || "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
+}
+
+export interface Cms209Person extends EmployeeWithRoles {
+  status?: string | null;
+  terminated_at?: string | null;
+}
+
+const holdsPosition = (e: EmployeeWithRoles) => (e.roles || []).some((r) => (CMS209_POSITIONS as readonly string[]).includes(r.role));
+const positionsOf = (e: EmployeeWithRoles) =>
+  Array.from(new Set((e.roles || []).map((r) => r.role).filter((r) => (CMS209_POSITIONS as readonly string[]).includes(r)))).join(", ");
+const nameOf = (e: EmployeeWithRoles) => `${e.last_name}, ${e.first_name}`;
+
+// A stored termination date as the lab's own day: a bare date is that day (the Terminate dialog stores one); a moment is
+// read in the lab's zone by the caller's toLabDay, never cut at its first ten characters (that is the UTC day).
+export function cms209LeftOn(value: unknown, toLabDay: (instant: string) => string): string | null {
+  const s = String(value ?? "").trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const day = toLabDay(s);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+
+// Everyone the 209 lists: active people, and people who left on or after the day two years before the lab's today.
+// Someone who left with no date on file can't be placed, so they aren't listed and come back as leftNoDate for the gaps.
+// Any other status (none is written today) stays off, as before.
+export function cms209Listed<T extends Cms209Person>(
+  employees: T[],
+  labTodayIso: string,
+  toLabDay: (instant: string) => string,
+  addMonths: (isoDay: string, months: number) => string,
+): { listed: T[]; leftNoDate: T[] } {
+  const since = addMonths(labTodayIso, -CMS209_LOOKBACK_MONTHS);
+  const listed: T[] = [];
+  const leftNoDate: T[] = [];
+  for (const e of employees) {
+    const status = String(e.status ?? "active");
+    if (status === "active") { listed.push(e); continue; }
+    if (status !== "terminated") continue;
+    const left = cms209LeftOn(e.terminated_at, toLabDay);
+    if (!left) { if (holdsPosition(e)) leftNoDate.push(e); continue; }
+    if (left >= since) listed.push(e);
+  }
+  return { listed, leftNoDate };
+}
+
+// One laboratory director. When more than one person holds LD, the designated medical director (labs.medical_director_name,
+// matched by name) keeps it; else the first active holder; else the first holder. The others lose only the LD position, here
+// and nowhere else (their stored roles are untouched), and are returned so the readiness banner can name them.
+export function withOneDirector<T extends Cms209Person>(employees: T[], medicalDirectorName?: string | null): { employees: T[]; extraDirectors: T[] } {
+  const holders = employees.filter((e) => (e.roles || []).some((r) => r.role === "LD"));
+  if (holders.length <= 1) return { employees, extraDirectors: [] };
+  const key = cms209NameTokens(medicalDirectorName || "");
+  const keep = (key && holders.find((e) => cms209NameTokens(`${e.first_name} ${e.last_name}`) === key))
+    || holders.find((e) => String(e.status ?? "active") === "active")
+    || holders[0];
+  const extraDirectors = holders.filter((e) => e !== keep);
+  const drop = new Set<T>(extraDirectors);
+  return {
+    employees: employees.map((e) => (drop.has(e) ? { ...e, roles: (e.roles || []).filter((r) => r.role !== "LD") } : e)),
+    extraDirectors,
+  };
+}
+
+// The gaps these two rules add, beside cms209Gaps' TC/TS ones.
+export function cms209RosterGaps(extraDirectors: EmployeeWithRoles[], leftNoDate: EmployeeWithRoles[]): Cms209Gap[] {
+  return [
+    ...extraDirectors.map((e) => ({
+      employeeId: e.id, name: nameOf(e), role: "LD", kind: "director" as const,
+      reason: "only one person may be listed as the laboratory director, so LD is left off this person's lines; remove LD from whoever isn't the director",
+    })),
+    ...leftNoDate.map((e) => ({
+      employeeId: e.id, name: nameOf(e), role: positionsOf(e), kind: "left_no_date" as const,
+      reason: "left the laboratory with no date on file, so the CMS 209 can't tell whether they tested here in the last two years; add the date they left",
+    })),
+  ];
 }

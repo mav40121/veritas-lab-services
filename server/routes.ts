@@ -64,7 +64,8 @@ import { registerQcLotValueSheetRoutes, valueSheetForNewLot } from "./qcLotValue
 import { cleanValueSheet, VALUE_SHEET_MAX } from "@shared/qcValueSheet";
 import { fileImportClaimsOf, recordStudyFileImports, registerStudyImportRoutes } from "./studyFileImport";
 import { buildWasteReport, generateWasteReportPDF, generateWasteReportExcel, type WasteEventRow, type WasteReportContext } from "./wasteReport";
-import { entireLabFlag, sanitizeSpecialties, expandEntireLabRoles, cms209Gaps, withoutPlaceholderRoles } from "./cms209Roles";
+import { entireLabFlag, sanitizeSpecialties, expandEntireLabRoles, cms209Gaps, withoutPlaceholderRoles, withOneDirector, cms209RosterGaps } from "./cms209Roles";
+import { cms209Roster as cms209RosterFor } from "./cms209Roster";
 import { computeCoverageForLab, setLinearityExemption, alignStudyToAnalyte, resolvePresetMapAnalyte, presetCorroboratesName, studyNeedsAttribution, analyteMatch, stampMapDatesFromStudies, recordOutsideStudies, voidOutsideRecord } from "./veritacheckCoverage";
 // B14a: the laboratory's locked acceptance criteria, checked on every study save (server/labAcceptanceCriteria.ts).
 import { studySaveGate, afterStudySave, carryCriterionOverrideToAmendment, attachCriterionOverrideForPdf } from "./labAcceptanceCriteria";
@@ -33558,13 +33559,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const tier2LabId = req.scope.labId;
     const lab = (db as any).$client.prepare("SELECT * FROM staff_labs WHERE tier2_lab_id = ?").get(tier2LabId) as any;
     if (!lab) return res.status(400).json({ error: "Lab not set up" });
-    const employees = (db as any).$client.prepare(
-      "SELECT * FROM staff_employees WHERE tier2_lab_id = ? AND status = 'active' ORDER BY last_name, first_name"
-    ).all(tier2LabId) as any[];
-    const employeesWithRoles = employees.map((emp: any) => {
-      const roles = (db as any).$client.prepare("SELECT * FROM staff_roles WHERE employee_id = ?").all(emp.id);
-      return { ...emp, roles };
-    });
+    const employeesWithRoles = cms209Roster("tier2_lab_id", tier2LabId).listed;
     const labMd209 = (db as any).$client.prepare("SELECT medical_director_name FROM labs WHERE id = ?").get(tier2LabId) as any;
     try {
       const pdfBuffer = await generateCMS209PDF({
@@ -33591,14 +33586,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (rosterOwnIn(req, lab?.tier2_lab_id)) return refuseStaffOwn(res);
     if (!lab) return res.status(400).json({ error: "Lab not set up" });
 
-    const employees = (db as any).$client.prepare(
-      "SELECT * FROM staff_employees WHERE lab_id = ? AND status = 'active' ORDER BY last_name, first_name"
-    ).all(lab.id) as any[];
-
-    const employeesWithRoles = employees.map((emp: any) => {
-      const roles = (db as any).$client.prepare("SELECT * FROM staff_roles WHERE employee_id = ?").all(emp.id);
-      return { ...emp, roles };
-    });
+    const employeesWithRoles = cms209Roster("lab_id", lab.id).listed;
 
     const labMd209 = (db as any).$client.prepare("SELECT medical_director_name FROM labs WHERE id = ?").get(lab.tier2_lab_id) as any;
     try {
@@ -33635,23 +33623,19 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       for (const n of nums) ins.run(staffLabId, tier2LabId, n, now);
     })();
   }
-  // employeesWithRolesForStaffLab: active employees + their raw roles (carrying
-  // all_specialties) for a staff lab, scoped the same way the CMS-209 routes do.
   // Michael Q186 = 1: a Staff login sees only their own gap on the CMS 209 readiness check, never a coworker's name. labId is the lab
   // the row belongs to, so the older route with no lab in its path decides the same way. ownOnly lets the banner say whose it is.
-  function cms209GapsFor(req: any, emps: any[], labNums: number[], labId: unknown) {
+  // 2026-12-23: the gaps also name a second laboratory director (the form lists one) and anyone who left with no date on file
+  // (the form lists everyone who tested in the last two years); cms209Roles.ts decides both, as the PDF does.
+  function cms209GapsFor(req: any, roster: { listed: any[]; leftNoDate: any[] }, labNums: number[], labId: unknown) {
     const own = rosterOwnIn(req, labId);
-    return { gaps: cms209Gaps(own ? emps.filter((e) => e.id === own.employeeId) : emps, labNums), ownOnly: !!own };
+    const md = labId ? ((db as any).$client.prepare("SELECT medical_director_name FROM labs WHERE id = ?").get(labId) as any) : null;
+    const { extraDirectors } = withOneDirector(roster.listed, md?.medical_director_name || null);
+    const all = [...cms209Gaps(roster.listed, labNums), ...cms209RosterGaps(extraDirectors, roster.leftNoDate)];
+    return { gaps: own ? all.filter((g) => g.employeeId === own.employeeId) : all, ownOnly: !!own };
   }
-  function employeesWithRolesForStaffLab(whereCol: "lab_id" | "tier2_lab_id", scopeId: number): any[] {
-    const employees = (db as any).$client.prepare(
-      `SELECT * FROM staff_employees WHERE ${whereCol} = ? AND status = 'active' ORDER BY last_name, first_name`
-    ).all(scopeId) as any[];
-    return employees.map((emp: any) => ({
-      ...emp,
-      roles: (db as any).$client.prepare("SELECT * FROM staff_roles WHERE employee_id = ?").all(emp.id),
-    }));
-  }
+  // cms209Roster (server/cms209Roster.ts): active employees and those who left in the last two years, plus who left with no date.
+  const cms209Roster = (whereCol: "lab_id" | "tier2_lab_id", scopeId: number) => cms209RosterFor((db as any).$client, whereCol, scopeId);
 
   // Owner variant: GET the lab specialty list
   app.get("/api/staff/lab-specialties", authMiddleware, (req: any, res) => {
@@ -33679,9 +33663,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const dataUserId = req.ownerUserId ?? req.user.userId;
     const lab = activeStaffLab(req, dataUserId) as any;
     if (!lab) return res.json({ labSpecialties: [], gaps: [], specialtyLabels: CMS_SPECIALTIES });
-    const emps = employeesWithRolesForStaffLab("lab_id", lab.id);
+    const roster = cms209Roster("lab_id", lab.id);
     const labNums = getLabSpecialtyNumbers(lab.id);
-    res.json({ labSpecialties: labNums, ...cms209GapsFor(req, emps, labNums, lab.tier2_lab_id), specialtyLabels: CMS_SPECIALTIES });
+    res.json({ labSpecialties: labNums, ...cms209GapsFor(req, roster, labNums, lab.tier2_lab_id), specialtyLabels: CMS_SPECIALTIES });
   });
 
   // Lab-scoped variant: GET the lab specialty list
@@ -33707,9 +33691,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!hasStaffAccess(req.user, req.scope?.lab)) return res.status(403).json({ error: "VeritaStaff™ subscription required" });
     const lab = (db as any).$client.prepare("SELECT * FROM staff_labs WHERE tier2_lab_id = ?").get(req.scope.labId) as any;
     if (!lab) return res.json({ labSpecialties: [], gaps: [], specialtyLabels: CMS_SPECIALTIES });
-    const emps = employeesWithRolesForStaffLab("tier2_lab_id", req.scope.labId);
+    const roster = cms209Roster("tier2_lab_id", req.scope.labId);
     const labNums = getLabSpecialtyNumbers(lab.id);
-    res.json({ labSpecialties: labNums, ...cms209GapsFor(req, emps, labNums, req.scope.labId), specialtyLabels: CMS_SPECIALTIES });
+    res.json({ labSpecialties: labNums, ...cms209GapsFor(req, roster, labNums, req.scope.labId), specialtyLabels: CMS_SPECIALTIES });
   });
 
   // ── CLIA LOOKUP ───────────────────────────────────────────────────────────

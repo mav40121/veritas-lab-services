@@ -289,7 +289,7 @@ export default function VeritaStaffAppPage() {
 
   // CMS-209 Part B: readiness (TC/TS needs-review gaps + lab specialty list).
   const readinessKey = activeLabId ? `/api/labs/${activeLabId}/staff/cms209-readiness` : `/api/staff/cms209-readiness`;
-  const { data: cms209Readiness } = useQuery<{ labSpecialties: number[]; gaps: { employeeId?: number; name: string; role: string; reason: string }[]; ownOnly?: boolean }>({
+  const { data: cms209Readiness } = useQuery<{ labSpecialties: number[]; gaps: { employeeId?: number; name: string; role: string; reason: string; kind?: "specialty" | "director" | "left_no_date" }[]; ownOnly?: boolean }>({
     queryKey: [readinessKey],
     enabled: !!hasAccess && !!lab,
   });
@@ -574,9 +574,19 @@ export default function VeritaStaffAppPage() {
         <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3" data-testid="cms209-gaps-banner">
           <div className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
             <AlertTriangle size={16} className="shrink-0" />
-            {cms209Readiness?.ownOnly
-              ? "Your TC/TS assignment needs a specialty before the CMS 209 is complete. Ask your lab director or supervisor to add it."
-              : `${cms209Gaps.length} TC/TS assignment${cms209Gaps.length === 1 ? "" : "s"} need a specialty before the CMS 209 is complete`}
+            {/* 2026-12-23: the list can also name a second laboratory director or someone who left with no date on file
+                (kind "director" / "left_no_date"); the TC/TS wording stays when every item is a missing specialty. */}
+            {(() => {
+              const allSpecialty = cms209Gaps.every((g) => !g.kind || g.kind === "specialty");
+              if (cms209Readiness?.ownOnly) {
+                return allSpecialty
+                  ? "Your TC/TS assignment needs a specialty before the CMS 209 is complete. Ask your lab director or supervisor to add it."
+                  : "Your entry needs attention before the CMS 209 is complete. Ask your lab director or supervisor.";
+              }
+              return allSpecialty
+                ? `${cms209Gaps.length} TC/TS assignment${cms209Gaps.length === 1 ? "" : "s"} need a specialty before the CMS 209 is complete`
+                : `${cms209Gaps.length} item${cms209Gaps.length === 1 ? " needs" : "s need"} attention before the CMS 209 is complete`;
+            })()}
           </div>
           <ul className="mt-1.5 space-y-0.5 text-xs text-amber-900 dark:text-amber-200">
             {cms209Gaps.map((g, i) => (
