@@ -47,6 +47,10 @@ const lotRes = calculateLotToLot(lotDp, 0.08, "both");
 // The wordiest label: a lab's own number on CK-MB, so the narrative states the whole CLIA criterion.
 const labSet = { testName: "CK-MB Isoenzymes", cliaAllowableError: 0.2, cliaAbsoluteFloor: 2, clia_absolute_floor: 2, cliaAbsoluteUnit: "ng/mL", clia_absolute_unit: "ng/mL", cliaPresetLabel: "Lab-defined" };
 
+// M5: signed with name and password, Accepted on a FAIL, the longest reason the server takes.
+const accept500 = { status: "fail", signed_with: "password", finalized_decision: "accepted", finalized_capacity: "medical_director",
+  finalized_accept_reason: ("Made-up reason for the guard: the director compared the failing level with the package insert claim and the peer data. ".repeat(5)).slice(0, 500) };
+
 const PX_PER_MM = 96 / 25.4, PAGE_H = 11 * 96, TOP_MM = 14, BOT_MM = 20;
 const PAGE1_BOTTOM = PAGE_H - BOT_MM * PX_PER_MM, HEADROOM = 24;
 const banner = `<div style="font-size:6pt;color:#8a8a8a;text-align:center;padding:2px 0;">© 2026 Veritas Lab Services, LLC · Licensed to San Carlos Apache Healthcare Corporation (verilabguy@gmail.com) · Issued 2026-10-15 · Single-facility internal use only · Do not redistribute</div>`;
@@ -63,6 +67,9 @@ let fails = 0;
     ["reagent lot, 2 cohorts, signed, lab's own number on CK-MB", buildLotToLotHTML({ ...lotStudy, ...labSet, testName: "CK-MB Isoenzymes Reagent Lot Verification (EP26)" }, lotRes as any), 8],
     ["cal ver, 6 analyzers, lab's own number on CK-MB", buildCalVerHTML({ ...cvStudy, ...labSet }, cvRes as any), 8],
     ["method comparison, 5 comparisons, lab's own number on CK-MB", buildMethodCompHTML({ ...mcStudy, ...labSet }, mcRes as any), 8],
+    // M5 (2026-12-23): a FAIL signed Accepted prints its reason, up to 500 characters, in the review block.
+    ["cal ver, 6 analyzers, Accepted despite FAIL with a 500-character reason", buildCalVerHTML({ ...cvStudy, ...accept500 }, cvRes as any), 8],
+    ["cal ver + correlation, 6 analyzers, Accepted despite FAIL with a 500-character reason", buildCalVerCorrelationHTML({ ...ccStudy, ...accept500 }, ccRes as any), 8],
   ];
   for (const [label, html, room] of cases) {
     const page = await browser.newPage();

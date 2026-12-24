@@ -43,6 +43,7 @@ import { printedPresetLabel } from "@shared/studyCriterion";
 import { studyRecordSections } from "./studyRecordPdf";
 import { readableInstrumentName, shortInstrumentName, instrumentListText, SHARED_VALUES_NOTE, sharedValueColumns } from "@shared/studyInstrumentNames";
 import { CAL_VER_CORRELATION_NAME, CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
+import { acceptReasonLine } from "@shared/acceptDespiteFail";
 import { labRulesSentence, overallWithRules } from "@shared/labAcceptanceRules";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { lodFactorWorking } from "@shared/lodFactor";
@@ -1352,6 +1353,8 @@ function directorReviewHTML(study?: any, appendExclusions = true): string {
     printName: signed ? signer : null,
     title: eSigned ? String(study.finalized_title || study.finalized_capacity_label || "") || null : null,
     note,
+    // M5 (Michael 2026-12-23): a FAIL signed Accepted prints its reason beside the signature. A study signed before has none.
+    acceptReason: eSigned && decision === "accepted" ? acceptReasonLine(study) || null : null,
   }) + `${study && appendExclusions ? excludedAndDeterminationHTML(study) : ""}`;
 }
 
@@ -1369,6 +1372,8 @@ export interface ReviewBlockOptions {
   decision?: "accepted" | "not_accepted" | null;
   /** B4: one plain line under the block saying how the signature was recorded. Escaped. */
   note?: string | null;
+  /** M5: "Accepted despite FAIL: <reason>", printed under the signature. Escaped. */
+  acceptReason?: string | null;
   signature?: string | null;
   signatureNote?: string;
   date?: string | null;
@@ -1384,6 +1389,10 @@ export function reviewBlockHTML(o: ReviewBlockOptions): string {
        <span style="font-weight:700;color:#01696F;">\u2611 Not accepted</span>`
     : `<span style="margin-right:18px;">\u25CB ${escapeHtml(o.acceptLabel)}</span>
        <span>\u25CB Not accepted</span>`;
+  // M5: up to 500 characters, set tight so the block stays on page 1 on the fullest study (scripts/verify-multi-analyzer-signature-page1.ts).
+  // It sits right under the signature and date, across the block's full width, so 500 characters take three lines.
+  const reasonLine = o.acceptReason ? `
+    <div style="font-size:6pt;color:#28251D;line-height:1.15;margin-top:1px;" data-accept-reason="1">${escapeHtml(o.acceptReason)}</div>` : "";
   const sigCell = o.signature
     ? `<div style="font-family:'Segoe Script','Brush Script MT','Comic Sans MS',cursive;font-size:12pt;color:#0A3A3D;line-height:1;padding-top:2px;">${escapeHtml(o.signature)}</div>
        <div style="font-size:6.5pt;color:#888;">Signature${o.signatureNote ? ` <span style="color:#01696F;">${escapeHtml(o.signatureNote)}</span>` : ""}</div>`
@@ -1403,7 +1412,7 @@ export function reviewBlockHTML(o: ReviewBlockOptions): string {
 
   // B4: the note line is paid for out of the block's own spacing, so the block is no taller and nothing leaves page 1
   // (scripts/verify-multi-analyzer-signature-page1.ts has 2px to spare on its tightest study).
-  const t = !!o.note;
+  const t = !!o.note || !!o.acceptReason; // a reason line is paid for the same way
   return `
   <div style="margin-top:4px;border:1px solid #D4D1CA;border-left:4px solid #01696F;border-radius:5px;padding:${t ? "4px 12px 3px" : "6px 12px"};background:#FAFAF8;break-inside:avoid;page-break-inside:avoid;">
     <div style="font-size:8pt;font-weight:700;color:#01696F;margin-bottom:4px;letter-spacing:0.04em;text-transform:uppercase;">Laboratory Director or Designee Review</div>
@@ -1418,7 +1427,7 @@ export function reviewBlockHTML(o: ReviewBlockOptions): string {
       <div style="flex:1;border-bottom:1px solid #999;padding-bottom:2px;">
         ${dateCell}
       </div>
-    </div>
+    </div>${reasonLine}
     <div style="display:flex;gap:16px;margin-top:${t ? 2 : 4}px;">
       <div style="flex:3;border-bottom:1px solid #999;padding-bottom:2px;">
         ${nameCell}

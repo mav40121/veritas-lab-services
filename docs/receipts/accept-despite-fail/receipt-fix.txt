@@ -1,0 +1,18 @@
+PASS  0. the made-up studies read FAIL, FAIL and PASS
+PASS  1. the server refuses Accepted with no reason: 400 ACCEPT_REASON_REQUIRED, nothing signed
+PASS  2. before a decision there is no reason field
+PASS  2. Accepted on a FAIL shows the reason field, required
+PASS  2. Sign stays off with no reason typed
+PASS  2. Sign turns on once a reason is typed
+PASS  3. the results page shows "Accepted despite FAIL: <reason>"
+PASS  3. stored with the sign-off
+PASS  4. PDF page 1 prints "Accepted despite FAIL: <reason>" in the review block
+PASS  4. the review block's signature is still on page 1
+PASS  5. Not accepted on a FAIL: no reason field
+PASS  5. signed Not accepted with no reason stored
+PASS  5. Accepted on a PASS: no reason field
+PASS  5. dark mode: the reason line shows
+PASS  5. no page errors
+
+15 passed, 0 failed
+ALL PASS

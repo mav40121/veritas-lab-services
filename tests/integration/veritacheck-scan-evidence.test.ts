@@ -106,7 +106,7 @@ async function main() {
     const statusOf = (id: number) => (sqlite.prepare("SELECT status, lifecycle_state FROM studies WHERE id = ?").get(id) as any);
     // B4: a study is signed by the lab's medical director or a designee with name, password and a choice; the owner is the director here.
     sqlite.prepare("UPDATE labs SET medical_director_email = ? WHERE owner_user_id = ?").run(email, ownerId);
-    const SIGNATURE = { signature: "Owner Madeup", password: PW, decision: "accepted" };
+    const SIGNATURE = { signature: "Owner Madeup", password: PW, decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." };
     const sign = (labId: number, id: number) => call("POST", `/api/labs/${labId}/studies/${id}/finalize`, SIGNATURE, T, labId);
 
     // ── 1. A passing study links itself as evidence ─────────────────────────────────────────────────────────────────

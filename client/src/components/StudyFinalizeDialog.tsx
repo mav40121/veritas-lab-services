@@ -43,12 +43,14 @@ export function useStudySignAs(studyId: number, enabled = true): SignAs | null {
 }
 
 export function StudyFinalizeDialog({
-  open, onOpenChange, studyId, onFinalized,
+  open, onOpenChange, studyId, onFinalized, acceptNeedsReason = false,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   studyId: number;
   onFinalized: () => void;
+  /** M5: the study reads FAIL (true) or is a draft judged at signing ("maybe"): Accepted asks for the reason. */
+  acceptNeedsReason?: boolean | "maybe";
 }) {
   const { toast } = useToast();
   const labId = useActiveLabId();
@@ -82,6 +84,7 @@ export function StudyFinalizeDialog({
           purpose="verification_study"
           signAs={signAs}
           withDecision
+          acceptNeedsReason={acceptNeedsReason}
           submitLabel="Sign and lock"
           testId="study-sign"
           onSign={async (fields) => {

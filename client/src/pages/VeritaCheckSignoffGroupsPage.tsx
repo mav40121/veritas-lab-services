@@ -181,7 +181,7 @@ export default function VeritaCheckSignoffGroupsPage() {
             The medical director, or someone named in a signed Letter of Delegation for verifying test method performance, signs with
             their full name and own password. Accepted or Not accepted applies to every study above.
           </p>
-          <ESignatureForm purpose="verification_signoff_group" signAs={signAs} withDecision submitLabel="Sign and Lock all" testId="group-sign" disabledReason={draftCount === 0 ? "Nothing in this group is left to sign." : null} onSign={signGroup} />
+          <ESignatureForm purpose="verification_signoff_group" signAs={signAs} withDecision acceptNeedsReason={(detail?.members || []).some((m: any) => m.lifecycle_state !== "finalized" && m.status === "fail") ? true : (detail?.members || []).some((m: any) => m.lifecycle_state !== "finalized" && m.status === "draft") ? "maybe" : false} submitLabel="Sign and Lock all" testId="group-sign" disabledReason={draftCount === 0 ? "Nothing in this group is left to sign." : null} onSign={signGroup} />
         </DialogContent>
       </Dialog>
     </div>

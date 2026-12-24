@@ -391,6 +391,7 @@ import { cms116DirectorName } from "@shared/cms116Form";
 import { calculateRefInterval } from "../client/src/lib/calculations";
 import { deepResolveCensored, computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
 import { calVerCensoredFails, linearityCensoredFails } from "@shared/censoredLimit";
+import { checkAcceptReason } from "@shared/acceptDespiteFail";
 import { heldForVerdictRuleDecision, refIntervalHoldReasons } from "./verdictRuleHold";
 import { computePTCoagStatus, ptCoagStatusByResultsPageRule } from "./ptCoagVerdict";
 // Shown wherever a self-serve path used to create a lab (2026-10-14, Michael Q195 = 1).
@@ -14431,14 +14432,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // the superseded original. Caller owns validation and the response.
   // B4 (2026-11-27): the signature is the full one (server/verificationSignatures.ts readSignature): typed name, password,
   // the signer's role and Accepted or Not accepted, stored with how it was recorded.
-  function finalizeStudyRowInPlace(userId: number, studyRow: any, sig: Signature, now: string) {
-    const signature = sig.typedName;
-    // Reconcile status. A finalized study is a completed compliance record, so its
-    // status must reflect its verification result (pass/fail), never 'draft'. An
-    // amendment is cloned in 'draft' state (see applyStudyAmend); signed off without
-    // an intervening non-draft save, its status would stay 'draft' and the dashboard
-    // would list a signed, passing amendment as DRAFT (Chineme Swann / San Carlos,
-    // 2026-08-31). Recompute from the row's own data; leave as-is if it cannot.
+  // The verdict a row is signed with. Reconcile status. A finalized study is a completed compliance record, so its
+  // status must reflect its verification result (pass/fail), never 'draft'. An
+  // amendment is cloned in 'draft' state (see applyStudyAmend); signed off without
+  // an intervening non-draft save, its status would stay 'draft' and the dashboard
+  // would list a signed, passing amendment as DRAFT (Chineme Swann / San Carlos,
+  // 2026-08-31). Recompute from the row's own data; leave as-is if it cannot.
+  function statusAtSigning(studyRow: any): string {
     let finalStatus = studyRow.status;
     if (finalStatus === 'draft') {
       try {
@@ -14450,14 +14450,23 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         finalStatus = foldRulesForRow(finalStatus, studyRow).status; // B26: and the laboratory rules it carries
       } catch { finalStatus = studyRow.status; }
     }
+    return finalStatus;
+  }
+
+  function finalizeStudyRowInPlace(userId: number, studyRow: any, sig: Signature, now: string, acceptReason: string | null = null) {
+    const signature = sig.typedName;
+    const finalStatus = statusAtSigning(studyRow);
     const cols = signatureColumns(sig);
+    // M5: the reason is kept only where it applies, a FAIL signed Accepted (a group's reason goes on its FAIL members).
+    const reason = sig.decision === "accepted" && finalStatus === "fail" ? acceptReason : null;
     (db as any).$client.prepare(`
       UPDATE studies SET lifecycle_state = 'finalized', status = ?,
         finalized_at = ?, finalized_by_user_id = ?, finalized_signature = ?,
-        finalized_decision = ?, signed_with = ?, signed_with_provider = ?, finalized_capacity = ?, finalized_capacity_label = ?, finalized_title = ?, finalized_delegation_id = ?
+        finalized_decision = ?, signed_with = ?, signed_with_provider = ?, finalized_capacity = ?, finalized_capacity_label = ?, finalized_title = ?, finalized_delegation_id = ?,
+        finalized_accept_reason = ?
       WHERE id = ?
     `).run(finalStatus, now, userId, signature, cols.finalized_decision, cols.signed_with, cols.signed_with_provider, cols.finalized_capacity, cols.finalized_capacity_label,
-      cols.finalized_title, cols.finalized_delegation_id, studyRow.id);
+      cols.finalized_title, cols.finalized_delegation_id, reason, studyRow.id);
     // 2026-06-15: signing off an amendment auto-archives the original it
     // supersedes (the row amends_study_id points to), so the active list shows
     // only the current valid result while the superseded original is retained
@@ -14499,18 +14508,23 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       return res.status(409).json({ error: "Study is already finalized." });
     }
     const sqlite = (db as any).$client;
+    // M5: Accepted on a FAIL needs its reason, checked before the password so a missing reason never counts as a try.
+    const acceptCheck = checkAcceptReason(req.body?.decision, statusAtSigning(studyRow) === "fail", req.body?.acceptReason);
+    if (!acceptCheck.ok) return res.status(acceptCheck.status).json(acceptCheck.body);
     const got = await readSignature(sqlite, req, studyRow.lab_id, studyComplexity(studyRow), { decision: true, purpose: "verification_study" });
     if (!("sig" in got)) return res.status(got.status).json(got.body);
     // Read again after the password check: nothing may move between the check and the signature.
     const fresh = sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(studyRow.id) as any;
     if (!fresh) return res.status(404).json({ error: "Study not found" });
     if (fresh.lifecycle_state === 'finalized') return res.status(409).json({ error: "Study is already finalized." });
-    finalizeStudyRowInPlace(req.userId, fresh, got.sig, got.sig.at);
+    const freshCheck = checkAcceptReason(got.sig.decision, statusAtSigning(fresh) === "fail", req.body?.acceptReason);
+    if (!freshCheck.ok) return res.status(freshCheck.status).json(freshCheck.body);
+    finalizeStudyRowInPlace(req.userId, fresh, got.sig, got.sig.at, freshCheck.reason);
     logAudit({
       userId: req.userId, ownerUserId: req.ownerUserId ?? req.userId, module: "veritacheck", action: "update", entityType: "study_signature",
       entityId: fresh.id, entityLabel: `${fresh.test_name} - ${fresh.study_type} (${fresh.date})`,
       before: { lifecycle_state: fresh.lifecycle_state, status: fresh.status },
-      after: { lifecycle_state: "finalized", decision: got.sig.decision, capacity: got.sig.capacity, capacity_label: got.sig.capacityLabel, signed_with: got.sig.signedWith, signed_at: got.sig.at },
+      after: { lifecycle_state: "finalized", decision: got.sig.decision, capacity: got.sig.capacity, capacity_label: got.sig.capacityLabel, signed_with: got.sig.signedWith, signed_at: got.sig.at, ...(freshCheck.reason ? { accept_reason: freshCheck.reason } : {}) },
       ipAddress: req.ip,
     });
     const updated = sqlite.prepare("SELECT * FROM studies WHERE id = ?").get(studyRow.id);
@@ -14752,6 +14766,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       ).all(groupId, req.scope.labId) as any[];
       const before = listMembers();
       if (before.length === 0) return res.status(400).json({ error: "No studies in this group to sign." });
+      // M5: Accepted applies to each study; when one of them reads FAIL, the reason is required (and kept on the FAIL ones).
+      const groupFailing = (rows: any[]) => rows.some((s) => s.lifecycle_state !== 'finalized' && statusAtSigning(s) === "fail");
+      const groupCheck = checkAcceptReason(req.body?.decision, groupFailing(before), req.body?.acceptReason);
+      if (!groupCheck.ok) return res.status(groupCheck.status).json(groupCheck.body);
       const got = await readSignature(sfgDb, req, req.scope.labId, studiesComplexity(req.scope.labId, before.filter((s) => s.lifecycle_state !== 'finalized')), { decision: true, purpose: "verification_signoff_group" });
       if (!("sig" in got)) return res.status(got.status).json(got.body);
       // Read again after the password check, and sign only what the role was checked against.
@@ -14759,12 +14777,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const members = listMembers();
       const checked = new Set(before.map((s) => s.id));
       if (members.some((s) => !checked.has(s.id) && s.lifecycle_state !== 'finalized')) return res.status(409).json({ error: "Not signed. A study was added to this group after you opened it. Read it again before you sign.", code: "MOVED" });
+      const membersCheck = checkAcceptReason(got.sig.decision, groupFailing(members), req.body?.acceptReason);
+      if (!membersCheck.ok) return res.status(membersCheck.status).json(membersCheck.body);
       const now = got.sig.at;
       let signed = 0, skipped = 0;
       const tx = sfgDb.transaction(() => {
         for (const s of members) {
           if (s.lifecycle_state === 'finalized') { skipped++; continue; }
-          finalizeStudyRowInPlace(req.userId, s, got.sig, now);
+          finalizeStudyRowInPlace(req.userId, s, got.sig, now, membersCheck.reason);
           signed++;
         }
         const gc = signatureColumns(got.sig);
@@ -14775,7 +14795,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       logAudit({
         userId: req.userId, ownerUserId: req.ownerUserId ?? req.userId, module: "veritacheck", action: "update", entityType: "study_signoff_group_signature",
         entityId: groupId, entityLabel: String(group.name || ""), before: { status: group.status },
-        after: { status: "signed", signed, skipped, decision: got.sig.decision, capacity: got.sig.capacity, capacity_label: got.sig.capacityLabel, signed_with: got.sig.signedWith, signed_at: now },
+        after: { status: "signed", signed, skipped, decision: got.sig.decision, capacity: got.sig.capacity, capacity_label: got.sig.capacityLabel, signed_with: got.sig.signedWith, signed_at: now, ...(membersCheck.reason ? { accept_reason: membersCheck.reason } : {}) },
         ipAddress: req.ip,
       });
       res.json({ ok: true, groupId, signed, skipped, total: members.length });

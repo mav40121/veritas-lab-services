@@ -6,6 +6,7 @@
 // the hospital, asked for again at the moment of signing), the role the server says they sign as, and (where the record takes one)
 // Accepted or Not accepted, with nothing chosen for them. The server checks all of it; this form only collects it and shows the
 // server's refusal word for word.
+import { ACCEPT_REASON_MAX } from "@shared/acceptDespiteFail";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,10 +15,10 @@ import { SignaturePrompt, useSignatureCredential } from "@/components/SignatureP
 import type { SignaturePurpose } from "@shared/eSignature";
 
 export interface SignAs { canSign: boolean; label: string | null; reason: string | null }
-export interface SignatureFields { signature: string; password?: string; ssoProof?: string; decision?: "accepted" | "not_accepted"; title?: string }
+export interface SignatureFields { signature: string; password?: string; ssoProof?: string; decision?: "accepted" | "not_accepted"; title?: string; acceptReason?: string }
 
 export function ESignatureForm({
-  purpose, signAs, withDecision, withTitle = false, acceptLabel = "Accepted for patient testing", submitLabel, testId, disabledReason, onSign,
+  purpose, signAs, withDecision, withTitle = false, acceptLabel = "Accepted for patient testing", submitLabel, testId, disabledReason, onSign, acceptNeedsReason = false,
 }: {
   /** What the signature is for (shared/eSignature.ts): a hospital sign-in proof is good for this purpose only. */
   purpose: SignaturePurpose;
@@ -31,24 +32,30 @@ export function ESignatureForm({
   disabledReason?: string | null;
   /** Sends the signature. Resolves to the server's refusal, or null when it was recorded. */
   onSign: (fields: SignatureFields) => Promise<string | null>;
+  /** M5 (2026-12-23): the record reads FAIL, so Accepted asks for the signer's written reason (shared/acceptDespiteFail.ts). */
+  acceptNeedsReason?: boolean | "maybe"; // "maybe": a draft whose verdict is worked out at signing; the field shows, optional
 }) {
   const cred = useSignatureCredential(purpose);
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [decision, setDecision] = useState<"accepted" | "not_accepted" | null>(null);
+  const [acceptReason, setAcceptReason] = useState("");
+  const reasonShown = withDecision && !!acceptNeedsReason && decision === "accepted";
+  const reasonNeeded = reasonShown && acceptNeedsReason === true;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const canSign = !!signAs?.canSign;
-  const ready = canSign && name.trim().length >= 2 && cred.ready && (!withDecision || !!decision) && !disabledReason;
+  const ready = canSign && name.trim().length >= 2 && cred.ready && (!withDecision || !!decision) && !disabledReason
+    && (!reasonNeeded || (acceptReason.trim().length > 0 && acceptReason.trim().length <= ACCEPT_REASON_MAX));
   const submit = async () => {
     if (!ready) return;
     setBusy(true);
     setError(null);
     try {
-      const refused = await onSign({ signature: name.trim(), ...cred.body("camel"), ...(withDecision && decision ? { decision } : {}), ...(withTitle && title.trim() ? { title: title.trim() } : {}) });
+      const refused = await onSign({ signature: name.trim(), ...cred.body("camel"), ...(withDecision && decision ? { decision } : {}), ...(withTitle && title.trim() ? { title: title.trim() } : {}), ...(reasonShown && acceptReason.trim() ? { acceptReason: acceptReason.trim() } : {}) });
       if (refused) setError(refused);
-      else { cred.reset(); setName(""); setDecision(null); setTitle(""); }
+      else { cred.reset(); setName(""); setDecision(null); setTitle(""); setAcceptReason(""); }
     } finally {
       setBusy(false);
     }
@@ -67,6 +74,14 @@ export function ESignatureForm({
         <div className="flex flex-wrap gap-y-1">
           {choice("accepted", acceptLabel)}
           {choice("not_accepted", "Not accepted")}
+        </div>
+      )}
+      {reasonShown && (
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${testId}-accept-reason`}>{reasonNeeded ? "Reason for accepting a FAIL (required)" : "Reason for accepting, needed if a study reads FAIL when signed"}</label>
+          <textarea id={`${testId}-accept-reason`} data-testid={`${testId}-accept-reason`} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            rows={3} maxLength={ACCEPT_REASON_MAX} value={acceptReason} onChange={(e) => setAcceptReason(e.target.value)} disabled={!canSign} />
+          <p className="text-xs text-muted-foreground">{reasonNeeded ? "This verdict is FAIL." : "A draft's verdict is worked out when it is signed."} The reason prints beside your signature on page 1. No patient information. {acceptReason.trim().length}/{ACCEPT_REASON_MAX}</p>
         </div>
       )}
       {/* The name and credential: S0's prompt. Shown only to someone who can sign here, so nobody else opens a hospital sign-in. */}

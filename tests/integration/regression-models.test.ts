@@ -99,7 +99,7 @@ async function main() {
       && near(pb?.intercept, 1.88811, 5) && near(pb?.interceptLo, -4.1925, 5) && near(pb?.interceptHi, 3.9375, 5), JSON.stringify(pb));
 
   // ── 4. The choice locks when the study is signed ──
-  const sup = await call(SUPPORT, "POST", `/api/labs/${A}/studies/${rsId}/finalize`, { typed_name: "Vera Support", password: "x", decision: "accepted" }, A);
+  const sup = await call(SUPPORT, "POST", `/api/labs/${A}/studies/${rsId}/finalize`, { typed_name: "Vera Support", password: "x", decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." }, A);
   check("4a. Veritas support can't sign the study, so it can't lock a model in", sup.s === 403 && (sqlite.prepare("SELECT lifecycle_state FROM studies WHERE id = ?").get(rsId) as any).lifecycle_state !== "finalized", `${sup.s} ${sup.text.slice(0, 160)}`);
   sqlite.prepare("UPDATE studies SET lifecycle_state = 'finalized', finalized_at = ?, finalized_by_user_id = ? WHERE id = ?").run(new Date().toISOString(), OWNER.id, rsId);
   const locked = await edit(OWNER, A, rsId, { testName: "Made-up NIST example", studyType: "method_comparison", instruments: JSON.stringify(["Existing", "New"]), dataPoints: "[]", instrument: "Existing, New", analyst: "IT", date: "2026-11-30", cliaAllowableError: 0.3, regressionModel: "ols" });
