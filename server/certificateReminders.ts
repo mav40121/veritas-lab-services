@@ -6,7 +6,8 @@
 // 11 past due). This module is the one sender, used by that endpoint and by the nightly job in server/index.ts.
 //
 // Rules:
-//   - Per certificate, only the NEWEST due stage is emailed (9month, 6month, 3month, 30day, expired). Older
+//   - Per certificate, only the NEWEST due stage is emailed (the lab's organization schedule, else 9month, 6month, 3month,
+//     30day; then expired; server/certificateReminderSchedule.ts writes the rows). Older
 //     due stages are marked skipped (skipped_at, skip_reason) and never sent, so a lab never gets a burst of
 //     stale reminders when sending is switched on or after an outage.
 //   - The email goes to the certificate's lab owner (labs.owner_user_id), falling back to the reminder's
@@ -17,6 +18,7 @@
 //   - dryRun returns the plan (what would be sent and skipped) and writes nothing.
 import { db } from "./db";
 import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
+import { STAGE_ORDER as SCHEDULE_STAGE_ORDER, STAGE_LABEL as SCHEDULE_STAGE_LABEL } from "@shared/certificateReminderSchedule";
 
 export type ReminderMail = { to: string; subject: string; html: string };
 export type ReminderMailer = (m: ReminderMail) => Promise<void>;
@@ -36,10 +38,9 @@ async function getMailer(): Promise<ReminderMailer | null> {
   };
 }
 
-const STAGE_ORDER: Record<string, number> = { "9month": 1, "6month": 2, "3month": 3, "30day": 4, expired: 5 };
-const STAGE_LABEL: Record<string, string> = {
-  "9month": "9-Month Reminder", "6month": "6-Month Reminder", "3month": "3-Month Reminder", "30day": "30-Day Reminder", expired: "Expiration Notice",
-};
+// Stage order and labels, the 60-day point included, live with the schedule (shared/certificateReminderSchedule.ts).
+const STAGE_ORDER: Record<string, number> = SCHEDULE_STAGE_ORDER;
+const STAGE_LABEL: Record<string, string> = SCHEDULE_STAGE_LABEL;
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as any)[c]);
 const usDate = (iso: string | null | undefined) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
