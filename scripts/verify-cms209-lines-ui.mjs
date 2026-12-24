@@ -1,7 +1,8 @@
 // scripts/verify-cms209-lines-ui.mjs
 // Gate 3 step 8 receipt for the CMS 209 lines (Michael 2026-12-23). On VeritaStaff: the readiness banner names a second
 // laboratory director and someone who left with no date on file, with the TC/TS item, under a heading that counts them; with
-// only TC/TS items the heading keeps its old words; Generate CMS 209 downloads a PDF built with one line per position.
+// only TC/TS items the heading keeps its old words; Generate CMS 209 downloads the PDF (one line per person, a line for
+// each TC/TS specialty).
 // Runs against a LOCAL production build on a scratch database, with made-up people (it registers people and provisions a
 // lab, so it refuses any other host). Usage:
 //   PW_BASE=http://localhost:5199 SCRATCH_DB=<scratch db> OUT=<dir> node scripts/verify-cms209-lines-ui.mjs

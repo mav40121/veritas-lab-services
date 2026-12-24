@@ -1,7 +1,7 @@
-// Renders a CMS 209 through the real generateCMS209PDF (template fill, one position per line, pages, continuation numbers)
-// for made-up people laid out like the worked examples a Lifepoint director sent 12/23: a director holding eight positions,
-// a cytotechnologist, a TC and TS on the same specialty, a moderate-only TC in two specialties, testing personnel from
-// outside the laboratory, and enough testing personnel to need a continuation sheet. Look at every page it writes.
+// Renders a CMS 209 through the real generateCMS209PDF (template fill, one line per person with a line for each TC/TS
+// specialty, pages, continuation numbers) for made-up people: a director holding several positions, a cytotechnologist, a TC
+// and TS on the same specialty, a moderate-only TC in two specialties, testing personnel from outside the laboratory, and
+// enough testing personnel to need a continuation sheet. Look at every page it writes.
 // Run: npx tsx scripts/render-cms209-lines-pdf.mts <out.pdf>
 import { writeFileSync } from "node:fs";
 import { generateCMS209PDF } from "../server/pdfReport";
