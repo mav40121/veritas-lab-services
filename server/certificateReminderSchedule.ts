@@ -20,7 +20,7 @@ import { ORG_MANAGERS_OF } from "./twoFactor";
 import { isVlsSupportUser } from "./vlsSupport";
 import {
   cleanReminderPoints, effectivePoints, nextNotice, planCertificateRows, reminderKey as key, scheduleSummary, storedReminderPoints, REMINDER_POINTS,
-  type ReminderPointKey, type ReminderRow,
+  type ReminderPointKey, type ReminderRow, type RescheduleMode,
 } from "@shared/certificateReminderSchedule";
 export { planCertificateRows, nextNotice, SKIP_LATER_SENT, SKIP_SCHEDULE_CHANGED, type RescheduleMode, type ReminderRow } from "@shared/certificateReminderSchedule";
 
