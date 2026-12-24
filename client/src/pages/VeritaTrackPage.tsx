@@ -8,6 +8,7 @@ import {
   History, BellRing, ListChecks,
 } from "lucide-react";
 import { useLabRoute } from "@/hooks/useLabRoute";
+import { ClinicPrice } from "@/components/ClinicPrice";
 
 export default function VeritaTrackPage() {
   const labRoute = useLabRoute();
@@ -55,7 +56,7 @@ export default function VeritaTrackPage() {
               {!isLoggedIn && (
                 <div className="flex flex-wrap gap-3 mb-8">
                   <div className="bg-card border border-border rounded-lg px-4 py-2.5 text-center">
-                    <div className="text-2xl font-bold text-primary">From $999/yr</div>
+                    <div className="text-2xl font-bold text-primary">From <ClinicPrice />/yr</div>
                     <div className="text-xs text-muted-foreground">Included with VeritaAssure{"®"} Suite</div>
                   </div>
                   <div className="bg-card border border-border rounded-lg px-4 py-2.5 text-center">

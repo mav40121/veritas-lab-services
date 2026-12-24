@@ -9,20 +9,27 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, FileText, ShieldCheck, CreditCard } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import { usePriceList } from "@/lib/priceList";
+import { usd, type PriceList } from "@shared/pricing";
 
-const TIER_OPTIONS = [
-  { value: "veritacheck", label: "VeritaCheck\u00AE Unlimited ($299 first year, $499/yr after)" },
-  { value: "clinic", label: "Clinic - $999/yr" },
-  { value: "community", label: "Community - $2,125/yr" },
-  { value: "hospital", label: "Hospital - $4,995/yr" },
-  { value: "enterprise", label: "System - Custom quote" },
-];
+// Suite labels carry the list in force (client/src/lib/priceList.ts).
+function tierOptions(list: PriceList) {
+  const t = list.tiers;
+  return [
+    { value: "veritacheck", label: "VeritaCheck\u00AE Unlimited ($299 first year, $499/yr after)" },
+    { value: "clinic", label: `Clinic - ${usd(t.waived.annual)}/yr` },
+    { value: "community", label: `Community - ${usd(t.community.annual)}/yr` },
+    { value: "hospital", label: `Hospital - ${usd(t.hospital.annual)}/yr` },
+    { value: "enterprise", label: "System - Custom quote" },
+  ];
+}
 
 export default function RequestInvoicePage() {
   useSEO({
     title: "Request an Invoice | VeritaAssure\u00AE",
     description: "Request an invoice for VeritaAssure\u00AE. For AP departments that need to process an invoice before payment.",
   });
+  const TIER_OPTIONS = tierOptions(usePriceList());
 
   const search = useSearch();
   const params = new URLSearchParams(search);

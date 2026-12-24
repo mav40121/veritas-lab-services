@@ -4,6 +4,8 @@ import path from "path";
 import { seoMetadataMap, getBaseUrl, type SEOMetadata } from "./seo-metadata";
 import { teaData } from "../client/src/lib/cliaTeaData";
 import { applyStockBranding } from "@shared/stockBranding";
+import { usd } from "@shared/pricing";
+import { priceListNow, withPriceList } from "./pricingClock";
 
 let cachedIndexHtml: string | null = null;
 
@@ -58,15 +60,22 @@ function renderProductivityCalculatorContent(): string {
 // dollar figures were absent from the raw HTML that crawlers and AI answer
 // engines read (they do not run React), which made the pricing look "not
 // exposed / contact sales" even though the tiers are published. This emits the
-// published tiers as real text. Figures mirror client/src/pages/PricingPage.tsx
-// PLANS (the source of truth); keep in sync if those change.
+// published tiers as real text. Suite figures are the list in force (shared/pricing.ts,
+// by the server's pricing clock), the same list the Plans page renders.
 function renderPricingContent(): string {
+  const t = priceListNow().tiers;
+  const suite = (name: string, k: keyof typeof t) => ({
+    plan: name,
+    price: `${usd(t[k].annual)}/yr`,
+    seats: `${t[k].seats} active seats included`,
+    addl: `Additional seats ${usd(t[k].addOnPerSeat)} each`,
+  });
   const tiers = [
     { plan: "Per Study", price: "$25 one-time", seats: "Free account required", addl: "Single VeritaCheck study" },
     { plan: "VeritaCheck Unlimited", price: "$299 first year, then $499/yr", seats: "Unlimited studies", addl: "" },
-    { plan: "Clinic", price: "$999/yr", seats: "2 active seats included", addl: "Additional seats $500 each" },
-    { plan: "Community (most popular)", price: "$2,125/yr", seats: "5 active seats included", addl: "Additional seats $425 each" },
-    { plan: "Hospital", price: "$4,995/yr", seats: "15 active seats included", addl: "Additional seats $333 each" },
+    suite("Clinic", "waived"),
+    suite("Community (most popular)", "community"),
+    suite("Hospital", "hospital"),
     { plan: "System", price: "Custom quote", seats: "Multi-lab, 16+ seats, SSO (on request), BAA, or SLA", addl: "Contact sales" },
   ];
   const rows = tiers
@@ -400,10 +409,11 @@ export function serveStatic(app: Express) {
         // revalidate and pick up the new hashed chunk references, or it renders
         // a stale bundle (e.g. a toolbar missing a later-added button).
         res.setHeader("Cache-Control", "no-cache");
-        return res.send(getIndexHtml(distPath));
+        return res.send(withPriceList(getIndexHtml(distPath)));
       }
       const html = getIndexHtml(distPath);
-      const injectedHtml = injectSeoTags(html, routePath, meta);
+      // The price list goes on last, so the FAQ's price tokens in the JSON-LD and noscript text are filled too.
+      const injectedHtml = withPriceList(injectSeoTags(html, routePath, meta));
       res.setHeader("Content-Type", "text/html");
       res.setHeader("Cache-Control", "no-cache");
       return res.send(injectedHtml);
@@ -413,6 +423,8 @@ export function serveStatic(app: Express) {
   });
 
   app.use(express.static(distPath, {
+    // index.html only through the routes above, so every page carries the price list in force (withPriceList).
+    index: false,
     setHeaders: (res, filePath) => {
       // The HTML shell must always revalidate (so a redeploy's new chunk
       // hashes load); hashed /assets above stay immutable for a year.
@@ -444,8 +456,8 @@ export function serveStatic(app: Express) {
     if (/^\/(policy|vendor-pm)\/[^/]+\/?$/.test(fullPath) || fullPath === "/sso/sign-done") {
       res.setHeader("X-Robots-Tag", "noindex, nofollow");
       res.setHeader("Cache-Control", "no-store");
-      return res.type("html").send(getIndexHtml(distPath).replace(/<meta name="robots" content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, nofollow" />'));
+      return res.type("html").send(withPriceList(getIndexHtml(distPath)).replace(/<meta name="robots" content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, nofollow" />'));
     }
-    res.type("html").send(getIndexHtml(distPath));
+    res.type("html").send(withPriceList(getIndexHtml(distPath)));
   });
 }

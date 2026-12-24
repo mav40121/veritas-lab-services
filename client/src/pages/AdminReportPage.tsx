@@ -4,6 +4,8 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { applyLicenseToExcelJS } from "@/lib/licenseStamp";
 import { getUser } from "@/lib/auth";
+import { usePriceList } from "@/lib/priceList";
+import { annualForSeats, usd, PRICE_LIST_2026, PRICING_2027_EFFECTIVE, type PriceList } from "@shared/pricing";
 
 // Each row represents one (user, lab) combination. Users who own multiple
 // labs (Lisa Veri's case) appear in multiple rows -- one per lab. Users with
@@ -122,18 +124,27 @@ type SortKey =
   | "created_at";
 
 // MRR/ARR helper. Returns annual revenue in dollars for a given (plan,
-// activeSeats) pair, based on the MEDIUM pricing in CLAUDE.md §10. For
-// grandfathered legacy plan codes (waived, enterprise, large_hospital,
-// etc.) we use the legacy rates so existing customer rows show their
-// real ARR, not a re-priced number.
-function annualRevenue(plan: string | null, activeSeats: number): { annual: number; basis: string } {
+// activeSeats) pair at list price (shared/pricing.ts). A subscription keeps
+// the Stripe price it was bought on, and no purchase date is stored, so the
+// account's join date picks the list: before the 2027 change the 2026 list,
+// from it the list in force (the page's, from the server). The basis names the
+// list. For grandfathered legacy plan codes (waived, enterprise,
+// large_hospital, etc.) we use the legacy rates so existing customer rows show
+// their real ARR, not a re-priced number.
+function listForRow(createdAt: string | null | undefined, inForce: PriceList): PriceList {
+  const ms = createdAt ? Date.parse(createdAt.includes("T") || createdAt.endsWith("Z") ? createdAt : createdAt.replace(" ", "T") + "Z") : NaN;
+  return Number.isFinite(ms) && ms >= Date.parse(PRICING_2027_EFFECTIVE) ? inForce : PRICE_LIST_2026;
+}
+function annualRevenue(plan: string | null, activeSeats: number, list: PriceList): { annual: number; basis: string } {
   const seats = Math.max(0, activeSeats || 0);
+  const suite = (k: "waived" | "community" | "hospital", name: string) =>
+    ({ annual: annualForSeats(list.tiers[k], seats), basis: `${name} (${list.year} list)` });
   switch ((plan || "").toLowerCase()) {
     case "per_study":         return { annual: 0,    basis: "$25/study (one-time)" };
     case "veritacheck_only":  return { annual: 499,  basis: "VC Unlimited Y2+" };
-    case "clinic":            return { annual: 999  + Math.max(0, seats - 2)  * 500, basis: "Clinic" };
-    case "community":         return { annual: 2125 + Math.max(0, seats - 5)  * 425, basis: "Community" };
-    case "hospital":          return { annual: 4995 + Math.max(0, seats - 15) * 333, basis: "Hospital" };
+    case "clinic":            return suite("waived", "Clinic");
+    case "community":         return suite("community", "Community");
+    case "hospital":          return suite("hospital", "Hospital");
     case "waived":            return { annual: 499,  basis: "Waived (legacy)" };
     case "enterprise":        return { annual: 2999, basis: "Enterprise (legacy)" };
     case "large_hospital":    return { annual: 2999, basis: "Large Hospital (legacy)" };
@@ -203,12 +214,14 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-const PLAN_OPTIONS = [
+// Suite labels carry the list in force (the page's, from the server); they were stale before 2026-12-23 (Community $999,
+// Hospital $1,999). Enterprise is a legacy plan code with its legacy price.
+const planOptions = (list: PriceList) => [
   { value: "free",            label: "Free" },
   { value: "per_study",       label: "Per Study" },
-  { value: "clinic",          label: "Clinic ($999/yr - 2 seats)" },
-  { value: "community",       label: "Community ($999/yr - 5 seats)" },
-  { value: "hospital",        label: "Hospital ($1,999/yr - 15 seats)" },
+  { value: "clinic",          label: `Clinic (${usd(list.tiers.waived.annual)}/yr - ${list.tiers.waived.seats} seats)` },
+  { value: "community",       label: `Community (${usd(list.tiers.community.annual)}/yr - ${list.tiers.community.seats} seats)` },
+  { value: "hospital",        label: `Hospital (${usd(list.tiers.hospital.annual)}/yr - ${list.tiers.hospital.seats} seats)` },
   { value: "enterprise",      label: "Enterprise ($2,999/yr - 25 seats)" },
   { value: "waived",          label: "Waived" },
   { value: "large_hospital",  label: "Large Hospital" },
@@ -295,6 +308,11 @@ function AdminResetLinkTool({ secret }: { secret: string }) {
 }
 
 export default function AdminReportPage() {
+  const priceInForce = usePriceList();
+  const PLAN_OPTIONS = planOptions(priceInForce);
+  // List-price ARR for a row: the list its account joined under (listForRow).
+  const rowRevenue = (u: { plan: string | null; active_seats?: number | null; created_at?: string | null }) =>
+    annualRevenue(u.plan, u.active_seats || 0, listForRow(u.created_at, priceInForce));
   const [secret, setSecret] = useState("");
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -425,8 +443,8 @@ export default function AdminReportPage() {
         aVal = mostRecentActivity(a) || "";
         bVal = mostRecentActivity(b) || "";
       } else if (sortKey === "annual_revenue") {
-        aVal = annualRevenue(a.plan, a.active_seats || 0).annual;
-        bVal = annualRevenue(b.plan, b.active_seats || 0).annual;
+        aVal = rowRevenue(a).annual;
+        bVal = rowRevenue(b).annual;
       } else {
         aVal = (a as any)[sortKey];
         bVal = (b as any)[sortKey];
@@ -569,7 +587,7 @@ export default function AdminReportPage() {
       if (u.lab_id != null && u.is_primary_lab !== 1) continue; // skip secondary
       if (seen.has(u.id)) continue;
       seen.add(u.id);
-      sum += annualRevenue(u.plan, u.active_seats || 0).annual;
+      sum += rowRevenue(u).annual;
     }
     return sum;
   }, [filtered]);
@@ -1215,7 +1233,7 @@ export default function AdminReportPage() {
                       // rows so we don't double-count. ARR is computed once
                       // per owner row from owner's plan + active_seats.
                       if (u._isSeat || isSecondaryMembership) return <span className="text-muted-foreground">-</span>;
-                      const r = annualRevenue(u.plan, u.active_seats || 0);
+                      const r = rowRevenue(u);
                       if (r.annual === 0) return <span className="text-muted-foreground" title={r.basis}>-</span>;
                       return (
                         <span className="font-medium tabular-nums" title={`${r.basis}: $${r.annual.toLocaleString()}/yr`}>

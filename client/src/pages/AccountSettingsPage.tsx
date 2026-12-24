@@ -27,6 +27,8 @@ import { SEAT_MODULE_LABELS } from "@shared/schema";
 import { seatHiddenModules } from "@shared/moduleVisibility";
 import { seatManualLimit } from "@shared/dcManualLimit";
 import { isStockHost } from "@/lib/host";
+import { usePriceList } from "@/lib/priceList";
+import type { PriceList } from "@shared/pricing";
 
 const API_BASE = ""; // same-origin: works on the lab site and the separate VeritaStock deployment
 
@@ -91,16 +93,20 @@ function planToPriceType(plan: string | undefined | null): string | null {
 // GA4 begin_checkout metadata keyed by the actual Stripe priceType the user is
 // charged. Used by goToCheckout() to fire the analytics event with the correct
 // item_name and value at the moment the Stripe session is created.
-const PRICE_TYPE_GA4: Record<string, { item_name: string; price: number }> = {
-  waived:           { item_name: "Clinic",        price: 999 },
-  community:        { item_name: "Community",     price: 2125 },
-  hospital:         { item_name: "Hospital",      price: 4995 },
-  large_hospital:   { item_name: "Enterprise",    price: 2999 },
-  veritacheck_only: { item_name: "VeritaCheck Unlimited", price: 299 },
-};
+// Suite values are the list in force (client/src/lib/priceList.ts), the list the server's checkout charges from.
+function priceTypeGa4(list: PriceList): Record<string, { item_name: string; price: number }> {
+  return {
+    waived:           { item_name: "Clinic",        price: list.tiers.waived.annual },
+    community:        { item_name: "Community",     price: list.tiers.community.annual },
+    hospital:         { item_name: "Hospital",      price: list.tiers.hospital.annual },
+    large_hospital:   { item_name: "Enterprise",    price: 2999 },
+    veritacheck_only: { item_name: "VeritaCheck Unlimited", price: 299 },
+  };
+}
 
 export default function AccountSettingsPage() {
   const { isLoggedIn, user } = useAuth();
+  const priceList = usePriceList();
   const isStaffLogin = useIsStaffLogin();
   const { toast } = useToast();
   const activeLabId = useActiveLabId();
@@ -396,7 +402,7 @@ export default function AccountSettingsPage() {
         // created, with the real priceType the user is being charged for. This
         // replaces the earlier Subscribe-click event on PricingPage which fired
         // before any checkout existed and could mismatch the actual tier.
-        const meta = PRICE_TYPE_GA4[userPriceType];
+        const meta = priceTypeGa4(priceList)[userPriceType];
         if (meta) {
           trackEvent("begin_checkout", {
             currency: "USD",

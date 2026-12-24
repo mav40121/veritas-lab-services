@@ -20,9 +20,12 @@ test.describe("Collateral drift Batch B", () => {
     expect(t).toContain("core VeritaCheck");
   });
 
-  test("D3: VeritaCheck suite tile shows the $999 suite-entry price", async ({ page }) => {
+  test("D3: VeritaCheck suite tile shows the suite-entry price in force", async ({ page }) => {
+    // Clinic list price in force (GET /api/pricing; $999 before 2027-01-01 00:00 ET, $1,249 after).
+    const r = await page.request.get(`${BASE}/api/pricing`);
+    const price = `$${Number(r.ok() ? (await r.json()).tiers.waived.annual : 999).toLocaleString("en-US")}`;
     const t = await bodyText(page, "/veritacheck");
-    expect(t).toContain("From $999/yr");
+    expect(t).toContain(`From ${price}/yr`);
     expect(t).not.toContain("From $499/yr");
   });
 

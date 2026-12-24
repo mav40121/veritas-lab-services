@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CheckCircle2, ChevronRight, Building2, CreditCard, FileText, ShieldCheck, Lock, Minus, Check, ArrowRight, Users } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import { usePriceList } from "@/lib/priceList";
+import { includedPerSeat, usd, type PriceList } from "@shared/pricing";
 
 // 2026-05-26 pricing-page redesign per Lisa Veri's feedback. The prior
 // 6-tile grid placed System ("Custom quote") at the bottom-right, which
@@ -63,65 +65,70 @@ const TOP_PLANS = [
   },
 ];
 
-const SUITE_PLANS = [
-  {
-    name: "Clinic",
-    price: "$999",
-    period: "/yr",
-    description: "Certificate of Waiver labs, small clinics, and critical access hospitals.",
-    features: [
-      "Full VeritaAssure\u00AE suite including all future modules",
-      "2 active seats included ($500/seat)",
-      "One free medical director seat",
-      "Additional seats at $500 each, your tier rate",
-      "CLIA number on all reports",
-      "Complimentary 1-hour onboarding session",
-    ],
-    buttonLabel: "Subscribe",
-    buttonHref: "/login?tier=clinic",
-    highlight: false,
-    badge: "Entry Suite",
-  },
-  {
-    name: "Community",
-    price: "$2,125",
-    period: "/yr",
-    description: "Community hospitals and independent labs.",
-    features: [
-      "Everything in Clinic",
-      "5 active seats included ($425/seat)",
-      "One free medical director seat",
-      "Additional seats at $425 each, your tier rate",
-      "Complimentary 1-hour onboarding session",
-      "Named seat support",
-      "Priority support",
-    ],
-    buttonLabel: "Subscribe",
-    buttonHref: "/login?tier=community",
-    highlight: true,
-    badge: "Most Popular",
-  },
-  {
-    name: "Hospital",
-    price: "$4,995",
-    period: "/yr",
-    description: "Regional and acute care hospital labs.",
-    features: [
-      "Everything in Community",
-      "15 active seats included ($333/seat)",
-      "One free medical director seat",
-      "Additional seats at $333 each, your tier rate",
-      "Complimentary 2-hour onboarding session",
-    ],
-    buttonLabel: "Subscribe",
-    buttonHref: "/login?tier=hospital",
-    highlight: false,
-    badge: null,
-  },
-];
+// The three suite tiers, priced from the list the server says is in force (client/src/lib/priceList.ts; shared/pricing.ts).
+// "(X/seat)" is the base price over the included seats; "Additional seats at Y each" is the tier's add-on rate.
+function suitePlans(list: PriceList) {
+  const t = list.tiers;
+  const seatLines = (k: keyof PriceList["tiers"]) => [
+    `${t[k].seats} active seats included (${includedPerSeat(t[k])}/seat)`,
+    "One free medical director seat",
+    `Additional seats at ${usd(t[k].addOnPerSeat)} each, your tier rate`,
+  ];
+  return [
+    {
+      name: "Clinic",
+      price: usd(t.waived.annual),
+      period: "/yr",
+      description: "Certificate of Waiver labs, small clinics, and critical access hospitals.",
+      features: [
+        "Full VeritaAssure\u00AE suite including all future modules",
+        ...seatLines("waived"),
+        "CLIA number on all reports",
+        "Complimentary 1-hour onboarding session",
+      ],
+      buttonLabel: "Subscribe",
+      buttonHref: "/login?tier=clinic",
+      highlight: false,
+      badge: "Entry Suite",
+    },
+    {
+      name: "Community",
+      price: usd(t.community.annual),
+      period: "/yr",
+      description: "Community hospitals and independent labs.",
+      features: [
+        "Everything in Clinic",
+        ...seatLines("community"),
+        "Complimentary 1-hour onboarding session",
+        "Named seat support",
+        "Priority support",
+      ],
+      buttonLabel: "Subscribe",
+      buttonHref: "/login?tier=community",
+      highlight: true,
+      badge: "Most Popular",
+    },
+    {
+      name: "Hospital",
+      price: usd(t.hospital.annual),
+      period: "/yr",
+      description: "Regional and acute care hospital labs.",
+      features: [
+        "Everything in Community",
+        ...seatLines("hospital"),
+        "Complimentary 2-hour onboarding session",
+      ],
+      buttonLabel: "Subscribe",
+      buttonHref: "/login?tier=hospital",
+      highlight: false,
+      badge: null,
+    },
+  ];
+}
 
 export default function PricingPage() {
     useSEO({ title: "Pricing | VeritaAssure® Lab Compliance Software", description: "Simple annual pricing for clinical laboratory compliance software. Plans for individual labs, community hospitals, regional hospitals, and multi-lab health systems." });
+    const SUITE_PLANS = suitePlans(usePriceList());
 return (
     <div className="min-h-screen bg-background">
 

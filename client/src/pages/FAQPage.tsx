@@ -1,5 +1,7 @@
 import { useSEO } from "@/hooks/useSEO";
 import { FAQ_CATEGORIES } from "@/lib/faqContent";
+import { usePriceList } from "@/lib/priceList";
+import { fillPriceTokens } from "@shared/pricing";
 import { Badge } from "@/components/ui/badge";
 import {
   Accordion,
@@ -11,6 +13,7 @@ import {
 
 export default function FAQPage() {
     useSEO({ title: "FAQ | VeritaAssure® Lab Compliance Software", description: "Frequently asked questions about VeritaAssure®, CLIA compliance software, performance verification, and laboratory inspection readiness tools." });
+    const priceList = usePriceList();
 return (
     <div className="min-h-screen bg-background">
       {/* Hero */}
@@ -42,7 +45,7 @@ return (
                       {item.q}
                     </AccordionTrigger>
                     <AccordionContent>
-                      <p className="text-sm text-muted-foreground leading-relaxed pr-8">{item.a}</p>
+                      <p className="text-sm text-muted-foreground leading-relaxed pr-8">{fillPriceTokens(item.a, priceList)}</p>
                     </AccordionContent>
                   </AccordionItem>
                 ))}

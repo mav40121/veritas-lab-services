@@ -6,8 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, CheckCircle2 } from "lucide-react";
 import { API_BASE, responseErrorText } from "@/lib/queryClient";
+import { usePriceList } from "@/lib/priceList";
+import { usd } from "@shared/pricing";
 
 export default function FoundingLabApplyPage() {
+  const tiers = usePriceList().tiers; // list in force (client/src/lib/priceList.ts)
   const [labName, setLabName] = useState("");
   const [cliaNumber, setCliaNumber] = useState("");
   const [contactName, setContactName] = useState("");
@@ -137,9 +140,9 @@ export default function FoundingLabApplyPage() {
               <select id="tierOfInterest" value={tierOfInterest} onChange={e => setTierOfInterest(e.target.value)}
                 className="w-full h-10 border border-input bg-background rounded-md px-3 text-sm">
                 <option value="">Select...</option>
-                <option value="Clinic">Clinic ($999/yr)</option>
-                <option value="Community">Community ($2,125/yr)</option>
-                <option value="Hospital">Hospital ($4,995/yr)</option>
+                <option value="Clinic">Clinic ({usd(tiers.waived.annual)}/yr)</option>
+                <option value="Community">Community ({usd(tiers.community.annual)}/yr)</option>
+                <option value="Hospital">Hospital ({usd(tiers.hospital.annual)}/yr)</option>
                 <option value="System">System (custom quote)</option>
               </select>
             </div>

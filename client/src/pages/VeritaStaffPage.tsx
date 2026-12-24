@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Link } from "wouter";
 import { CheckCircle2, Shield, ChevronRight, Users, FileText, UserCheck, Building2, AlertTriangle } from "lucide-react";
 import { useLabRoute } from "@/hooks/useLabRoute";
+import { ClinicPrice } from "@/components/ClinicPrice";
 
 const FEATURES = [
   "Complete staff roster with credentials, hire dates, and qualification tracking",
@@ -73,7 +74,7 @@ return (
                 <div className="flex flex-wrap gap-3 mb-8">
                   <div className="bg-card border border-border rounded-lg px-4 py-2.5 text-center">
                     <div className="text-2xl font-bold text-primary">Included</div>
-                    <div className="text-xs text-muted-foreground">in Clinic ($999/yr) and above</div>
+                    <div className="text-xs text-muted-foreground">in Clinic (<ClinicPrice />/yr) and above</div>
                   </div>
                 </div>
               )}

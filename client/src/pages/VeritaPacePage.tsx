@@ -39,6 +39,7 @@ import {
   ResponsiveContainer, Tooltip as RechartsTooltip, ReferenceLine, ReferenceArea, Legend,
 } from "recharts";
 import { saveAs } from "file-saver";
+import { ClinicPrice } from "@/components/ClinicPrice";
 
 interface ProductivityMonth {
   id: number;
@@ -417,7 +418,7 @@ export default function VeritaPacePage() {
                 {/* Pricing */}
                 <div className="flex flex-wrap gap-3 mb-8">
                   <div className="bg-card border border-border rounded-lg px-4 py-2.5 text-center">
-                    <div className="text-2xl font-bold text-primary">From $999/yr</div>
+                    <div className="text-2xl font-bold text-primary">From <ClinicPrice />/yr</div>
                     <div className="text-xs text-muted-foreground">Included with VeritaAssure{"\u00AE"} Suite</div>
                   </div>
                   <div className="bg-card border border-border rounded-lg px-4 py-2.5 text-center">
