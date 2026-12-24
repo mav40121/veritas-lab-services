@@ -1,0 +1,11 @@
+FAIL  1. 619's shape: the results page shows the note  :: no note
+FAIL  2. PDF page 1 prints the note above the narrative  :: {"noteAt":-1,"narrAt":911}
+PASS  2. the review block and its signature are still on page 1
+PASS  3. the lab 2 shape (values kept apart): no note
+PASS  3. distinct names: no note
+FAIL  dark: ran to the end  :: locator.waitFor: Timeout 20000ms exceeded.
+PASS  4. nothing stored changed
+PASS  4. no page errors
+
+5 passed, 3 failed
+3 FAILED

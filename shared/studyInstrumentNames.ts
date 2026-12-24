@@ -150,3 +150,24 @@ export function instrumentNamesProblem(instruments: unknown): string | null {
   const dup = duplicateColumnName(list);
   return dup ? `Two instruments in this study are both named "${dup}". Each instrument needs its own name, so its results are kept apart.` : null;
 }
+
+// ── Saved before the fix: columns that shared one set of values (Michael 2026-12-23, M7 = option 1) ─────────────────────────
+// A study saved before 2026-12-23 with two analyzer columns of one name kept ONE value key for both, so every analyzer of that
+// model reads the one set of results. Worked out when read and never stored: verdicts, signatures and values stay as saved.
+// The test is the one GET /api/admin/veritacheck/duplicate-instrument-names counts as sharedKey: a repeated column name that is
+// a single key in the first data point holding analyzer values. A repeated name whose values were kept apart (the shape of the
+// 7 lab 2 studies) doesn't qualify.
+export const SHARED_VALUES_NOTE = "Saved before 12/23/2026: these columns hold the first analyzer's results for every analyzer of this model. Re-enter the study to judge each analyzer.";
+
+export function sharedValueColumns(instruments: unknown, dataPoints: unknown): boolean {
+  let names: unknown = instruments;
+  if (typeof names === "string") { try { names = JSON.parse(names || "[]"); } catch { return false; } }
+  if (!Array.isArray(names)) return false;
+  const dup = duplicateColumnName(names);
+  if (!dup) return false;
+  let dp: unknown = dataPoints;
+  if (typeof dp === "string") { try { dp = JSON.parse(dp || "[]"); } catch { return false; } }
+  const first = Array.isArray(dp) ? dp.find((x: any) => x && typeof x === "object" && x.instrumentValues) as any : null;
+  if (!first) return false;
+  return Object.keys(first.instrumentValues).filter((k) => k.trim().toLowerCase() === dup.trim().toLowerCase()).length === 1;
+}

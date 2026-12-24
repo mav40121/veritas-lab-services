@@ -41,7 +41,7 @@ import { regressionModelToStore } from "@shared/regressionModel";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { refRangeEntered } from "@shared/refRangeEntered";
 import { classifyCriterion, criterionOf } from "@shared/studyCriterion";
-import { analyzerBaseName, duplicateColumnName, instrumentNamesProblem, readableInstrumentName, studyInstrumentsText } from "@shared/studyInstrumentNames";
+import { analyzerBaseName, duplicateColumnName, instrumentNamesProblem, readableInstrumentName, studyInstrumentsText, sharedValueColumns } from "@shared/studyInstrumentNames";
 import { stockLevels } from "@shared/stockLevels";
 import { sanitizeTypeDetails, parseTypeDetails, FINDING_SOURCE_TYPES } from "@shared/findingTypes";
 import { scheduleIntervals, parseMonitoringPlan, parseCounts, measuredStatus, type MonitoringPlan } from "@shared/effectivenessMeasure";
@@ -36782,12 +36782,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (!Array.isArray(names)) continue;
       const dup = duplicateColumnName(names);
       if (!dup) continue;
-      let sharedKey = false;
-      try {
-        const dp = JSON.parse(r.data_points || "[]");
-        const first = Array.isArray(dp) ? dp.find((x: any) => x && typeof x === "object" && x.instrumentValues) : null;
-        if (first) sharedKey = Object.keys(first.instrumentValues).filter((k) => k.trim().toLowerCase() === dup.trim().toLowerCase()).length === 1;
-      } catch { /* not a grid study */ }
+      // M7: the same test the results page and the PDF use for their note (shared/studyInstrumentNames.ts sharedValueColumns).
+      const sharedKey = sharedValueColumns(names, r.data_points);
       out.push({ id: r.id, labId: r.lab_id, isDemo: Number(r.is_demo) === 1, studyType: r.study_type, status: r.status, finalized: r.lifecycle_state === "finalized", date: r.date, columns: names.length, sharedKey });
     }
     const byLab: Record<string, number> = {};
