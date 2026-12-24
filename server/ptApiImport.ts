@@ -10,9 +10,11 @@
 // event code "Event <n>", so the results of one discipline and event read as one event. A rerun of the same file adds nothing
 // (pt_events.import_key, per laboratory).
 //
-// What an import opens: for each event with an unacceptable result and no investigation yet, a PT investigation prefilled
-// exactly as "Open an investigation" does (shared/ptInvestigation.ts ptInvPrefill), in progress and unsigned, opened by
-// "API import (<label>)", never a person. Educational and other ungraded results stay open for the laboratory's own evaluation,
+// What an import opens: since 2026-12-24 (Michael: one form per failing analyte, grouped by the lab when one cause explains
+// several), one PT investigation for each analyte of an event with an unacceptable result that no live investigation holds yet,
+// holding that analyte's results and prefilled exactly as "Open an investigation" does (server/ptInvestigations.ts ptInvRowFor),
+// in progress and unsigned, opened by "API import (<label>)", never a person. Before, one per event; split-by-analyte replaces a
+// batch's untouched ones with one per failing analyte and leaves every one someone started. Educational and other ungraded results stay open for the laboratory's own evaluation,
 // as an entered one does (the one-click Acceptable records it). Nothing is emailed.
 //
 // A batch (pt_import_batches) is every row an import made. A test batch (is_test) is labeled on every screen and printout and
@@ -26,7 +28,9 @@ import { createHash } from "node:crypto";
 import { logAudit } from "./audit";
 import { ptEventsOfLab } from "./ptEvents";
 import { ptEventHolding } from "./ptReviews";
-import { ptInvPrefill } from "@shared/ptInvestigation";
+import { ptAnalyteKey, ptInvUnacceptableAnalytes } from "@shared/ptInvestigation";
+import { insertPtInvRow, ptInvHeldAnalytes, ptInvRowFor } from "./ptInvestigations";
+import { PT_INV_LIVE, ptInvAnalytesOfRow, ptInvIsLive, ptInvScopeOf } from "./ptInvestigationRows";
 import { parseApiAnalyteDetail, ptApiProgramName, ptApiResultColumns, ptApiRowKeys, type PtApiRow } from "@shared/ptApiImport";
 
 export interface PtApiFile { name: string; text: string }
@@ -178,19 +182,18 @@ export function applyPtApiImport(sqlite: any, organizationId: number, files: PtA
         const c = ptApiResultColumns(row)!;
         insertResult.run({ ...c, enrollment_id: enrollmentFor(row), user_id: lab.owner_user_id, lab_id: lab.id, import_batch_id: batchId, import_key: key, created_at: now, updated_at: now });
       }
-      // One investigation per event of this batch with an unacceptable result, unless one already holds the event.
+      // One investigation per failing analyte (Michael 2026-12-24) of each event of this batch: every analyte with an unacceptable
+      // result that no live investigation holds yet, each holding that analyte's results, prefilled as "Open an investigation" does.
       const events = ptEventsOfLab(sqlite, lab.id);
-      const held = new Set((sqlite.prepare("SELECT result_ids_json FROM pt_investigations WHERE lab_id = ?").all(lab.id) as any[])
-        .map((r) => ptEventHolding(events, parseIds(r.result_ids_json))?.key).filter(Boolean) as string[]);
+      const held = ptInvHeldAnalytes(sqlite, lab.id, events);
       let invMade = 0;
       for (const e of events) {
-        if (!e.results.some((r) => r.imported?.batch_id === batchId) || !e.results.some((r) => r.status === "unacceptable") || held.has(e.key)) continue;
-        const content = ptInvPrefill(e);
-        sqlite.prepare(
-          `INSERT INTO pt_investigations (lab_id, result_ids_json, event_label, program_label, content_json, created_by_user_id, created_by_name, created_at, updated_by_user_id, updated_at, import_batch_id)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?)`
-        ).run(lab.id, JSON.stringify(e.results.map((r) => r.id).sort((a, b) => a - b)), e.name, e.program, JSON.stringify(content), opener, now, now, batchId);
-        invMade++;
+        if (!e.results.some((r) => r.imported?.batch_id === batchId)) continue;
+        for (const analyte of ptInvUnacceptableAnalytes(e.results)) {
+          if (held.get(e.key)?.has(ptAnalyteKey(analyte))) continue;
+          insertPtInvRow(sqlite, ptInvRowFor(e, analyte, { labId: lab.id, userId: 0, name: opener, now, importBatchId: batchId }));
+          invMade++;
+        }
       }
       made.results += p.rows.length; made.enrollments += enrollmentsMade; made.investigations += invMade; made.labs++;
       perLab.push({ lab_id: lab.id, results: p.rows.length, investigations: invMade, enrollments: enrollmentsMade });
@@ -215,7 +218,8 @@ export function ptApiBatchReport(sqlite: any, batchId: number) {
             SUM(e.pass_fail = 'ungraded') AS ungraded, SUM(e.pass_fail = 'ungraded' AND e.ungraded_reason = 'educational') AS educational
        FROM pt_events e LEFT JOIN labs l ON l.id = e.lab_id WHERE e.import_batch_id = ? GROUP BY e.lab_id ORDER BY l.lab_name`
   ).all(batchId) as any[];
-  const inv = new Map((sqlite.prepare("SELECT lab_id, COUNT(*) AS n FROM pt_investigations WHERE import_batch_id = ? GROUP BY lab_id").all(batchId) as any[]).map((r) => [Number(r.lab_id), Number(r.n)]));
+  // Live investigations only: one split into one per analyte, or grouped into another, isn't counted (it is kept, not live).
+  const inv = new Map((sqlite.prepare(`SELECT lab_id, COUNT(*) AS n FROM pt_investigations WHERE import_batch_id = ? AND ${PT_INV_LIVE} GROUP BY lab_id`).all(batchId) as any[]).map((r) => [Number(r.lab_id), Number(r.n)]));
   const n = (v: unknown) => Number(v || 0);
   const per = labs.map((l) => ({ lab_id: Number(l.lab_id), lab_name: l.lab_name, results: n(l.results), acceptable: n(l.acceptable), unacceptable: n(l.unacceptable), ungraded: n(l.ungraded), educational: n(l.educational), investigations: inv.get(Number(l.lab_id)) ?? 0 }));
   const sum = (k: keyof (typeof per)[number]) => per.reduce((t, p) => t + (Number(p[k]) || 0), 0);
@@ -264,7 +268,8 @@ export function undoPtApiImport(sqlite: any, batchId: number, userId: number, dr
   const blockers = ptApiUndoBlockers(sqlite, batchId);
   const report = ptApiBatchReport(sqlite, batchId);
   const enrollments = (sqlite.prepare("SELECT id FROM pt_enrollments_v2 WHERE import_batch_id = ?").all(batchId) as any[]).map((r) => Number(r.id));
-  const would = { results: report.totals?.results ?? 0, investigations: report.totals?.investigations ?? 0, enrollments: enrollments.length };
+  // Every investigation the batch made goes, the ones no longer live (split by analyte) too.
+  const would = { results: report.totals?.results ?? 0, investigations: Number((sqlite.prepare("SELECT COUNT(*) AS n FROM pt_investigations WHERE import_batch_id = ?").get(batchId) as any).n), enrollments: enrollments.length };
   if (blockers.length) return { ok: false as const, status: 409, error: "Someone has acted on this batch since it was imported, so it can't be undone as one.", code: "BATCH_IN_USE", blockers, would };
   if (dryRun) return { ok: true as const, dryRun: true, would };
   const now = new Date().toISOString();
@@ -284,6 +289,107 @@ export function undoPtApiImport(sqlite: any, batchId: number, userId: number, dr
     before: { counts: JSON.parse(b.counts_json || "{}") }, after: { undone_at: now, removed: done },
   });
   return { ok: true as const, dryRun: false, removed: done };
+}
+
+/** Where a batch's investigations stand now: live per-analyte, live whole-event, live grouped, and not live (split or grouped in). */
+export function ptApiInvestigationCounts(sqlite: any, batchId: number) {
+  const rows = sqlite.prepare("SELECT id, analyte, group_member_ids_json, grouped_into_id, ended_at, ended_reason FROM pt_investigations WHERE import_batch_id = ?").all(batchId) as any[];
+  const live = rows.filter(ptInvIsLive);
+  return {
+    live: live.length, live_per_analyte: live.filter((r) => ptInvScopeOf(r) === "analyte").length, live_whole_event: live.filter((r) => ptInvScopeOf(r) === "event").length,
+    grouped_into_another: rows.filter((r) => r.grouped_into_id != null).length, split: rows.filter((r) => r.ended_reason === "split").length, total_rows: rows.length,
+  };
+}
+
+/**
+ * Split a batch's imported whole-event investigations into one per failing analyte (Michael 2026-12-24, after Lifepoint asked for one
+ * form per failing analyte: "there could be different reasons for the failures of course"). Only one still as the import left it is
+ * split: no signature ever (standing or revoked), never saved by a person, linked from no review, not grouped. It is kept, ended
+ * ('split'), and each failing analyte that no other live investigation holds gets its own, opened by the import as before
+ * (split_from_id names the one it replaced). Every other is left as it is and listed with who started it. A dry run unless dryRun
+ * is false, which needs expectedTotal = the dry run's to_make (409 COUNT_CHANGED). Writes one audit row per investigation split.
+ */
+export function splitPtApiInvestigationsByAnalyte(sqlite: any, batchId: number, opts: { dryRun: boolean; expectedTotal?: number | null }) {
+  const b = sqlite.prepare("SELECT * FROM pt_import_batches WHERE id = ?").get(batchId) as any;
+  if (!b) return { ok: false as const, status: 404, error: "Batch not found", code: "NO_BATCH" };
+  if (b.undone_at) return { ok: false as const, status: 409, error: "This batch was undone.", code: "ALREADY_UNDONE" };
+  const rows = sqlite.prepare(`SELECT * FROM pt_investigations WHERE import_batch_id = ? AND ${PT_INV_LIVE} ORDER BY lab_id, id`).all(batchId) as any[];
+  const whole = rows.filter((r) => ptInvScopeOf(r) === "event");
+  const wholeIds = new Set(whole.map((r) => Number(r.id)));
+  const labCache = new Map<number, { name: string | null; owner: number | null; events: any[]; linked: Map<number, number[]>; live: any[] }>();
+  const labOf = (labId: number) => {
+    if (!labCache.has(labId)) {
+      const l = sqlite.prepare("SELECT lab_name, owner_user_id FROM labs WHERE id = ?").get(labId) as any;
+      const linked = new Map<number, number[]>();
+      for (const rv of sqlite.prepare("SELECT id, investigation_ids_json FROM pt_event_reviews WHERE lab_id = ?").all(labId) as any[]) {
+        for (const id of parseIds(rv.investigation_ids_json)) linked.set(id, [...(linked.get(id) ?? []), Number(rv.id)]);
+      }
+      labCache.set(labId, { name: l?.lab_name ?? null, owner: l?.owner_user_id ?? null, events: ptEventsOfLab(sqlite, labId), linked, live: sqlite.prepare(`SELECT * FROM pt_investigations WHERE lab_id = ? AND ${PT_INV_LIVE}`).all(labId) as any[] });
+    }
+    return labCache.get(labId)!;
+  };
+  const userName = (id: unknown) => (sqlite.prepare("SELECT name FROM users WHERE id = ?").get(Number(id)) as any)?.name ?? null;
+  const ROLE: Record<string, string> = { investigator: "TC/GS performing the investigation", administrative_director: "laboratory administrative director", medical_director: "laboratory medical director or designee" };
+  const plan: Array<{ row: any; event: any; analytes: string[]; lab: ReturnType<typeof labOf> }> = [];
+  const left: any[] = [];
+  for (const r of whole) {
+    const lab = labOf(Number(r.lab_id));
+    const ids = parseIds(r.result_ids_json);
+    const e = ptEventHolding(lab.events, ids);
+    const sigs = sqlite.prepare("SELECT role, typed_name, signed_at, revoked_at FROM pt_investigation_signatures WHERE investigation_id = ? ORDER BY id").all(r.id) as any[];
+    const saved = Number(r.updated_by_user_id || 0) !== 0 || r.updated_at !== r.created_at;
+    const startedBy = [
+      ...sigs.map((s) => ({ how: `signed as the ${ROLE[s.role] ?? s.role}${s.revoked_at ? " (since unlocked)" : ""}`, name: s.typed_name ?? null, at: s.signed_at ?? null })),
+      ...(saved ? [{ how: "saved the form", name: userName(r.updated_by_user_id), at: r.updated_at }] : []),
+      ...(lab.linked.get(Number(r.id)) ?? []).map((rid) => ({ how: `linked it from event review #${rid}`, name: null, at: null })),
+    ];
+    // Analytes another live investigation (not one being split) already holds.
+    const heldElsewhere = new Set<string>();
+    if (e) for (const o of lab.live) {
+      if (wholeIds.has(Number(o.id))) continue;
+      const oIds = new Set(parseIds(o.result_ids_json));
+      if (ptEventHolding(lab.events, Array.from(oIds))?.key !== e.key) continue;
+      for (const x of e.results) if (oIds.has(x.id)) heldElsewhere.add(ptAnalyteKey(x.analyte));
+    }
+    const failing = e ? ptInvUnacceptableAnalytes(e.results) : [];
+    const toOpen = failing.filter((a) => !heldElsewhere.has(ptAnalyteKey(a)));
+    const base = { investigation_id: Number(r.id), lab_id: Number(r.lab_id), lab_name: lab.name, program: r.program_label, event: r.event_label, analytes: e ? ptInvAnalytesOfRow(r, e) : ptInvAnalytesOfRow(r, null), failing_analytes: failing };
+    if (startedBy.length) left.push({ ...base, why: "started", started_by: startedBy });
+    else if (!e) left.push({ ...base, why: "its event is no longer on file", started_by: [] });
+    else if (!toOpen.length) left.push({ ...base, why: failing.length ? "each failing analyte already has another investigation" : "no unacceptable result", started_by: [] });
+    else plan.push({ row: r, event: e, analytes: toOpen, lab });
+  }
+  const toMake = plan.reduce((n, p) => n + p.analytes.length, 0);
+  const byLab = Array.from(new Set(plan.map((p) => Number(p.row.lab_id)))).map((labId) => ({ lab_id: labId, lab_name: labOf(labId).name, split: plan.filter((p) => Number(p.row.lab_id) === labId).length, make: plan.filter((p) => Number(p.row.lab_id) === labId).reduce((n, p) => n + p.analytes.length, 0) }));
+  const summary = { batch_id: batchId, live_investigations: rows.length, whole_event: whole.length, already_per_analyte_or_grouped: rows.length - whole.length, to_split: plan.length, to_make: toMake, left_count: left.length, by_lab: byLab };
+  if (opts.dryRun) return { ok: true as const, dryRun: true, ...summary, left, now: ptApiInvestigationCounts(sqlite, batchId) };
+  if (opts.expectedTotal !== toMake) return { ok: false as const, status: 409, error: "The count isn't the dry run's; run it again.", code: "COUNT_CHANGED", to_make: toMake };
+  const now = new Date().toISOString();
+  const made: Array<{ from: number; ids: Array<{ id: number; analyte: string }> }> = [];
+  sqlite.transaction(() => {
+    const still = sqlite.prepare(`SELECT 1 FROM pt_investigations WHERE id = ? AND ${PT_INV_LIVE} AND COALESCE(updated_by_user_id, 0) = 0 AND updated_at = created_at AND NOT EXISTS (SELECT 1 FROM pt_investigation_signatures s WHERE s.investigation_id = pt_investigations.id)`);
+    const end = sqlite.prepare("UPDATE pt_investigations SET ended_at = ?, ended_reason = 'split', ended_by_user_id = 0 WHERE id = ?");
+    for (const p of plan) {
+      if (!still.get(p.row.id)) throw new Error(`COUNT_CHANGED: investigation ${p.row.id} changed`);
+      const ids = p.analytes.map((analyte) => ({ id: insertPtInvRow(sqlite, ptInvRowFor(p.event, analyte, { labId: Number(p.row.lab_id), userId: 0, name: p.row.created_by_name ?? null, now, importBatchId: batchId, splitFromId: Number(p.row.id) })), analyte }));
+      end.run(now, p.row.id);
+      made.push({ from: Number(p.row.id), ids });
+    }
+  })();
+  for (const m of made) {
+    const p = plan.find((x) => Number(x.row.id) === m.from)!;
+    logAudit({
+      userId: 0, ownerUserId: p.lab.owner ?? 0, module: "veritapt", action: "update", entityType: "pt_investigation", entityId: m.from,
+      entityLabel: `${p.row.program_label || "PT"}, ${p.row.event_label || "event"}: imported investigation of the whole event replaced by one for each failing analyte (${m.ids.map((x) => `#${x.id} ${x.analyte}`).join(", ")})`,
+      before: { scope: "event", analytes: ptInvAnalytesOfRow(p.row, p.event) }, after: { ended_reason: "split", replaced_by: m.ids },
+    });
+  }
+  logAudit({
+    userId: 0, ownerUserId: 0, module: "veritapt", action: "update", entityType: "pt_import_batch", entityId: batchId,
+    entityLabel: `API import "${b.label}": ${made.length} investigations split into ${toMake}, one per failing analyte; ${left.length} left as they were`,
+    after: { split: made.length, made: toMake, left: left.map((l) => l.investigation_id) },
+  });
+  return { ok: true as const, dryRun: false, ...summary, split: made.length, made: toMake, replaced: made, left, now: ptApiInvestigationCounts(sqlite, batchId) };
 }
 
 export function registerPtApiImportRoutes(app: Express, deps: { sqlite: () => any; adminSecret: () => string | undefined }) {
@@ -341,6 +447,21 @@ export function registerPtApiImportRoutes(app: Express, deps: { sqlite: () => an
     const r = ptApiBatchReport(deps.sqlite(), Number(req.params.batchId));
     if (!r.batch) return res.status(404).json({ error: "Batch not found", code: "NO_BATCH" });
     res.json(r);
+  });
+
+  // POST /api/admin/pt/api-import/:batchId/split-by-analyte  { dryRun?: boolean, expectedTotal?: number } (a dry run unless dryRun is
+  // false; then expectedTotal = the dry run's to_make). Splits the batch's unstarted whole-event investigations by failing analyte.
+  app.post("/api/admin/pt/api-import/:batchId/split-by-analyte", adminOnly, (req: any, res: any) => {
+    const dryRun = req.body?.dryRun !== false;
+    const expected = req.body?.expectedTotal == null ? null : Number(req.body.expectedTotal);
+    try {
+      const out = splitPtApiInvestigationsByAnalyte(deps.sqlite(), Number(req.params.batchId), { dryRun, expectedTotal: expected });
+      if (!out.ok) return res.status(out.status).json(out);
+      res.json(out);
+    } catch (err: any) {
+      if (String(err?.message || "").startsWith("COUNT_CHANGED")) return res.status(409).json({ error: "An investigation changed while splitting; nothing was written. Run the dry run again.", code: "COUNT_CHANGED" });
+      throw err;
+    }
   });
 
   // POST /api/admin/pt/api-import/:batchId/undo  { dryRun?: boolean } (a dry run unless dryRun is false).

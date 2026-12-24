@@ -171,7 +171,9 @@ export interface PtInvContent {
   patient_impact_process: string;
 }
 
-export const PT_INV_MAX_SAMPLES = 50;
+// 100 (was 50 until 2026-12-24): a grouped investigation (one cause for several analytes, a sample swap) holds every sample of
+// every analyte in it, and an API event can fail on up to 14 analytes of one sub-specialty with several samples each.
+export const PT_INV_MAX_SAMPLES = 100;
 const SHORT = 200;
 const LONG = 4000;
 
@@ -289,7 +291,85 @@ export const ptInvCalledFor = (results: PtInvResult[]): boolean => ptInvAssessme
 
 const fmt = (v: unknown): string => (v == null || v === "" ? "" : String(v));
 
-/** A new investigation, filled from what the event already holds: its year, vendor, assessment and the results that need looking at. */
+// ── One investigation per failing analyte, grouped when one cause explains several (Michael 2026-12-24) ──────────────────────
+// "many times failures across multiple analytes are for the same reason (if you swap samples 1 and 3, all analytes will fail for
+// both). Give them a way to group them." By default an event opens one investigation for each analyte with an unacceptable
+// result, holding all of that analyte's samples that need a look; the laboratory can then group investigations of one event into
+// one with a shared cause and corrective action, and ungroup them while nothing is signed (server/ptInvestigations.ts).
+
+/** An analyte as two results are compared: case and outer spaces aside. */
+export const ptAnalyteKey = (a: unknown): string => String(a ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+type PtInvOpenResult = PtInvResult & { analyte: string };
+/** The analytes of these rows, each once (the first spelling), in the rows' order. */
+export const ptInvAnalyteNames = (rows: Array<{ analyte: string }>): string[] => analytesOf(rows);
+function analytesOf(rows: Array<{ analyte: string }>): string[] {
+  const seen = new Map<string, string>();
+  for (const r of rows) if (ptAnalyteKey(r.analyte) && !seen.has(ptAnalyteKey(r.analyte))) seen.set(ptAnalyteKey(r.analyte), r.analyte);
+  return Array.from(seen.values());
+}
+
+/** The analytes of an event with an unacceptable result, in the event's order: what an import opens one investigation each for. */
+export const ptInvUnacceptableAnalytes = (results: PtInvOpenResult[]): string[] => analytesOf(results.filter((r) => r.status === "unacceptable"));
+
+/** What "Open an investigation" opens one each for: every analyte with an unacceptable result; with none, every analyte with an
+ *  ungraded result the laboratory hasn't settled. Empty when nothing calls for one (one can still be opened for the whole event). */
+export function ptInvAnalytesToOpen(results: PtInvOpenResult[]): string[] {
+  const failing = ptInvUnacceptableAnalytes(results);
+  return failing.length ? failing : analytesOf(results.filter((r) => r.status === "ungraded" && !ptUngradedSettled(r)));
+}
+
+/** The event cut to one analyte's results, for a per-analyte investigation. */
+export function ptInvAnalyteSlice<T extends { results: Array<{ analyte: string }> }>(e: T, analyte: string): T {
+  const k = ptAnalyteKey(analyte);
+  return { ...e, results: e.results.filter((r) => ptAnalyteKey(r.analyte) === k) };
+}
+
+/** A grouped investigation's form, from the investigations it groups (in the order given): every sample of each, the
+ *  assessment and root causes of all, and every other answer from the first investigation that has one, so nothing written on
+ *  any of them is lost. The laboratory then writes the one shared cause and corrective action. */
+export function ptInvGroupContent(list: PtInvContent[]): PtInvContent {
+  const c = emptyPtInvContent();
+  const firstOf = <K extends keyof PtInvContent>(k: K): PtInvContent[K] => {
+    for (const x of list) { const v = x[k] as any; if (v !== "" && v !== null && v !== undefined) return v; }
+    return c[k];
+  };
+  const keys = Object.keys(c) as Array<keyof PtInvContent>;
+  for (const k of keys) if (!["samples", "grid", "assessment", "root_causes", "instrument_method"].includes(k)) (c as any)[k] = firstOf(k);
+  const seen = new Set<string>();
+  c.samples = list.flatMap((x) => x.samples).filter((s) => { const j = JSON.stringify(s); if (seen.has(j)) return false; seen.add(j); return true; });
+  for (const x of list) for (const [k, v] of Object.entries(x.grid)) if (v && !c.grid[k]) c.grid[k] = v;
+  c.assessment = PT_INV_ASSESSMENTS.map((a) => a.value as string).filter((v) => list.some((x) => x.assessment.includes(v)));
+  c.root_causes = PT_INV_ROOT_CAUSES.map((r) => r.value as string).filter((v) => list.some((x) => x.root_causes.includes(v)));
+  c.instrument_method = Array.from(new Set(list.flatMap((x) => x.instrument_method.split(",").map((s) => s.trim())).filter(Boolean))).join(", ").slice(0, SHORT);
+  return c;
+}
+
+/** Ungrouping: each investigation gets back the grouped one's answers with its own analytes' samples. A sample naming none of
+ *  their analytes (added by hand on the grouped one) goes to the first, so no sample is dropped. */
+export function ptInvSplitContent(group: PtInvContent, memberAnalytes: string[][]): PtInvContent[] {
+  const keys = memberAnalytes.map((list) => new Set(list.map(ptAnalyteKey)));
+  const owner = (s: PtInvSample): number => { const i = keys.findIndex((k) => k.has(ptAnalyteKey(s.analyte))); return i < 0 ? 0 : i; };
+  return memberAnalytes.map((_, i) => ({ ...group, samples: group.samples.filter((s) => owner(s) === i) }));
+}
+
+/** A review's linked investigation in words, for the screen and the printed review: its state and the analytes it holds, and where
+ *  it went if it was grouped into another or ended since the review linked it. `gone` is the words for one no longer on file. */
+export function ptLinkedInvestigationText(
+  i: { id: number; state: string | null; analytes?: string[]; grouped_into_id?: number | null; ended?: string | null },
+  gone = `PT investigation #${i.id} (no longer on file)`,
+): string {
+  if (!i.state) return gone;
+  const state = PT_INV_STATE_LABEL[i.state as PtInvState] ?? i.state;
+  const of = i.analytes?.length ? ` of ${i.analytes.join(", ")}` : "";
+  if (i.grouped_into_id != null) return `PT investigation #${i.id}, since grouped into investigation #${i.grouped_into_id} (${state})`;
+  if (i.ended === "ungrouped") return `PT investigation #${i.id}${of}, since ungrouped: each analyte has its own investigation`;
+  if (i.ended === "split") return `PT investigation #${i.id}${of}, since replaced by one for each failing analyte`;
+  return `PT investigation #${i.id}${of} (${state})`;
+}
+
+/** A new investigation, filled from what the event already holds: its year, vendor, assessment and the results that need looking at.
+ *  For one analyte's investigation, pass the event cut to that analyte (ptInvAnalyteSlice). */
 export function ptInvPrefill(e: { event_date: string; program: string; results: PtResult[] }): PtInvContent {
   const c = emptyPtInvContent();
   c.survey_year = /^\d{4}/.test(e.event_date) ? e.event_date.slice(0, 4) : "";

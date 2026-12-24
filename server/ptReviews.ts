@@ -19,6 +19,7 @@ import { ptInvState } from "@shared/ptInvestigation";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { filtersOf, ptAudit, ptCountedEventsOfLab, ptEventOfResult, ptEventsOfLab, ptPrograms, ptStaffOwn, ptToday, type PtDeps } from "./ptEvents";
 import type { PtReviewPrintable, PtReviewPrintResult } from "./ptReviewPdf";
+import { PT_INV_LIVE, ptInvAnalytesOfRow, ptInvParseIds, ptInvScopeOf } from "./ptInvestigationRows";
 
 const txt = (v: unknown, max = 4000): string => String(v ?? "").trim().slice(0, max);
 const ids = (v: unknown): number[] => Array.from(new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0)));
@@ -65,12 +66,25 @@ const actionsOf = (sqlite: any, labId: number, e: PtEvent): PtLinkedAction[] => 
 
 // Q116: a PT investigation of this event (server/ptInvestigations.ts) is a corrective action a review links to.
 const invState = (sqlite: any, id: number): string => ptInvState(Object.fromEntries((sqlite.prepare("SELECT role FROM pt_investigation_signatures WHERE investigation_id = ? AND revoked_at IS NULL").all(id) as any[]).map((r) => [r.role, true])));
+// Only live investigations are offered (one grouped into another, or ended, is not; server/ptInvestigationRows.ts), each with
+// the analytes it holds (Michael 2026-12-24: one per failing analyte, or one grouped for several).
 const investigationsOf = (sqlite: any, labId: number, e: PtEvent): PtLinkedInvestigation[] => {
   const events = ptEventsOfLab(sqlite, labId);
-  return (sqlite.prepare("SELECT id, result_ids_json, created_at FROM pt_investigations WHERE lab_id = ? ORDER BY id DESC").all(labId) as any[])
+  return (sqlite.prepare(`SELECT id, result_ids_json, content_json, analyte, created_at FROM pt_investigations WHERE lab_id = ? AND ${PT_INV_LIVE} ORDER BY id DESC`).all(labId) as any[])
     .filter((r) => ptEventHolding(events, parse(r.result_ids_json))?.key === e.key)
-    .map((r) => ({ id: Number(r.id), state: invState(sqlite, Number(r.id)), created_at: r.created_at ?? null }));
+    .map((r) => ({ id: Number(r.id), state: invState(sqlite, Number(r.id)), created_at: r.created_at ?? null, analytes: ptInvAnalytesOfRow(r, e) }));
 };
+
+/** The live investigation holding each result of the lab (Michael 2026-12-24: the surveyor's printout says which one holds each):
+ *  one opened for its analyte, or a grouped one, before one of the whole event; the oldest of those. */
+export function ptInvestigationOfResults(sqlite: any, labId: number): Map<number, number> {
+  const out = new Map<number, { id: number; rank: number }>();
+  for (const r of sqlite.prepare(`SELECT id, result_ids_json, analyte, group_member_ids_json FROM pt_investigations WHERE lab_id = ? AND ${PT_INV_LIVE} ORDER BY id`).all(labId) as any[]) {
+    const rank = ptInvScopeOf(r) === "event" ? 1 : 0;
+    for (const id of ptInvParseIds(r.result_ids_json)) { const had = out.get(id); if (!had || rank < had.rank) out.set(id, { id: Number(r.id), rank }); }
+  }
+  return new Map(Array.from(out.entries()).map(([k, v]) => [k, v.id]));
+}
 
 const FINDING = "id, finding_number, accreditor, source_type, standard_ref, description, status, pt_analyte, pt_event";
 const findingView = (f: any): PtLinkedFinding => ({
@@ -82,13 +96,26 @@ const findingView = (f: any): PtLinkedFinding => ({
 export function ptReviewsOfRows(sqlite: any, labId: number, rows: any[]): PtEventReview[] {
   const actions = new Map((sqlite.prepare("SELECT ca.id, ca.corrective_action, ca.status, ca.date_initiated, ev.analyte FROM pt_corrective_actions ca LEFT JOIN pt_events ev ON ev.id = ca.event_id WHERE ca.lab_id = ?").all(labId) as any[]).map((c) => [Number(c.id), c]));
   const findings = new Map((sqlite.prepare(`SELECT ${FINDING} FROM findings WHERE lab_id = ?`).all(labId) as any[]).map((f) => [Number(f.id), f]));
-  const invs = new Map((sqlite.prepare("SELECT id, created_at FROM pt_investigations WHERE lab_id = ?").all(labId) as any[]).map((v) => [Number(v.id), v]));
+  const invs = new Map((sqlite.prepare("SELECT id, created_at, result_ids_json, content_json, analyte, grouped_into_id, ended_at, ended_reason FROM pt_investigations WHERE lab_id = ?").all(labId) as any[]).map((v) => [Number(v.id), v]));
+  let events: PtEvent[] | null = null;
+  // A linked investigation reads with the analytes it holds; one since grouped into another reads as that one's state, naming it;
+  // one since ended says so.
+  const linked = (id: number): PtLinkedInvestigation => {
+    const v = invs.get(id);
+    if (!v) return { id, state: null, created_at: null };
+    events ??= ptEventsOfLab(sqlite, labId);
+    const into = v.grouped_into_id != null ? Number(v.grouped_into_id) : null;
+    return {
+      id, state: invState(sqlite, into ?? id), created_at: v.created_at ?? null, grouped_into_id: into, ended: v.ended_at ? (v.ended_reason ?? "ended") : null,
+      analytes: ptInvAnalytesOfRow(v, ptEventHolding(events, parse(v.result_ids_json))),
+    };
+  };
   const reviews: PtEventReview[] = rows.map((r) => ({
     id: Number(r.id), notes: r.notes ?? null, reviewed_by_name: r.reviewed_by_name ?? null, reviewed_at: r.reviewed_at, director_reviewed_at: r.director_reviewed_at ?? null, director_name: r.director_name ?? null,
     // A linked record since removed says so, rather than disappearing from the review.
     corrective_actions: parse(r.corrective_action_ids_json).map((id) => { const c = actions.get(id); return { id, analyte: c?.analyte ?? null, corrective_action: c?.corrective_action ?? null, status: c?.status ?? null, date_initiated: c?.date_initiated ?? null }; }),
     findings: parse(r.finding_ids_json).map((id) => (findings.has(id) ? findingView(findings.get(id)) : { id, finding_number: null, accreditor: null, source_type: null, standard_ref: null, description: null, status: null, pt_analyte: null, pt_event: null })),
-    investigations: parse(r.investigation_ids_json).map((id) => (invs.has(id) ? { id, state: invState(sqlite, id), created_at: invs.get(id).created_at ?? null } : { id, state: null, created_at: null })),
+    investigations: parse(r.investigation_ids_json).map(linked),
   }));
   return reviews;
 }
@@ -121,6 +148,7 @@ export function ptReviewPrintable(sqlite: any, labId: number, row: any, events: 
   try { const v = JSON.parse(row.results_json || "[]"); if (Array.isArray(v)) seen = v; } catch { /* nothing seen */ }
   const evalOf = sqlite.prepare("SELECT * FROM pt_event_evaluations WHERE id = ? AND lab_id = ?");
   const wordsOf = sqlite.prepare("SELECT ungraded_reason_text, pt_sample, result_text, expected_text FROM pt_events WHERE id = ? AND lab_id = ?");
+  const heldBy = ptInvestigationOfResults(sqlite, labId);
   const results: PtReviewPrintResult[] = seen.map((x) => {
     const [id, analyte, status, reason, yours, mean, sd, lo, hi, evalId] = x as any[];
     const e = evalId != null ? evalOf.get(Number(evalId), labId) as any : null;
@@ -131,6 +159,8 @@ export function ptReviewPrintable(sqlite: any, labId: number, row: any, events: 
       sample: w?.pt_sample ?? null, result_text: w?.result_text ?? null, expected_text: w?.expected_text ?? null,
       your_result: yours ?? null, peer_mean: mean ?? null, peer_sd: sd ?? null, acceptable_low: lo ?? null, acceptable_high: hi ?? null,
       evaluation: e ? { conclusion: e.conclusion, method: e.method, method_notes: e.method_notes ?? null, acceptance_criteria: e.acceptance_criteria, result_summary: e.result_summary ?? null, performed_date: e.performed_date, recorded_by_name: e.recorded_by_name ?? null } : null,
+      // The live investigation holding this result now (one per failing analyte, or a grouped one), or null.
+      investigation_id: heldBy.get(Number(id)) ?? null,
     };
   });
   const standing: PtReviewPrintable["standing"] = !event ? "event_gone" : event.review.id !== Number(row.id) ? "earlier" : event.review.state === "reviewed" ? "current" : "changed";

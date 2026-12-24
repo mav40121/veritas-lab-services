@@ -704,6 +704,11 @@ jobs:
         # Q116: the PT investigation and corrective action record (Lifepoint's form): opened from an event, PHI refused, three sign-offs
         # in order through the one signature check, lock on the director's signature, unlock with a reason, the review link.
         run: npm run test:pt-investigations
+      - name: Run VeritaPT investigations by analyte integration test
+        # 2026-12-24 (Michael): one investigation per failing analyte by default; grouping investigations of one event under one
+        # cause (a sample swap) and ungrouping while unsigned, with audit rows; one sign-off covering every analyte; the printouts
+        # naming each analyte's investigation; the import opening one per failing analyte and splitting a batch's old ones.
+        run: npm run test:pt-investigations-by-analyte
       - name: Run VeritaPT API import integration test
         # 2026-12-23: API AnalyteDetail exports into VeritaPT for an organization as batches: CLIA matching, investigations opened
         # by the import, a rerun adding nothing, a test batch counting nowhere, undo refused once anyone acted and complete otherwise.

@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { labDayOf } from "@/lib/labDate";
 import { downloadPdfToken } from "@/lib/utils";
 import { PT_REVIEW_LABEL, type PtEvent, type PtEventReview, type PtLinkedAction, type PtLinkedFinding, type PtLinkedInvestigation, type PtReviewState } from "@shared/ptEvents";
-import { PT_INV_STATE_LABEL, type PtInvState } from "@shared/ptInvestigation";
+import { ptLinkedInvestigationText } from "@shared/ptInvestigation";
 import { PtError, PtField, ptInputClass, ptRequest, usePtChanged } from "./ptUi";
 
 export interface PtReviewData {
@@ -22,7 +22,8 @@ const TONE: Record<PtReviewState, string> = {
 export const PtReviewChip = ({ state }: { state: PtReviewState }) => <span className={`text-xs font-medium ${TONE[state]}`} data-testid={`pt-review-${state}`}>{PT_REVIEW_LABEL[state]}</span>;
 
 const actionText = (c: PtLinkedAction) => (c.corrective_action ? `${c.analyte ? `${c.analyte}: ` : ""}${c.corrective_action} (${c.status})` : "Corrective action no longer on file");
-const investigationText = (v: PtLinkedInvestigation) => (v.state ? `PT investigation #${v.id} (${PT_INV_STATE_LABEL[v.state as PtInvState] ?? v.state})` : `PT investigation #${v.id} no longer on file`);
+// 2026-12-24: the analytes it holds, and where it went if it was grouped into another or ended since the review linked it.
+const investigationText = (v: PtLinkedInvestigation) => ptLinkedInvestigationText(v, `PT investigation #${v.id} no longer on file`);
 const findingText = (f: PtLinkedFinding) => (f.status ? `Finding ${f.finding_number || `#${f.id}`}${f.pt_analyte ? `, ${f.pt_analyte}` : ""}${f.pt_event ? ` ${f.pt_event}` : ""} (${f.status.replace(/_/g, " ")})` : `Finding #${f.id} no longer on file`);
 
 function Form({ labId, event, data, onDone }: { labId: number; event: PtEvent; data: PtReviewData; onDone: () => void }) {

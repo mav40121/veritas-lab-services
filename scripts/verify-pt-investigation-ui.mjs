@@ -179,7 +179,7 @@ await page.waitForSelector(tid("pt-investigation-dialog"), { state: "detached" }
 await page.click(tid("pt-review-start"));
 await page.check(tid(`pt-review-investigation-${invId}`));
 await page.click(tid("pt-review-save"));
-check("I6. a review of the event links the investigation as its corrective action", await until(async () => /Investigation: PT investigation #\d+ \(In progress\)/.test(await text(page, tid(`pt-review-linked-investigation-${invId}`)))));
+check("I6. a review of the event links the investigation as its corrective action", await until(async () => /Investigation: PT investigation #\d+ of Glucose \(In progress\)/.test(await text(page, tid(`pt-review-linked-investigation-${invId}`)))));
 await shot(page, "review_link", tid("pt-review"));
 await page.context().close();
 

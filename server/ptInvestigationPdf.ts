@@ -30,6 +30,18 @@ export interface PtInvPrintable {
   program_label: string | null;
   imported?: { batch_id: number; label: string; is_test: boolean } | null;
   signatures: Array<{ role: PtInvRole; signature: { typed_name: string; signed_at: string; signed_day: string | null; signed_with: string | null; signed_with_provider: string | null } | null }>;
+  /** What it holds (2026-12-24): one analyte, several grouped under one cause, or the whole event. */
+  scope?: "analyte" | "event" | "group";
+  analytes?: string[];
+  members?: Array<{ id: number; analytes: string[] }> | null;
+}
+
+/** The printed line saying which analytes the investigation covers (one sign-off covers every analyte of a grouped one). */
+export function ptInvAnalytesLine(v: Pick<PtInvPrintable, "scope" | "analytes" | "members">): string {
+  const list = (v.analytes ?? []).join(", ");
+  if (v.scope === "group") return `Analytes: ${list}. One investigation for ${(v.analytes ?? []).length} analytes with one cause, grouped from investigations ${(v.members ?? []).map((m) => `#${m.id}`).join(", ")}; its sign-offs cover every analyte listed.`;
+  if (v.scope === "event") return list ? `Analytes: ${list} (the whole event).` : "";
+  return list ? `Analyte: ${list}.` : "";
 }
 
 export function buildPtInvestigationHTML(v: PtInvPrintable, lab: { labName: string | null; clia: string | null }): string {
@@ -90,6 +102,7 @@ export function buildPtInvestigationHTML(v: PtInvPrintable, lab: { labName: stri
   <div class="title">PROFICIENCY TESTING CORRECTIVE ACTION / INVESTIGATION FORM</div>
   <div class="row">Survey Year: <b>${esc(c.survey_year) || "20__"}</b>&nbsp;&nbsp;&nbsp; Event: ${PT_INV_CATEGORIES.map((x) => pick(c.category === x.value, x.value === "other" && c.category_other ? `Other: ${c.category_other}` : x.label)).join(" ")}</div>
   <div class="row">Instrument / Method: <b>${esc(c.instrument_method)}</b></div>
+  ${ptInvAnalytesLine(v) ? `<div class="row" data-analytes>${esc(ptInvAnalytesLine(v))}</div>` : ""}
   <div class="row">Event: ${["1", "2", "3"].map((n) => pick(c.event_number === n, n)).join(" ")}&nbsp;&nbsp;&nbsp; Survey Vendor: ${PT_INV_VENDORS.map((x) => pick(c.vendor === x, x === "Other" && c.vendor_other ? `Other: ${c.vendor_other}` : x)).join(" ")}</div>
   <div class="band"><b>RESULT / INITIAL ASSESSMENT</b>&nbsp;&nbsp; ${PT_INV_ASSESSMENTS.map((a) => pick(c.assessment.includes(a.value), a.label)).join(" ")}</div>
   <table class="samples"><thead><tr><th>Sample #</th><th>Analyte</th><th>Reported Result</th><th>Peer Mean / Intended Result</th><th>Acceptable Range</th><th>Performing Tech</th><th>Repeat Result</th><th>Repeat Result Acceptable?</th><th>Repeat Performing Tech</th><th>Comments</th></tr></thead><tbody>${sampleRows}</tbody></table>
