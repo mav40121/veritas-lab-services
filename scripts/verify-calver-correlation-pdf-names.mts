@@ -55,7 +55,8 @@ check("1. two models, one of each: each model as before (no serial when it is th
 {
   const { s, dp } = study([A, B], null);
   const typed = header(buildCalVerCorrelationHTML(s, calculateCalVerCorrelation(dp, [A, B], 4, false, null) as any));
-  check("1. no analyzer links (typed names): the study's names as saved", typed === `${A}, ${B}`, typed);
+  // M6 (2026-12-23): a list of analyzers joins with "; ", so a name holding a comma never reads as two.
+  check("1. no analyzer links (typed names): the study's names as saved, \"; \" between", typed === `${A}; ${B}`, typed);
 }
 
 // 2. Legends.

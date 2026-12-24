@@ -31,9 +31,11 @@ const a2 = analyzerColumnName(A2, [a1]);
 check("serial numbers: each column names its analyzer's serial", a1 === "Abbott Alinity c (S/N AC10001)" && a2 === "Abbott Alinity c (S/N AC10002)", `${a1} | ${a2}`);
 check("serial numbers: the two names differ", a1 !== a2);
 
-// Nicknames win, in the form the PDF reads ("nickname, model").
+// Nicknames win, with the model and serial in parentheses (M6, 2026-12-23: "nickname, model" read as two analyzers in a list).
 const n1 = analyzerColumnName(N1, []), n2 = analyzerColumnName(N2, [n1]);
-check("nicknames: \"nickname, model\"", n1 === "Alinity East, Abbott Alinity c" && n2 === "Alinity West, Abbott Alinity c", `${n1} | ${n2}`);
+check("nicknames: \"nickname (model, S/N serial)\"", n1 === "Alinity East (Abbott Alinity c, S/N AC10001)" && n2 === "Alinity West (Abbott Alinity c, S/N AC10002)", `${n1} | ${n2}`);
+const n3 = analyzerColumnName({ instrument_name: "Abbott Alinity c", nickname: "Alinity North", serial_number: null }, []);
+check("a nickname with no serial: \"nickname (model)\"", n3 === "Alinity North (Abbott Alinity c)", n3);
 
 // Neither: the second is still told apart.
 const b1 = analyzerColumnName(B1, []), b2 = analyzerColumnName(B2, [b1]);

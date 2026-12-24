@@ -40,6 +40,8 @@ import { cfrSectionForTestName } from "./backfillAbsoluteFloor";
 import { criterionStanding, teaLabelFor } from "@shared/regulatedAnalytes";
 import { printedPresetLabel } from "@shared/studyCriterion";
 import { studyRecordSections } from "./studyRecordPdf";
+import { readableInstrumentName, shortInstrumentName, instrumentListText } from "@shared/studyInstrumentNames";
+import { CAL_VER_CORRELATION_NAME, CAL_VER_CORRELATION_TITLE } from "@shared/studyTypeNames";
 import { labRulesSentence, overallWithRules } from "@shared/labAcceptanceRules";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { lodFactorWorking } from "@shared/lodFactor";
@@ -533,10 +535,10 @@ export function blandAltmanSVG(avgs: number[], pctDiffs: number[], cliaError: nu
 const SERIES_COLORS = ["#0e8a82", "#d97706", "#7c3aed", "#2563eb", "#db2777", "#4b5563"];
 export type CompSeries = { name: string; x: number[]; y: number[] }; // x = primary values, y = this comparison
 
-// Short legend name: the VeritaMap nickname before ", " when there is one ("Barney, Roche cobas 8000" -> "Barney").
+// Short legend name: a name saved as "nickname, model" gives its nickname ("Barney, Roche cobas 8000" -> "Barney"); any other
+// name prints whole (shared/studyInstrumentNames.ts shortInstrumentName, which the screen's narrative uses too).
 function seriesNickname(n: string): string {
-  const i = n.indexOf(", ");
-  return i > 0 && i <= 20 ? n.substring(0, i) : abbreviateInstrumentName(n);
+  return shortInstrumentName(n);
 }
 
 // Legend under the chart title, so it never covers a data point. It wraps to another row when the next name would run
@@ -963,9 +965,13 @@ function instrumentDisplayEntries(study: Study): Array<{ model: string; nickname
   if (!display) return [];
   return Object.keys(display).sort((a, b) => Number(a) - Number(b)).map((k) => display[k]).filter(Boolean);
 }
+// With no VeritaMap links, the study's own names, each readable, "; " between them (M6).
+function savedNamesList(study: Study): string[] {
+  try { const n = JSON.parse((study as any).instruments || "[]"); return Array.isArray(n) ? n.map(String).filter((x) => x.trim()) : []; } catch { return []; }
+}
 function instrumentDisplayInline(study: Study): string {
   const entries = instrumentDisplayEntries(study);
-  if (entries.length === 0) return study.instrument;
+  if (entries.length === 0) { const names = savedNamesList(study); return names.length ? escapeHtml(instrumentListText(names)) : study.instrument; }
   if (entries.length === 1) {
     const d = entries[0];
     return d.nickname ? `${d.model} (${d.nickname})` : d.model;
@@ -986,26 +992,17 @@ function instrumentDisplayInline(study: Study): string {
   }).join("; ");
 }
 
-// Abbreviate an instrument name from study.instruments for compact page-1 display.
-// Input forms: "NICKNAME, Model Name" or "Model Name" -> abbreviated to shorter form
+// An instrument name from study.instruments as page 1 prints it (M6, 2026-12-23): a name saved in the older "nickname, model"
+// form reads "nickname (model)", the order the screen and a new column name ("nickname (model, S/N ...)") use, so a list never
+// reads it as two analyzers. It printed "model (nickname)" before. Any other name prints as it is.
 function abbreviateInstrumentName(name: string): string {
-  // If name contains a comma, the part before is likely a nickname from VeritaMap
-  // e.g. "CLYDE, Ortho VITROS 5600" -> "VITROS 5600 (CLYDE)"
-  const commaIdx = name.indexOf(", ");
-  if (commaIdx > 0 && commaIdx < name.length - 2) {
-    const nickname = name.substring(0, commaIdx).trim();
-    const model = name.substring(commaIdx + 2).trim();
-    // If nickname is short (likely a label), show "Model (Nickname)"
-    if (nickname.length <= 20) return `${model} (${nickname})`;
-    return model;
-  }
-  return name;
+  return readableInstrumentName(name);
 }
 
 // Multi-line format for supporting data: "Model (Nickname)\nS/N: serial" or "Model\nS/N: serial"
 function instrumentDisplayMultiline(study: Study): string {
   const entries = instrumentDisplayEntries(study);
-  if (entries.length === 0) return study.instrument;
+  if (entries.length === 0) { const names = savedNamesList(study); return names.length ? names.map((n) => escapeHtml(readableInstrumentName(n))).join("<br/>") : study.instrument; }
   return entries.map((d) => {
     const line1 = d.nickname ? `${d.model} (${d.nickname})` : d.model;
     return d.serial_number ? `${line1}<br/>S/N: ${d.serial_number}` : line1;
@@ -1016,7 +1013,7 @@ function instrumentDisplayMultiline(study: Study): string {
 function headerHTML(study: Study, cliaNumber?: string): string {
   const typeLabelMap: Record<string, string> = {
     cal_ver: "Calibration Verification (CLSI EP06)",
-    cal_ver_correlation: "Calibration Verification + Correlation (CLSI EP06, EP09)",
+    cal_ver_correlation: CAL_VER_CORRELATION_TITLE,
     precision: "Precision Verification (EP15)",
     method_comparison: "Correlation / Method Comparison",
     lot_to_lot: "Reagent Lot Verification (CLSI EP26)",
@@ -1054,7 +1051,7 @@ function headerHTML(study: Study, cliaNumber?: string): string {
       ${labLine}
       ${cliaLine}
     </div>
-    <div class="header-right">${instrumentDisplayEntries(study).length > 1 ? "Instruments" : "Instrument"}: ${instrumentDisplayInline(study)}</div>
+    <div class="header-right">${Math.max(instrumentDisplayEntries(study).length, savedNamesList(study).length) > 1 ? "Instruments" : "Instrument"}: ${instrumentDisplayInline(study)}</div>
   </div>
   <div class="report-title">${typeLabel} - ${study.testName}</div>
   <hr class="divider">`;
@@ -1069,7 +1066,7 @@ type AgreementSpec = { kind: "qualitative" | "semi_quantitative"; thresholdPct: 
 // page 4). Existing labels are kept word for word; the three use the header's names, and an unmapped type gets the
 // header's neutral name instead of another study's.
 const SUPPORTING_STUDY_TYPE_LABEL: Record<string, string> = {
-  cal_ver_correlation: "Calibration Verification / Linearity + Correlation / Method Comparison (CLSI EP06 + EP09)",
+  cal_ver_correlation: CAL_VER_CORRELATION_TITLE,
   cal_ver: "Calibration Verification (CLSI EP06)",
   precision: "Precision Verification (EP15)",
   lot_to_lot: "Reagent Lot Verification (CLSI EP26)",
@@ -2105,7 +2102,8 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
       const bias = ba ? (absolute ? `${(ba.meanDiff ?? 0) >= 0 ? "+" : ""}${sf(ba.meanDiff ?? 0, 2)} ${escapeHtml(unit)}`.trim() : `${(ba.pctMeanDiff ?? 0) >= 0 ? "+" : ""}${sf(ba.pctMeanDiff ?? 0, 2)}%`) : "---";
       corr = `<td class="text-right">${dem ? sf(dem.slope, 4) : "---"}</td><td class="text-right">${bias}</td><td class="text-right ${m.pass === m.total ? "pass" : "fail"}">${m.pass}/${m.total}</td>`;
     }
-    return `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${dot(n)} ${escapeHtml(abbreviateInstrumentName(n))}</td>
+    // Page 1's key statistics name each analyzer as its chart legend does (the header lists them in full), so the combined study's longer title still leaves the review block on page 1.
+    return `<tr class="${i % 2 === 1 ? "stripe" : ""}"><td>${dot(n)} ${escapeHtml(seriesNickname(n))}</td>
       <td class="text-right">${reg ? sf(reg.slope, 4) : "---"}</td><td class="text-right">${errStr(maxErr(n))}</td><td class="text-right ${c.pass === c.total ? "pass" : "fail"}">${c.pass}/${c.total}</td>${corr}</tr>`;
   }).join("");
   const keyStats = `<table style="font-size:8pt;margin-bottom:6px">
@@ -2164,7 +2162,7 @@ export function buildCalVerCorrelationHTML(study: Study, results: CalVerCorrelat
   const errHead = absolute ? `difference from assigned, ${escapeHtml(unit || "units")}` : "% error from assigned";
   const difHead = absolute ? `difference from ${escapeHtml(pNick)}, ${escapeHtml(unit || "units")}` : `% difference from ${escapeHtml(pNick)}`;
 
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>VeritaCheck\u00AE - Calibration Verification + Correlation - ${study.testName}</title><style>${CSS}
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>VeritaCheck\u00AE - ${CAL_VER_CORRELATION_NAME} - ${study.testName}</title><style>${CSS}
   .page-num::after { content: "Page " counter(page); }
   body { counter-reset: page; }
   </style></head><body>

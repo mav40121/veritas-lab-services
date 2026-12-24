@@ -27,6 +27,7 @@ import { isoDayUs } from "./verificationSignatures";
 import { analyteMatch } from "./veritacheckCoverage";
 import { buildStudyPdf, studyRowToClient } from "./studyPdf";
 import { computeStudyResults, notEvaluableReason } from "../client/src/lib/studyResults";
+import { CAL_VER_CORRELATION_NAME } from "@shared/studyTypeNames";
 
 type Sqlite = any;
 const sqliteOf = (): Sqlite => (db as any).$client;
@@ -50,7 +51,7 @@ const TEAL = "#01696F";
 /** The name each study type goes by in the summary (the form's names, without the document each cites). */
 export const ASSAY_STUDY_TYPE_NAME: Record<string, string> = {
   cal_ver: "Calibration Verification / Linearity",
-  cal_ver_correlation: "Calibration Verification + Correlation",
+  cal_ver_correlation: CAL_VER_CORRELATION_NAME,
   method_comparison: "Correlation / Method Comparison",
   precision: "Precision Verification",
   lot_to_lot: "Reagent Lot Verification",

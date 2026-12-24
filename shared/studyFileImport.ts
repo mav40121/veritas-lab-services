@@ -8,6 +8,8 @@
 //     (studies.file_imports, one audit_log row each). The record prints on the study PDF (fileImportLine).
 // The file itself is never sent or kept.
 
+import { CAL_VER_CORRELATION_NAME } from "./studyTypeNames";
+
 /** Every kind of import the entry form offers, one per data layout. */
 export const STUDY_IMPORT_KINDS = [
   "cal_ver", "cal_ver_correlation", "method_comparison", "qualitative", "precision", "precision_nested", "lot_to_lot",
@@ -18,7 +20,7 @@ export type StudyImportKind = typeof STUDY_IMPORT_KINDS[number];
 
 export const STUDY_IMPORT_KIND_LABEL: Record<StudyImportKind, string> = {
   cal_ver: "Calibration verification",
-  cal_ver_correlation: "Calibration verification + correlation",
+  cal_ver_correlation: CAL_VER_CORRELATION_NAME,
   method_comparison: "Correlation / Method Comparison",
   qualitative: "Qualitative or semi-quantitative agreement",
   precision: "Precision",

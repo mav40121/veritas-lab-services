@@ -1,0 +1,19 @@
+PASS  1. the study type picker offers the one name
+PASS  2. results page header lists both analyzers readable, "; " between
+PASS  1. results page names the study type the one way
+PASS  2. User Specifications lists both analyzers the same way
+PASS  2. no list reads the older name as two analyzers
+PASS  3. Excel report: About first
+PASS  3. Excel report Summary: a filter, usable on the protected sheet
+PASS  3. Excel report Data: a filter, usable on the protected sheet
+PASS  3. Excel report Calculations: a filter, usable on the protected sheet
+PASS  3. Excel report Change history: a filter, usable on the protected sheet
+PASS  2. Excel Summary lists both analyzers readable
+PASS  1. Excel Summary names the study type the one way
+PASS  1. dashboard names the study type the one way
+PASS  2. dashboard lists both analyzers readable
+PASS  M2. a real lab's form has no Load Demo Data and no "Demo Creatinine Data"
+PASS  M2. a practice lab's form has Load Demo Data
+PASS  M2. the demo lab's form has Load Demo Data
+PASS  4. no page errors
+18 passed, 0 failed

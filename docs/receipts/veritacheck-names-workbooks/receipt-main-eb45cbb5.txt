@@ -1,0 +1,10 @@
+FAIL  1. the study type picker offers the one name  :: Method Comparison: Multi-Instrument Correlation (CLSI EP09 + EP15-A3) | Calibration Verification + Correlation (CLSI EP06 + EP09)
+FAIL  results: ran to the end  :: locator.waitFor: Timeout 20000ms exceeded.
+FAIL  1. dashboard names the study type the one way  :: Calibration Verification / Linearity, Precision, Correlation / Method Comparison, Reagent Lot Verification (EP26),
+FAIL  2. dashboard lists both analyzers readable  :: Stat Alinity, Abbott Alinity c, Abbott Alinity c (S/N MU-AC10002) · 2026-12-23 · Analyst: MU
+FAIL  M2. a real lab's form has no Load Demo Data and no "Demo Creatinine Data"  :: {"n":0,"label":1}
+FAIL  M2. a practice lab's form has Load Demo Data  :: {"n":0,"label":1}
+FAIL  M2. the demo lab's form has Load Demo Data  :: {"n":0,"label":1}
+FAIL  dark: ran to the end  :: locator.waitFor: Timeout 20000ms exceeded.
+PASS  4. no page errors
+1 passed, 8 failed
