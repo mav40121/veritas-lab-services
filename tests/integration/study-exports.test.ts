@@ -319,14 +319,14 @@ async function main() {
 
     // Sign it, change something after the signature, then amend it.
     sqlite.prepare("UPDATE labs SET medical_director_email = ?, medical_director_name = 'Owner A' WHERE id = ?").run(A.email, A.labId);
-    const signed = await call("POST", `${L}/studies/${H}/finalize`, { signature: "Owner A", password: PW, decision: "accepted" }, A.token, A.labId);
+    const signed = await call("POST", `${L}/studies/${H}/finalize`, { signature: "Owner A", password: PW, decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." }, A.token, A.labId);
     const signedAt = (sqlite.prepare("SELECT finalized_at FROM studies WHERE id = ?").get(H) as any).finalized_at as string;
     const later = new Date(new Date(signedAt).getTime() + 3600_000).toISOString().replace("T", " ").slice(0, 19);
     sqlite.prepare("INSERT INTO audit_log (user_id, owner_user_id, module, action, entity_type, entity_id, entity_label, before_json, after_json, created_at) VALUES (0, ?, 'veritacheck', 'update', 'study', ?, 'Made-up later correction', ?, ?, ?)")
       .run(A.userId, String(H), JSON.stringify({ status: "pass" }), JSON.stringify({ status: "made-up later value" }), later);
     const amend = await call("POST", `${L}/studies/${H}/amend`, {}, A.token, A.labId);
     const M = Number(amend.body.id);
-    const signedM = await call("POST", `${L}/studies/${M}/finalize`, { signature: "Owner A", password: PW, decision: "accepted" }, A.token, A.labId);
+    const signedM = await call("POST", `${L}/studies/${M}/finalize`, { signature: "Owner A", password: PW, decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." }, A.token, A.labId);
     const h2 = studyChangeHistory(sqlite, H, A.labId);
     const t2 = histText(h2);
     check("7. signed: the signature with its decision, the later amendment opened and signed, and the original archived for it",

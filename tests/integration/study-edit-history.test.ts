@@ -245,7 +245,7 @@ async function main() {
     }
 
     // ── 5. A signed study refuses edits as before ──
-    const signS = await call("POST", `${L}/studies/${S}/finalize`, { signature: "Owner A", password: PW, decision: "accepted" }, A.token, A.labId);
+    const signS = await call("POST", `${L}/studies/${S}/finalize`, { signature: "Owner A", password: PW, decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." }, A.token, A.labId);
     const before5 = editRows(S).length;
     const refused = [
       await call("PUT", `${L}/studies/${S}`, calVerBody({ dataPoints: grid([[0.8, 0.9], [2.0, 2.25], [6.0, 6.3]]) }), A.token, A.labId),
@@ -327,7 +327,7 @@ async function main() {
     // Frozen at signing.
     const kId = Number(k90.body.id);
     const kBefore = sqlite.prepare("SELECT data_points, status FROM studies WHERE id = ?").get(kId) as any;
-    const kSign = await call("POST", `${L}/studies/${kId}/finalize`, { signature: "Owner A", password: PW, decision: "accepted" }, A.token, A.labId);
+    const kSign = await call("POST", `${L}/studies/${kId}/finalize`, { signature: "Owner A", password: PW, decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." }, A.token, A.labId);
     const change = await call("PUT", C, { analyte: "Urine Ketones", semiQuantWithinOnePct: 95, source: "Made-up urinalysis procedure" }, A.token, A.labId);
     const kAfter = sqlite.prepare("SELECT data_points, status, lifecycle_state FROM studies WHERE id = ?").get(kId) as any;
     const kPut = await call("PUT", `${L}/studies/${kId}`, semiBody("Urine Ketones", 0.95), A.token, A.labId);

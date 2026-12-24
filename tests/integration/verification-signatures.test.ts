@@ -208,7 +208,7 @@ async function main() {
     const r = await pkgSign(u, full(u));
     check(`5c. ${who} can't sign the package`, (codes as readonly number[]).includes(r.s) && sigCount() === 0, `${r.s} ${r.text}`);
   }
-  const pNoPw = await pkgSign(MD, { signature: "DD", decision: "accepted" }), pNoDec = await pkgSign(MD, full(MD, null)), pWrong = await pkgSign(MD, { ...full(MD), password: WRONG_PW });
+  const pNoPw = await pkgSign(MD, { signature: "DD", decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." }), pNoDec = await pkgSign(MD, full(MD, null)), pWrong = await pkgSign(MD, { ...full(MD), password: WRONG_PW });
   check("5c. the director: no password, no choice, or a wrong password signs nothing", pNoPw.s === 400 && pNoDec.s === 400 && pWrong.s === 401 && pWrong.j.error === "Password incorrect; signature not recorded" && sigCount() === 0, `${pNoPw.s} ${pNoDec.s} ${pWrong.s}`);
   const signed = await pkgSign(MD, full(MD, "accepted", { title: "Medical director" }));
   const sig1 = one("SELECT * FROM veritacheck_verification_signatures WHERE verification_id = ?", vA);
@@ -319,12 +319,12 @@ async function main() {
       handed_at: now, proof_hash: crypto.createHash("sha256").update(proof).digest("hex"), proof_expires_at: new Date(Date.now() + 120000).toISOString() });
     return proof;
   };
-  const wrongPurpose = await signStudy(HOSP, h1, { signature: HOSP.name, ssoProof: proofFor("verification_package"), decision: "accepted" });
+  const wrongPurpose = await signStudy(HOSP, h1, { signature: HOSP.name, ssoProof: proofFor("verification_package"), decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." });
   check("9c. a proof asked for a package can't sign a study", wrongPurpose.s === 401 && S(h1).lifecycle_state === "draft", `${wrongPurpose.s} ${wrongPurpose.text}`);
   const proof = proofFor("verification_study");
-  const hs = await signStudy(HOSP, h1, { signature: HOSP.name, ssoProof: proof, decision: "accepted" });
+  const hs = await signStudy(HOSP, h1, { signature: HOSP.name, ssoProof: proof, decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." });
   check("9d. a fresh hospital sign-in signs it, recorded sso with the hospital's name, as the designee", hs.s === 200 && S(h1).signed_with === "sso" && S(h1).signed_with_provider === "Example Hospital" && S(h1).finalized_capacity === "designee", `${hs.s} ${hs.text.slice(0, 200)}`);
-  const reuse = await signStudy(HOSP, h2, { signature: HOSP.name, ssoProof: proof, decision: "accepted" });
+  const reuse = await signStudy(HOSP, h2, { signature: HOSP.name, ssoProof: proof, decision: "accepted", acceptReason: "Made-up reason for the test: the director reviewed it." });
   check("9e. the same proof doesn't sign a second time", reuse.s === 401 && S(h2).lifecycle_state === "draft", `${reuse.s}`);
   const hp = await studyPage1(h1);
   check("9f. page 1 says how it was signed: with the hospital's sign-in, as the designee", /\(electronically signed\)/.test(hp) && /Signed in VeritaCheck® with Example Hospital sign-in, as a designee, Technical Supervisor \(high complexity\)\./.test(hp), hp.slice(0, 2400));
