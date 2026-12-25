@@ -1,13 +1,18 @@
-// client/src/lib/stockDepartments.ts
+// client/src/lib/labDepartments.ts (was stockDepartments.ts)
 //
 // REQ-198 (Heywood, Jasmin Santiago 2026-12-21): "can I add another department for the stock portion? so we also order
 // things for the outpatient draw room." VeritaStock's item form and "Working in" list offered a fixed set of department
 // names, so a lab that stocks a draw room had nowhere to put its items. The server has always stored the item's
 // department as text; only the screens limited it.
 //
-// The rule: a lab's departments are the built-in names plus every department its own items already use. A new one is
-// typed on an item (Department > Add a department) and is offered from then on, to everyone in that lab, for as long as
-// an item uses it. Nothing else is stored, there is no list to maintain, and one lab's names never show in another's.
+// The rule: a lab's departments are the built-in names plus every department its own records already use. A new one is
+// typed on a record (Department > Add a department) and is offered from then on, to everyone in that lab, for as long as
+// a record uses it. Nothing else is stored, there is no list to maintain, and one lab's names never show in another's.
+//
+// Michael 2026-12-25 (option 1, "labs shoudl be able to add departments as we do in other areas of the program"): the
+// same choice on VeritaComp programs, VeritaShift staffing studies and VeritaOps cost studies, each drawn by
+// client/src/components/DepartmentSelect.tsx from that module's own records. VeritaQA keeps its departments as rows of
+// their own, so its "Add a department" creates one for the lab through its existing route.
 
 /** The Department dropdown's last choice on the item form. Not a department name: it opens the box to type one. */
 export const ADD_DEPARTMENT = "__add_department__";

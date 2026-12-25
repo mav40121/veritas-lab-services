@@ -82,6 +82,8 @@ import {
   Search,
 } from "lucide-react";
 import { filterRosterEmployees, rosterDepartments } from "@shared/competencyRosterFilter";
+import { departmentChoices } from "@/lib/labDepartments";
+import { DepartmentSelect } from "@/components/DepartmentSelect";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1453,6 +1455,7 @@ function ProgramListView() {
 
       {wizardOpen && (
         <NewProgramWizard
+          programs={programs ?? []}
           onClose={() => setWizardOpen(false)}
           onCreated={(id) => {
             setWizardOpen(false);
@@ -1636,8 +1639,8 @@ function QuickCompetencyDialog({
   const [busy, setBusy] = useState(false);
   const label = type === "waived" ? "Waived competency" : "Non-technical competency";
   const newName = `${department} ${type === "waived" ? "waived testing" : "non-technical"} competency`;
-  // Departments that already have one of these come first.
-  const deptOptions = Array.from(new Set([...ofType.map(deptOf), ...DEPARTMENTS]));
+  // Departments that already have one of these come first, then the built-in names and the lab's own (Michael 2026-12-25).
+  const deptOptions = Array.from(new Set([...ofType.map(deptOf), ...departmentChoices(DEPARTMENTS, programs, department)]));
 
   async function go() {
     if (programId) {
@@ -1685,12 +1688,8 @@ function QuickCompetencyDialog({
           </p>
           <div>
             <label className="text-sm font-medium mb-1 block">Department</label>
-            <Select value={department} onValueChange={setDepartment}>
-              <SelectTrigger data-testid="quick-department"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {deptOptions.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <DepartmentSelect choices={deptOptions} value={department} onChange={setDepartment} testId="quick-department"
+              note="Continuing adds the department for everyone in your lab." />
           </div>
           {inDept.length > 1 && (
             <div>
@@ -1703,7 +1702,7 @@ function QuickCompetencyDialog({
               </Select>
             </div>
           )}
-          {inDept.length === 0 && (
+          {department && inDept.length === 0 && (
             <p className="text-xs text-muted-foreground" data-testid="quick-will-create">
               {department} has no {type === "waived" ? "waived" : "non-technical"} competency yet. Continue sets up "{newName}" and opens the form.
             </p>
@@ -1741,7 +1740,7 @@ function QuickCompetencyDialog({
           )}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button onClick={go} disabled={busy || (type === "nontechnical" && inDept.length === 0 && checklistBlank)} data-testid="quick-continue">{busy ? "Setting up..." : "Continue"}</Button>
+            <Button onClick={go} disabled={busy || !department.trim() || (type === "nontechnical" && inDept.length === 0 && checklistBlank)} data-testid="quick-continue">{busy ? "Setting up..." : "Continue"}</Button>
           </div>
         </div>
       </DialogContent>
@@ -1777,7 +1776,8 @@ function NewHireEvaluationDialog({
   const newName = `${jobTitle.trim()} new-hire evaluation`;
   const nameTaken = isNew && jobTitle.trim() !== "" && evaluations.some(p => p.name.trim().toLowerCase() === newName.toLowerCase());
   const checklistBlank = checklist.length === 0 || checklist.some(it => !it.description.trim());
-  const canContinue = !busy && (!isNew || (jobTitle.trim() !== "" && !nameTaken && !checklistBlank));
+  const canContinue = !busy && (!isNew || (jobTitle.trim() !== "" && department.trim() !== "" && !nameTaken && !checklistBlank));
+  const deptChoices = useMemo(() => departmentChoices(DEPARTMENTS, programs, department), [programs, department]);
 
   async function go() {
     if (!isNew) {
@@ -1834,12 +1834,8 @@ function NewHireEvaluationDialog({
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Department</label>
-                  <Select value={department} onValueChange={setDepartment}>
-                    <SelectTrigger data-testid="evaluation-department"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {DEPARTMENTS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <DepartmentSelect choices={deptChoices} value={department} onChange={setDepartment} testId="evaluation-department"
+                    note="Continuing adds the department for everyone in your lab." />
                 </div>
               </div>
               {nameTaken && <p className="text-xs text-destructive">"{newName}" is already set up. Pick it from the list instead.</p>}
@@ -1997,12 +1993,13 @@ function DeleteConfirmDialog({ name, recordCount, quizCount, onDelete }: { name:
 
 // ── New Program Wizard ──────────────────────────────────────────────────
 
-function NewProgramWizard({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
+function NewProgramWizard({ programs, onClose, onCreated }: { programs: Program[]; onClose: () => void; onCreated: (id: number) => void }) {
   const { user } = useAuth();
   const activeLabId = useActiveLabId();
   const [step, setStep] = useState(1);
   const [name, setName] = useState("");
   const [department, setDepartment] = useState("Chemistry");
+  const deptChoices = useMemo(() => departmentChoices(DEPARTMENTS, programs, department), [programs, department]);
   const [type, setType] = useState<"technical" | "waived" | "nontechnical">("technical");
   const [mapId, setMapId] = useState<number | null>(null);
   const [methodGroups, setMethodGroups] = useState<{ name: string; instruments: string[]; analytes: string[] }[]>([]);
@@ -2104,12 +2101,8 @@ function NewProgramWizard({ onClose, onCreated }: { onClose: () => void; onCreat
             </div>
             <div>
               <label className="text-sm font-medium mb-1 block">Department</label>
-              <Select value={department} onValueChange={setDepartment}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {DEPARTMENTS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <DepartmentSelect choices={deptChoices} value={department} onChange={setDepartment} testId="program-department"
+                note="Creating this program adds the department for everyone in your lab." />
             </div>
             <div>
               <label className="text-sm font-medium mb-1 block">Competency Type</label>
@@ -2146,7 +2139,7 @@ function NewProgramWizard({ onClose, onCreated }: { onClose: () => void; onCreat
             )}
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-              <Button size="sm" disabled={!name.trim()} onClick={() => setStep(2)}>
+              <Button size="sm" disabled={!name.trim() || !department.trim()} onClick={() => setStep(2)}>
                 {totalSteps === 2 && type === "waived" ? "Create Program" : "Next"}
                 <ChevronRight className="h-3.5 w-3.5 ml-1" />
               </Button>

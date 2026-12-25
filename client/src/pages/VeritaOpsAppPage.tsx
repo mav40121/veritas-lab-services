@@ -13,6 +13,8 @@ import { downloadPdfToken } from "@/lib/utils";
 import { authHeaders } from "@/lib/auth";
 import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { ModuleHowToCard } from "@/components/ModuleHowToCard";
+import { departmentChoices } from "@/lib/labDepartments";
+import { DepartmentSelect } from "@/components/DepartmentSelect";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -163,14 +165,18 @@ function fmtInt(n: number | null | undefined): string {
 }
 
 function StudyDialog({
-  open, onClose, onSave, editStudy,
+  open, onClose, onSave, editStudy, studies,
 }: {
   open: boolean;
   onClose: () => void;
   onSave: (data: Partial<CprtStudy>) => void;
   editStudy: CprtStudy | null;
+  /** The lab's studies, whose departments are offered after the built-in ones (Michael 2026-12-25). */
+  studies: CprtStudy[];
 }) {
   const [form, setForm] = useState<Partial<CprtStudy>>({});
+  const department = form.department ?? "Core Lab";
+  const deptChoices = useMemo(() => departmentChoices(DEPARTMENTS, studies, department), [studies, department]);
   // v1.4 template picker only shown when creating new, not editing.
   const [archetype, setArchetype] = useState<ArchetypeKey>("custom");
 
@@ -276,8 +282,8 @@ function StudyDialog({
   );
 
   const handleSubmit = () => {
-    if (!form.test_name?.trim()) return;
-    onSave(form);
+    if (!form.test_name?.trim() || !department.trim()) return;
+    onSave({ ...form, department });
   };
 
   return (
@@ -323,13 +329,8 @@ function StudyDialog({
               </div>
               <div className="space-y-1.5">
                 <Label>Department</Label>
-                <select
-                  className="border rounded-md h-9 px-2 text-sm w-full bg-background"
-                  value={form.department ?? "Core Lab"}
-                  onChange={(e) => setField("department", e.target.value)}
-                >
-                  {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
+                <DepartmentSelect native choices={deptChoices} value={department} onChange={(d) => setField("department", d)} testId="cprt-department"
+                  note="Saving this study adds the department for everyone in your lab." />
               </div>
               <div className="space-y-1.5 col-span-2">
                 <Label>Annual volume (tests/year)</Label>
@@ -460,7 +461,7 @@ function StudyDialog({
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button disabled={!form.test_name?.trim()} onClick={handleSubmit} style={{ backgroundColor: "#01696F" }}>
+            <Button disabled={!form.test_name?.trim() || !department.trim()} onClick={handleSubmit} style={{ backgroundColor: "#01696F" }} data-testid="cprt-save">
               {editStudy ? "Save Changes" : "Create Study"}
             </Button>
           </div>
@@ -923,6 +924,7 @@ export default function VeritaOpsAppPage() {
         onClose={() => { setShowForm(false); setEditStudy(null); }}
         onSave={handleSave}
         editStudy={editStudy}
+        studies={studies}
       />
 
       <ComparisonDialog

@@ -1,6 +1,6 @@
 // scripts/verify-stock-departments.mts
 //
-// REQ-198 (Heywood, 2026-12-21): a lab adds its own department in VeritaStock. client/src/lib/stockDepartments.ts is the rule.
+// REQ-198 (Heywood, 2026-12-21): a lab adds its own department in VeritaStock. client/src/lib/labDepartments.ts is the rule.
 // Pins:
 //   1. with no department of its own, a lab is offered exactly the built-in names, in their order;
 //   2. a department an item uses is offered after them, A to Z, once, whatever the capitals or spaces;
@@ -9,7 +9,7 @@
 //   5. blank and null never become a department, and the "Add a department" choice is never one either.
 // The items below are test fixtures in this script only; nothing is read from or written to any lab.
 // Run: npx tsx scripts/verify-stock-departments.mts
-import { ADD_DEPARTMENT, DEPARTMENT_MAX, departmentChoices, resolveDepartment } from "../client/src/lib/stockDepartments";
+import { ADD_DEPARTMENT, DEPARTMENT_MAX, departmentChoices, resolveDepartment } from "../client/src/lib/labDepartments";
 
 let failures = 0;
 const check = (name: string, got: unknown, want: unknown) => {
