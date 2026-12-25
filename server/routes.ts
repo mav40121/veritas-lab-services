@@ -350,6 +350,7 @@ import { openFindingsAcrossLabs } from "./systemFindings";
 import { registerCrossLabRoutes } from "./crossLabMenu";
 import { registerApiKeyRoutes } from "./apiKeys";
 import { registerCertificateReminderScheduleRoutes, rescheduleCertificate } from "./certificateReminderSchedule";
+import { cms209LayoutForLab, registerCms209LayoutRoutes } from "./cms209Layout";
 import { registerApiV1Routes } from "./apiV1";
 import { apiOriginsOf, registerQcApiResultRoutes } from "./apiQcResults";
 import { ptSummaryForLab } from "./ptSummary";
@@ -32418,6 +32419,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // same plan allowlist as the roll-up above. A key opens nothing else, and a sign-in session opens nothing under /api/v1/.
   registerApiKeyRoutes(app, { authMiddleware, sqlite: () => (db as any).$client, planOk: readinessPlanOk });
   registerCertificateReminderScheduleRoutes(app, { authMiddleware, labScopeMiddleware, sqlite: () => (db as any).$client, adminSecret: () => process.env.ADMIN_SECRET });
+  registerCms209LayoutRoutes(app, { sqlite: () => (db as any).$client, adminSecret: () => process.env.ADMIN_SECRET });
   registerApiV1Routes(app, { sqlite: () => (db as any).$client, planOk: readinessPlanOk });
 
   // Roll-up groups, Phase 1 (Michael 2026-11-16; server/rollupGroups.ts): named groups of labs the command center above is
@@ -33628,6 +33630,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         employees: expandEntireLabRoles(employeesWithRoles, getLabSpecialtyNumbers(lab.id)),
         specialties: CMS_SPECIALTIES,
         medicalDirectorName: labMd209?.medical_director_name || null,
+        layout: cms209LayoutForLab((db as any).$client, tier2LabId), // the lab's organization's layout (server/cms209Layout.ts)
       }, licenseCtxFromReq(req));
       const date = labToday();
       const filename = `CMS_209_${lab.clia_number}_${date}.pdf`;
@@ -33656,6 +33659,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         employees: expandEntireLabRoles(employeesWithRoles, getLabSpecialtyNumbers(lab.id)),
         specialties: CMS_SPECIALTIES,
         medicalDirectorName: labMd209?.medical_director_name || null,
+        layout: cms209LayoutForLab((db as any).$client, lab.tier2_lab_id), // the lab's organization's layout (server/cms209Layout.ts)
       }, licenseCtxFromReq(req));
       const date = labToday();
       const filename = `CMS_209_${lab.clia_number}_${date}.pdf`;

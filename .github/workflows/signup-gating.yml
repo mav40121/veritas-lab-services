@@ -147,6 +147,11 @@ jobs:
         # laboratory director; the readiness banner names a second director and anyone who left with no date; every field the fill
         # writes is on the official template (row 7's GS box is "CG1 row7").
         run: npm run test:cms209-roster
+      - name: Run CMS 209 layout per organization integration test
+        # Michael 2026-12-24 ("match their 209 to the email layout", Lifepoint Health): an organization set to per_position prints one line
+        # per CLIA position (#2095); a lab in another organization or in none prints one line per person (#2097), line for line as before;
+        # the admin route is x-admin-secret only, a dry run unless told, audited as user 0.
+        run: npm run test:cms209-org-layout
       - name: Run Staff own competency data integration test
         # Michael 2026-11-05 (Cathy Thornton, RFGH): a Staff login enters the factual data on their OWN record. The observer, Pass, N/A, Acceptable and
         # Element 4 stay as stored whatever is sent; another person, another lab, a signed item and a locked record are out of reach; a lapsed lab takes no
