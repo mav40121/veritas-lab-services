@@ -34,7 +34,7 @@ import {
   Search, X,
 } from "lucide-react";
 import { stockSearchMatcher } from "@/lib/stockSearch";
-import { ADD_DEPARTMENT, DEPARTMENT_MAX, departmentChoices, resolveDepartment } from "@/lib/stockDepartments";
+import { ADD_DEPARTMENT, DEPARTMENT_MAX, departmentChoices, resolveDepartment } from "@/lib/labDepartments";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import InventoryCountWorkflow, { type CountItem } from "@/components/InventoryCountWorkflow";
 import { useToast } from "@/hooks/use-toast";

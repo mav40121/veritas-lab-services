@@ -8,6 +8,8 @@ import { useActiveLabId } from "@/hooks/useActiveLabId";
 import { useMemberships } from "@/hooks/useMemberships";
 import { pickCurrentMembership } from "@/lib/currentLab";
 import { staffingGridFte } from "@shared/operationsForecast";
+import { departmentChoices } from "@/lib/labDepartments";
+import { DepartmentSelect } from "@/components/DepartmentSelect";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -80,6 +82,8 @@ function StudyListView({ studies, onSelect, onCreate, onDelete, readOnly }: {
   const [dept, setDept] = useState("Core Lab");
   const [startDate, setStartDate] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<StaffingStudy | null>(null);
+  // The built-in departments, then the ones this lab's studies already use (Michael 2026-12-25).
+  const deptChoices = useMemo(() => departmentChoices(DEPARTMENTS, studies, dept), [studies, dept]);
 
   return (
     <div>
@@ -134,10 +138,8 @@ function StudyListView({ studies, onSelect, onCreate, onDelete, readOnly }: {
             </div>
             <div className="space-y-1.5">
               <Label>Department</Label>
-              <Select value={dept} onValueChange={setDept}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{DEPARTMENTS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
-              </Select>
+              <DepartmentSelect choices={deptChoices} value={dept} onChange={setDept} testId="study-department"
+                note="Creating this study adds the department for everyone in your lab." />
             </div>
             <div className="space-y-1.5">
               <Label>Start Date</Label>
@@ -145,7 +147,7 @@ function StudyListView({ studies, onSelect, onCreate, onDelete, readOnly }: {
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
-              <Button disabled={!name.trim()} onClick={() => { onCreate(name, dept, startDate); setShowCreate(false); setName(""); }} style={{ backgroundColor: "#01696F" }}>Create</Button>
+              <Button disabled={!name.trim() || !dept.trim()} onClick={() => { onCreate(name, dept, startDate); setShowCreate(false); setName(""); }} style={{ backgroundColor: "#01696F" }} data-testid="study-create">Create</Button>
             </div>
           </div>
         </DialogContent>

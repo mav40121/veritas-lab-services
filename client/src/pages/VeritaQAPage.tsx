@@ -9,6 +9,8 @@ import { authHeaders } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ADD_DEPARTMENT, DEPARTMENT_MAX, resolveDepartment } from "@/lib/labDepartments";
+import { ADD_DEPARTMENT_LABEL } from "@/components/DepartmentSelect";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -1016,6 +1018,45 @@ function VeritaQAForLab() {
   const [year, setYear] = useState<number>(new Date().getFullYear());
   const [entryMonth, setEntryMonth] = useState<number>(new Date().getMonth() + 1);
 
+  // "Add a department..." in the department picker (Michael 2026-12-25): null while picking, else the name being typed.
+  // A department here is a row of its own, so Add creates it for this laboratory through POST .../departments.
+  const [newDeptName, setNewDeptName] = useState<string | null>(null);
+  const [addingDept, setAddingDept] = useState(false);
+
+  async function addDepartment() {
+    const name = resolveDepartment(newDeptName, []);
+    if (!name || addingDept) return;
+    // A name already in the list, in any capitals, is that department, never a second one.
+    const existing = departments.find((d) => d.name.replace(/\s+/g, " ").trim().toLowerCase() === name.toLowerCase());
+    if (existing) {
+      setSelectedDeptId(String(existing.id));
+      setNewDeptName(null);
+      toast({ title: `${existing.name} is already a department`, description: "It is selected." });
+      return;
+    }
+    setAddingDept(true);
+    try {
+      const res = await fetch(`${API_BASE}${qaBase}/departments`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ name, sort_order: Math.max(0, ...departments.map((d) => Number(d.sort_order) || 0)) + 1 }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body?.id) {
+        toast({ title: "Could not add the department", description: body?.error || body?.message, variant: "destructive" });
+        return;
+      }
+      await loadDepartments();
+      setSelectedDeptId(String(body.id));
+      setNewDeptName(null);
+      toast({ title: `${name} added`, description: "Add its metrics with Add Metric." });
+    } catch {
+      toast({ title: "Could not add the department", variant: "destructive" });
+    } finally {
+      setAddingDept(false);
+    }
+  }
+
   // Entry form state (batch editing)
   const [entryValues, setEntryValues] = useState<Record<number, EntryForm>>({});
   const [saving, setSaving] = useState(false);
@@ -1605,17 +1646,38 @@ function VeritaQAForLab() {
           <p className="text-sm text-muted-foreground mt-1">Department quality metrics and performance improvement tracking</p>
         </div>
         <div className="flex gap-2 items-center flex-wrap">
-          <Select value={selectedDeptId} onValueChange={setSelectedDeptId}>
-            <SelectTrigger className="w-[240px]" data-testid="qa-department-select">
-              <SelectValue placeholder="Select department" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_DEPARTMENTS}>All departments</SelectItem>
-              {departments.map(d => (
-                <SelectItem key={d.id} value={String(d.id)}>{deptName(d.id)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {newDeptName === null ? (
+            <Select value={selectedDeptId} onValueChange={(v) => (v === ADD_DEPARTMENT ? setNewDeptName("") : setSelectedDeptId(v))}>
+              <SelectTrigger className="w-[240px]" data-testid="qa-department-select">
+                <SelectValue placeholder="Select department" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_DEPARTMENTS}>All departments</SelectItem>
+                {departments.map(d => (
+                  <SelectItem key={d.id} value={String(d.id)}>{deptName(d.id)}</SelectItem>
+                ))}
+                {!readOnly && <SelectItem value={ADD_DEPARTMENT} data-testid="qa-department-add">{ADD_DEPARTMENT_LABEL}</SelectItem>}
+              </SelectContent>
+            </Select>
+          ) : (
+            <div className="flex items-center gap-2" data-testid="qa-new-department-row">
+              <Input
+                autoFocus
+                className="w-[200px]"
+                value={newDeptName}
+                onChange={(e) => setNewDeptName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") addDepartment(); if (e.key === "Escape") setNewDeptName(null); }}
+                maxLength={DEPARTMENT_MAX}
+                placeholder="New department name"
+                aria-label="New department name"
+                data-testid="qa-new-department"
+              />
+              <Button size="sm" onClick={addDepartment} disabled={!newDeptName.trim() || addingDept} style={{ backgroundColor: "#01696F" }} data-testid="qa-new-department-save">
+                {addingDept ? "Adding..." : "Add"}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setNewDeptName(null)} data-testid="qa-new-department-cancel">Cancel</Button>
+            </div>
+          )}
           <Select value={String(year)} onValueChange={v => setYear(parseInt(v))}>
             <SelectTrigger className="w-[100px]">
               <SelectValue />
