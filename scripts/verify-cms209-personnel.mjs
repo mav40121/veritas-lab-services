@@ -148,6 +148,48 @@ const kGaps = cms209RosterGaps([], K.leftNoDate);
 ok("K5: the gap names them, their positions, and what to add", kGaps.length === 1 && kGaps[0].kind === "left_no_date" && kGaps[0].role === "GS, TP" && /add the date they left/.test(kGaps[0].reason), JSON.stringify(kGaps));
 ok("K6: a status other than active or terminated stays off, as before", !K.listed.some(e => e.id === 7));
 
+// P: the per_position layout (an organization set to it, server/cms209Layout.ts; Lifepoint Health, Michael 2026-12-24:
+// "match their 209 to the email layout"). #2095's cases from d463d8b1, unchanged: one line per CLIA position in the form's
+// column order (LD, CC, TC ascending, TS ascending, GS, TP, CT/GS, CT), the name on the first line only, M or H on every line.
+// The per_person cases above call buildEmployeeRows with no layout, which is the default every other lab prints.
+const pos = (p) => buildEmployeeRows(p, "per_position").map(code);
+same("P-F1: director's eight positions, eight lines, column order, name once, H on each",
+  pos(person("Ardent", "Paul", "H", [R("CT_GS"), R("TS", 16), R("GS"), R("TS", 13), R("CC"), R("TS", 15), R("LD"), R("TS", 14)])),
+  ["LD|H|Ardent, Paul", "CC|H|", "TS13|H|", "TS14|H|", "TS15|H|", "TS16|H|", "GS|H|", "CT/GS|H|"]);
+same("P-F2: a cytotechnologist is one CT line", pos(person("Birch", "Nora", "H", [R("CT")])), ["CT|H|Birch, Nora"]);
+same("P-F3: TC 7, TC 8 and TS 8 are three lines (TC and TS on the same specialty are two), then GS, then TP",
+  pos(person("Crane", "Lena", "H", [R("TP"), R("TS", 8), R("GS"), R("TC", 8), R("TC", 7)])),
+  ["TC7|H|Crane, Lena", "TC8|H|", "TS8|H|", "GS|H|", "TP|H|"]);
+same("P-G1: TC 9 and TS 9, GS and TP are four lines", pos(person("Dale", "Iris", "H", [R("TC", 9), R("TS", 9), R("GS"), R("TP")])),
+  ["TC9|H|Dale, Iris", "TS9|H|", "GS|H|", "TP|H|"]);
+same("P-G1b: the form's own example: TC 8 then TS 1 (column order)", pos(person("Smith", "John", "H", [R("TC", 8), R("TS", 1)])),
+  ["TC8|H|Smith, John", "TS1|H|"]);
+same("P-G2: testing personnel only is one line", pos(person("Ennis", "Kay", "H", [R("TP")])), ["TP|H|Ennis, Kay"]);
+same("P-G3: a moderate-only TC in two specialties prints M on both lines", pos(person("Frost", "Vida", "M", [R("TC", 4), R("TC", 3)])),
+  ["TC3|M|Frost, Vida", "TC4|M|"]);
+same("P-G4: a nurse doing moderate testing is one TP line, M", pos(person("Gale", "Hope", "M", [R("TP")])), ["TP|M|Gale, Hope"]);
+same("P-H1: a duplicated stored role prints once", pos(person("Hale", "Ian", "H", [R("TS", 7), R("TS", 7), R("TP"), R("TP")])), ["TS7|H|Hale, Ian", "TP|H|"]);
+same("P-H2: a TC with no specialty yet keeps one blank line with the name", pos(person("Ives", "Jo", "H", [R("TC")])), ["-|H|Ives, Jo"]);
+same("P-H3: no CLIA position, no line", pos(person("Jory", "Max", "H", [])), []);
+same("P-H4: CT/GS before CT", pos(person("Kemp", "Ada", "H", [R("CT"), R("CT_GS")])), ["CT/GS|H|Kemp, Ada", "CT|H|"]);
+same("P-H5: LD, CC, GS and TP are four lines", pos(person("Lark", "Uma", "H", [R("LD"), R("CC"), R("GS"), R("TP")])), ["LD|H|Lark, Uma", "CC|H|", "GS|H|", "TP|H|"]);
+const PI = cms209Model({ layout: "per_position", medicalDirectorName: "", employees: [person("Zeal", "Ty", "M", [R("TP")]), person("Ardent", "Paul", "H", [R("LD"), R("CC"), R("TS", 13)])] });
+same("P-I1: the whole model: director first, every position on its own line", PI.blocks.map(b => b.map(code)), [["LD|H|Ardent, Paul", "CC|H|", "TS13|H|"], ["TP|M|Zeal, Ty"]]);
+const PI2 = cms209Model({ layout: "per_position", medicalDirectorName: "Quinn Oduya", employees: [person("Zeal", "Ty", "M", [R("TP")])] });
+same("P-I2: a designated director not on the roster is one LD line with M or H blank", PI2.blocks[0].map(code), ["LD||Quinn Oduya"]);
+const PJ = cms209Model({ layout: "per_position", medicalDirectorName: "Ben Moss", employees: twoLd });
+same("P-J1: one director: the designated director keeps LD and leads; the other's LD line is gone, the rest stays",
+  PJ.blocks.map(b => b.map(code)), [["LD|H|Moss, Ben", "TP|H|"], ["TS7|H|Lowe, Amy"]]);
+// Q: the layout argument. No layout, an unknown one and "per_person" all print the default.
+const crane = person("Crane", "Lena", "H", [R("TP"), R("TS", 8), R("GS"), R("TC", 8), R("TC", 7)]);
+same("Q1: no layout is per_person", lines(crane), ["TC7+GS+TP|H|Crane, Lena", "TC8+TS8|H|"]);
+same("Q2: \"per_person\" is per_person", buildEmployeeRows(crane, "per_person").map(code), ["TC7+GS+TP|H|Crane, Lena", "TC8+TS8|H|"]);
+same("Q3: cms209Model with no layout is per_person", cms209Model({ employees: [crane] }).blocks.map(b => b.map(code)), [["TC7+GS+TP|H|Crane, Lena", "TC8+TS8|H|"]]);
+const { storedCms209Layout, cleanCms209Layout } = await import("../shared/cms209Layout.ts");
+ok("Q4: a stored NULL, '' or anything but 'per_position' reads per_person", [null, undefined, "", "PER_POSITION", "per person", 1].every((v) => storedCms209Layout(v) === "per_person") && storedCms209Layout("per_position") === "per_position");
+ok("Q5: the admin route takes per_position, per_person or null, and refuses anything else",
+  cleanCms209Layout("per_position").ok && cleanCms209Layout("per_person").ok && cleanCms209Layout(null).ok && !cleanCms209Layout("").ok && !cleanCms209Layout("x").ok && !cleanCms209Layout(undefined).ok);
+
 // L: every field the fill writes is on the official template, for all 14 lines (row 7's GS box is "CG1 row7" there).
 const { cms209RowFields, CMS209_ROWS_PER_SHEET } = await import("../server/pdfReport.ts");
 const { PDFDocument } = await import("pdf-lib");

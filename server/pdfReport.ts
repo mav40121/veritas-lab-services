@@ -12,6 +12,7 @@ import { competencyAttestationText } from "@shared/delegationCompetencyAttestati
 import { stampPdfAuthor } from "./pdfMeta";
 import { labLocalDate, labToday } from "./dateLocal";
 import { CMS209_POSITIONS, cms209NameTokens, withOneDirector } from "./cms209Roles";
+import type { Cms209Layout } from "@shared/cms209Layout";
 import type { Study } from "@shared/schema";
 import { isQuizImage } from "@shared/quizImages";
 import { shownOptions } from "@shared/quizOptions";
@@ -6822,6 +6823,10 @@ interface CMS209Input {
   }[];
   specialties: Record<number, string>;
   medicalDirectorName?: string | null;
+  // How lines are laid out (server/cms209Layout.ts cms209LayoutForLab, from the lab's organization): "per_person" (the
+  // default, and every lab with no organization or whose organization chose nothing) or "per_position" (Lifepoint Health,
+  // Michael 2026-12-24: "match their 209 to the email layout").
+  layout?: Cms209Layout;
 }
 
 function buildCMS209HTML(input: CMS209Input): string {
@@ -7032,10 +7037,15 @@ function buildCMS209HTML(input: CMS209Input): string {
   </body></html>`;
 }
 
-// One printed line. A person gets one line (Michael 2026-12-24: "I have inspected hundreds of these and have never received
-// them in this format", after the 12/23 one-line-per-position layout). Lines are added only for each TC/TS specialty, as the
-// form's own example shows (John Smith: TC 8 on one line, TS 1 on the next); a TC and a TS on the same specialty share a line.
-// The name and every other position box ride the person's first line; M or H prints on every line.
+// One printed line. Two layouts, chosen per organization (server/cms209Layout.ts):
+//   - per_person, the default: a person gets one line (Michael 2026-12-24: "I have inspected hundreds of these and have never
+//     received them in this format", after the 12/23 one-line-per-position layout). Lines are added only for each TC/TS
+//     specialty, as the form's own example shows (John Smith: TC 8 on one line, TS 1 on the next); a TC and a TS on the same
+//     specialty share a line. The name and every other position box ride the person's first line.
+//   - per_position (an organization's setting; Lifepoint Health, Michael 2026-12-24: "match their 209 to the email layout";
+//     FORM CMS-209 (09/2025) item 4: "Use a separate line for personnel holding more than one CLIA position"): each line
+//     holds exactly one CLIA position, a TC or TS one line per specialty, the name on the person's first line only.
+// M or H prints on every line in both.
 interface CMS209Row { name: string; ld: boolean; cc: boolean; tc: string; ts: string; gs: boolean; tp: boolean; ctGs: boolean; ct: boolean; mh: string; }
 
 const CMS209_CLIA_ROLES = CMS209_POSITIONS;
@@ -7044,11 +7054,44 @@ function cms209FmtName(e: { last_name: string; first_name: string; middle_initia
   return `${e.last_name}, ${e.first_name}${e.middle_initial ? " " + e.middle_initial : ""}`;
 }
 
-// One employee's lines: a single line, unless they hold TC/TS specialties, in which case one line per specialty number
-// (ascending), TC and TS on the same number on the same line, the name and the LD, CC, GS, TP, CT/GS and CT boxes on the
-// first line. M or H is the person's highest level of qualification (item 4: "Indicate each individual's highest level of
-// qualification"), on each of their lines.
-export function buildEmployeeRows(emp: CMS209Input["employees"][number]): CMS209Row[] {
+// One employee's lines in the given layout (per_person when none is given). M or H is the person's highest level of
+// qualification (item 4: "Indicate each individual's highest level of qualification"), on each of their lines.
+export function buildEmployeeRows(emp: CMS209Input["employees"][number], layout: Cms209Layout = "per_person"): CMS209Row[] {
+  return layout === "per_position" ? buildEmployeeRowsPerPosition(emp) : buildEmployeeRowsPerPerson(emp);
+}
+
+// per_position (#2095, d463d8b1, unchanged): one line per position, in the form's column order: LD, CC, each TC (specialty
+// ascending), each TS (ascending), GS, TP, CT/GS, CT. A TC and a TS on the same specialty are two lines.
+function buildEmployeeRowsPerPosition(emp: CMS209Input["employees"][number]): CMS209Row[] {
+  const empRoles = emp.roles || [];
+  const roleSet = new Set(empRoles.map(r => r.role));
+  // Appears on the 209 only if the director assigned a CLIA position (as per_person).
+  if (!CMS209_CLIA_ROLES.some(role => roleSet.has(role))) return [];
+  const specsOf = (role: string) => Array.from(new Set(empRoles.filter(r => r.role === role && r.specialty_number).map(r => r.specialty_number!))).sort((a, b) => a - b);
+  const name = cms209FmtName(emp);
+  const mh = emp.highest_complexity === "M" ? "M" : "H";
+  const blank: CMS209Row = { name: "", ld: false, cc: false, tc: "", ts: "", gs: false, tp: false, ctGs: false, ct: false, mh };
+  const lines: CMS209Row[] = [];
+  if (roleSet.has("LD")) lines.push({ ...blank, ld: true });
+  if (roleSet.has("CC")) lines.push({ ...blank, cc: true });
+  for (const s of specsOf("TC")) lines.push({ ...blank, tc: String(s) });
+  for (const s of specsOf("TS")) lines.push({ ...blank, ts: String(s) });
+  if (roleSet.has("GS")) lines.push({ ...blank, gs: true });
+  // TP only when the TP position is assigned, never from performs_testing (as per_person; fixed 2026-10-03).
+  if (roleSet.has("TP")) lines.push({ ...blank, tp: true });
+  if (roleSet.has("CT_GS")) lines.push({ ...blank, ctGs: true });
+  if (roleSet.has("CT")) lines.push({ ...blank, ct: true });
+  // A person whose only positions are a TC or TS with no specialty yet still gets their line, blank, and the readiness
+  // banner names the missing number (cms209Gaps).
+  if (!lines.length) lines.push({ ...blank });
+  lines[0] = { ...lines[0], name };
+  return lines;
+}
+
+// per_person (#2097, 3874b285): a single line, unless they hold TC/TS specialties, in which case one line per specialty
+// number (ascending), TC and TS on the same number on the same line, the name and the LD, CC, GS, TP, CT/GS and CT boxes on
+// the first line.
+function buildEmployeeRowsPerPerson(emp: CMS209Input["employees"][number]): CMS209Row[] {
   const empRoles = emp.roles || [];
   const roleSet = new Set(empRoles.map(r => r.role));
   // Appears on the 209 only if the director assigned a CLIA position. Dropped the
@@ -7084,7 +7127,7 @@ function buildCMS209Blocks(input: CMS209Input): CMS209Row[][] {
   const emps = [...(input.employees || [])];
   const isLD = (e: CMS209Input["employees"][number]) => (e.roles || []).some(r => r.role === "LD");
   emps.sort((a, b) => (isLD(a) === isLD(b) ? 0 : isLD(a) ? -1 : 1));
-  return emps.map(buildEmployeeRows).filter(b => b.length > 0);
+  return emps.map((e) => buildEmployeeRows(e, input.layout ?? "per_person")).filter(b => b.length > 0);
 }
 
 // The designated medical director ALWAYS carries the LD designation on the 209.
