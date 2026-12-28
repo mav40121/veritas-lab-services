@@ -109,6 +109,17 @@ jobs:
         # the face page attached and no signature in VeritaAssure; safe to rerun; no read-and-sign and no email; reminders
         # held to a start date; a past-due document stays overdue, not expired; the real load script runs against the routes.
         run: npm run test:veritadc-bulk-load
+      - name: Verify the PolicyStat approval count and title rules
+        # Michael 2026-12-28, option 1: an approval count is the Approval Signatures table's rows, never a page footer's
+        # date; a title the export cut off is read from the page footer (shared/policyStatText.ts). Made-up text only.
+        run: npx tsx scripts/verify-policystat-text.mts
+      - name: Install pdftotext for the PolicyStat load script test
+        run: command -v pdftotext || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
+      - name: Run VeritaDC carried-over correction integration test
+        # Michael 2026-12-28, option 1: correct a carried-over document's approval count and cut-off title through an
+        # admin route (one transaction, one audit row, refuses another lab, a lab's own document, values changed since),
+        # and the PolicyStat load script's --correct mode against the routes.
+        run: npm run test:veritadc-carried-correction
       - name: Run VeritaDC document types integration test
         # Q154 (2026-11-03): per-lab rule per type (periodic review, read-and-sign, default interval), applied at upload,
         # approval/re-certify and type change; a no-read-and-sign type can't be assigned and leaves the staff list.
