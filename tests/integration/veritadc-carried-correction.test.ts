@@ -128,7 +128,7 @@ async function main() {
   // ── B. refusals ──
   const good = (over: Record<string, unknown> = {}) => ({
     labId: A.labId, expectedLabName: A.labName, documentId: d1Id, docNumber: "90000001",
-    expect: { approvalRows: 5, title: CUT }, set: { approvalRows: 4, title: FULL },
+    expect: { approvalRows: 5, title: CUT, titleAsExported: CUT }, set: { approvalRows: 4, title: FULL, titleAsExported: FULL },
     correctedBy: "Made Up Corrector", go: "made-up go for the test", batch: "made-up-batch", ...over,
   });
   const post = (b: unknown, h = admin) => call("POST", "/api/admin/veritadc/bulk-load/correct", b, h);
@@ -142,33 +142,38 @@ async function main() {
   check("B4. the wrong lab name: 409 LAB_MISMATCH", wrongName.status === 409 && wrongName.body.code === "LAB_MISMATCH" && unchanged());
   const otherLab = await post(good({ documentId: bId, docNumber: "90000009" }));
   check("B5. a document in another lab: 409 WRONG_LAB, and it is unchanged", otherLab.status === 409 && otherLab.body.code === "WRONG_LAB" && docRow(bId).approval_rows === 5);
-  const notCarried = await post(good({ documentId: own, docNumber: "LAB 1", expect: { approvalRows: 0, title: "Made-up Lab Policy" } }));
+  const notCarried = await post(good({ documentId: own, docNumber: "LAB 1", expect: { approvalRows: 0, title: "Made-up Lab Policy", titleAsExported: "" } }));
   check("B6. a document the lab added itself: 409 NOT_CARRIED", notCarried.status === 409 && notCarried.body.code === "NOT_CARRIED" && docRow(own).title === "Made-up Lab Policy");
   const wrongNumber = await post(good({ docNumber: "90000002" }));
   check("B7. the wrong number: 409 NUMBER_MISMATCH", wrongNumber.status === 409 && wrongNumber.body.code === "NUMBER_MISMATCH" && unchanged());
-  const changed = await post(good({ expect: { approvalRows: 5, title: "A title the lab typed" } }));
+  const changed = await post(good({ expect: { approvalRows: 5, title: "A title the lab typed", titleAsExported: CUT } }));
   check("B8. values changed since they were read: 409 CHANGED_SINCE, nothing written", changed.status === 409 && changed.body.code === "CHANGED_SINCE" && unchanged());
   const badTitle = await post(good({ set: { title: "Made-up Assay\uFFFD Panel" } }));
   check("B9. a title with an unreadable character is refused", badTitle.status === 400 && (badTitle.body.problems || []).includes("set.title") && unchanged());
   const tooMany = await post(good({ set: { approvalRows: -1 } }));
   check("B10. a negative count is refused", tooMany.status === 400 && unchanged());
+  const noExpectExported = await post(good({ expect: { approvalRows: 5, title: CUT } }));
+  check("B11. title_as_exported without the value as read is refused", noExpectExported.status === 400 && (noExpectExported.body.problems || []).includes("expect.titleAsExported as read") && unchanged());
+  const exportedChanged = await post(good({ expect: { approvalRows: 5, title: CUT, titleAsExported: "something else" } }));
+  check("B12. title_as_exported changed since read: CHANGED_SINCE", exportedChanged.status === 409 && exportedChanged.body.code === "CHANGED_SINCE" && unchanged());
 
   // ── C. the correction ──
   const ok = await post(good());
   const after1 = docRow(d1Id);
   check("C1. corrected: count and title", ok.status === 200 && ok.body.result === "corrected" && after1.approval_rows === 4 && after1.title === FULL, JSON.stringify(ok.body));
-  check("C2. title_as_exported and updated_at are kept", after1.title_as_exported === CUT && after1.updated_at === before1.updated_at, JSON.stringify({ a: after1.updated_at, b: before1.updated_at }));
+  check("C2. updated_at is kept; title_as_exported (the panel's Title in PolicyStat) is PolicyStat's own title now", after1.title_as_exported === FULL && after1.updated_at === before1.updated_at, JSON.stringify({ a: after1.updated_at, b: before1.updated_at, e: after1.title_as_exported }));
   const au = audits(d1Id).map((r) => JSON.parse(r.details));
   check("C3. one audit row with who, the go, before and after", au.length === 1 && au[0].corrected_by === "Made Up Corrector" && au[0].go === "made-up go for the test" &&
-    au[0].before?.approval_rows === 5 && au[0].after?.approval_rows === 4 && au[0].before?.title === CUT && au[0].after?.title === FULL, JSON.stringify(au));
+    au[0].before?.approval_rows === 5 && au[0].after?.approval_rows === 4 && au[0].before?.title === CUT && au[0].after?.title === FULL &&
+    au[0].before?.title_as_exported === CUT && au[0].after?.title_as_exported === FULL, JSON.stringify(au));
   const detail = await call("GET", `/api/labs/${A.labId}/veritapolicy/documents/${d1Id}`, undefined, { Authorization: `Bearer ${A.token}` });
   check("C4. the document's screen data reads the corrected count (the Carried over panel) and title", detail.status === 200 && detail.body.carried?.approval_rows === 4 && (detail.body.title === FULL || detail.body.document?.title === FULL), JSON.stringify({ c: detail.body.carried?.approval_rows, t: detail.body.title ?? detail.body.document?.title }));
-  const again = await post(good({ expect: { approvalRows: 4, title: FULL } }));
+  const again = await post(good({ expect: { approvalRows: 4, title: FULL, titleAsExported: FULL } }));
   check("C5. the same correction again changes nothing (no_change, no second audit row)", again.status === 200 && again.body.result === "no_change" && audits(d1Id).length === 1);
   const stale = await post(good());
   check("C6. a correction read before it is refused (CHANGED_SINCE)", stale.status === 409 && stale.body.code === "CHANGED_SINCE");
   const countOnly = await post(good({ documentId: bId, labId: B.labId, expectedLabName: B.labName, docNumber: "90000009", expect: { approvalRows: 5, title: CUT }, set: { approvalRows: 4 } }));
-  check("C7. a count-only correction leaves the title", countOnly.body.result === "corrected" && docRow(bId).approval_rows === 4 && docRow(bId).title === CUT);
+  check("C7. a count-only correction leaves the title and title_as_exported", countOnly.body.result === "corrected" && docRow(bId).approval_rows === 4 && docRow(bId).title === CUT && docRow(bId).title_as_exported === CUT);
 
   // ── D. the load script against this server ──
   const hasPdftotext = spawnSync("pdftotext", ["-v"]).status === 0 || (spawnSync("pdftotext", ["-v"]).stderr || "").toString().includes("pdftotext");
@@ -192,7 +197,7 @@ async function main() {
     sqlite.prepare("UPDATE policy_documents SET title = 'The lab typed this title' WHERE id = ?").run(d2.body.documentId);
     // Document 1 is set back to how the first load stored it, so the script finds it to correct.
     sqlite.prepare("UPDATE policy_documents SET title = ? WHERE id = ?").run(CUT, d1Id);
-    sqlite.prepare("UPDATE policy_carried_records SET approval_rows = 5 WHERE document_id = ?").run(d1Id);
+    sqlite.prepare("UPDATE policy_carried_records SET approval_rows = 5, title_as_exported = ? WHERE document_id = ?").run(CUT, d1Id);
     const run = (args: string[]) =>
       new Promise<{ code: number | null; out: string }>((resolve) => {
         const child = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", path.resolve("scripts/veritadc-policystat-load.mts"),
@@ -219,18 +224,26 @@ async function main() {
     const cDry = await run(["--correct"]);
     const cRows = csvRows("policystat_correct_dryrun_");
     const by = (id: string) => cRows.find((r) => r.policystat_id === id);
-    check("D3. --correct dry run: document 1 would get its count and title", cDry.code === 0 && by("90000001")?.result === "would_correct" && by("90000001")?.detail === "approvalRows+title", `${cDry.out.slice(-300)} ${JSON.stringify(by("90000001"))}`);
+    check("D3. --correct dry run: document 1 would get its count and title", cDry.code === 0 && by("90000001")?.result === "would_correct" && by("90000001")?.detail === "approvalRows+title+titleAsExported", `${cDry.out.slice(-300)} ${JSON.stringify(by("90000001"))}`);
     check("D4. document 2 (renamed by the lab) would get its count only, the title left alone", by("90000002")?.result === "would_correct" && by("90000002")?.detail.startsWith("approvalRows;") && by("90000002")?.detail.includes("title left alone"), JSON.stringify(by("90000002")));
     check("D5. document 3 would get its count only (its title isn't cut off)", by("90000003")?.result === "would_correct" && by("90000003")?.detail === "approvalRows", JSON.stringify(by("90000003")));
     check("D6. the dry run wrote nothing", docRow(d1Id).approval_rows === 5 && docRow(d1Id).title === CUT && docRow(Number(d2.body.documentId)).approval_rows === 5);
     const cApply = await run(["--correct", "--apply"]);
-    check("D7. --correct --apply: document 1 corrected", cApply.code === 0 && docRow(d1Id).approval_rows === 4 && docRow(d1Id).title === FULL, cApply.out.slice(-400));
+    check("D7. --correct --apply: document 1 corrected (count, title, and PolicyStat's own title on the panel)", cApply.code === 0 && docRow(d1Id).approval_rows === 4 && docRow(d1Id).title === FULL && docRow(d1Id).title_as_exported === FULL, cApply.out.slice(-400));
     check("D8. document 2: count corrected, the lab's title kept", docRow(Number(d2.body.documentId)).approval_rows === 4 && docRow(Number(d2.body.documentId)).title === "The lab typed this title");
     check("D9. document 3: count corrected, title unchanged", docRow(Number(d3.body.documentId)).approval_rows === 4 && docRow(Number(d3.body.documentId)).title === T3);
     const cAgain = await run(["--correct"]);
     const againRows = csvRows("policystat_correct_dryrun_");
     check("D10. a rerun has nothing left to correct", cAgain.code === 0 && againRows.every((r) => r.result !== "would_correct"), JSON.stringify(againRows.map((r) => r.result)));
     check("D11. the script printed no title", ![FULL, T2, C2, "The lab typed this title"].some((t) => dry.out.includes(t) || cDry.out.includes(t) || cApply.out.includes(t)));
+    // A new load with the rule: a fourth document, cut off in the export, not loaded before.
+    const T4 = "Made-up Instrument Downtime and Backup Testing Procedure for the Night Shift";
+    const C4 = T4.slice(0, 50);
+    fs.writeFileSync(path.join(manual, `${C4}.pdf`), await madeUpPdf(pages("90000004", T4)));
+    const load = await run(["--apply"]);
+    const d4 = sqlite.prepare("SELECT d.id, d.title, c.approval_rows, c.title_as_exported FROM policy_documents d JOIN policy_carried_records c ON c.document_id = d.id WHERE d.lab_id = ? AND c.source_number = '90000004'").get(A.labId) as any;
+    check("D12. a new load stores the table's 4 rows, the footer's whole title, and that title as PolicyStat's own", load.code === 0 && d4?.approval_rows === 4 && d4?.title === T4 && d4?.title_as_exported === T4, `${load.out.slice(-300)} ${JSON.stringify(d4)}`);
+    check("D13. the load left the three already loaded alone", docRow(d1Id).title === FULL && docRow(Number(d2.body.documentId)).title === "The lab typed this title");
   }
 
   server.close();

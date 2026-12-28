@@ -344,7 +344,7 @@ export function carriedDocumentsFor(sqlite: any, labId: number) {
 /**
  * Correct one carried-over document's approval count and/or title, in one transaction with one audit row. Only a document
  * loaded from a prior system, in the lab named, whose number matches, and whose stored values are still the ones the caller
- * read (so nothing the lab changed since is overwritten). The title_as_exported on the carried row is never changed.
+ * read (so nothing the lab changed since is overwritten). The carried row's title_as_exported (the panel's "Title in <system>") changes only when set.titleAsExported is sent.
  */
 export function correctCarriedDocument(sqlite: any, body: any) {
   const fail = (status: number, code: string, error: string, extra: Record<string, unknown> = {}) => ({ status, body: { result: "failed", code, error, ...extra } });
@@ -370,7 +370,14 @@ export function correctCarriedDocument(sqlite: any, body: any) {
   const newRows = hasRows ? Number(set.approvalRows) : null;
   if (hasRows && !(Number.isInteger(newRows) && (newRows as number) >= 0 && (newRows as number) <= 500)) problems.push("set.approvalRows");
   const newTitle = hasTitle ? text(set.title) : null;
-  if (hasTitle && (!newTitle || newTitle.length > 300 || /[\u0000-\u001f\u007f\uFFFD]/.test(newTitle))) problems.push("set.title");
+  const badTitle = (t: string | null) => !t || t.length > 300 || /[\u0000-\u001f\u007f\uFFFD]/.test(t);
+  if (hasTitle && badTitle(newTitle)) problems.push("set.title");
+  // The "Title in <system>" the panel shows. PolicyStat's own title is the page footer's, so a cut-off file name stored
+  // there would say PolicyStat had titled it that way; it is corrected with the title, and only when asked.
+  const hasExported = set.titleAsExported !== undefined;
+  const newExported = hasExported ? text(set.titleAsExported) : null;
+  if (hasExported && badTitle(newExported)) problems.push("set.titleAsExported");
+  if (hasExported && typeof expect.titleAsExported !== "string") problems.push("expect.titleAsExported as read");
   if (!Number.isInteger(Number(expect.approvalRows)) || typeof expect.title !== "string") problems.push("expect: approvalRows and title as read");
   if (problems.length) return fail(400, "BAD_REQUEST", "The correction is missing or has a bad value.", { problems });
 
@@ -381,7 +388,8 @@ export function correctCarriedDocument(sqlite: any, body: any) {
   const run = sqlite.transaction(() => {
     const row = sqlite
       .prepare(
-        `SELECT d.id, d.lab_id, d.title, d.owner_user_id, c.document_id AS carried_id, c.lab_id AS carried_lab, c.source_number, c.approval_rows
+        `SELECT d.id, d.lab_id, d.title, d.owner_user_id, c.document_id AS carried_id, c.lab_id AS carried_lab, c.source_number, c.approval_rows,
+                c.title_as_exported
            FROM policy_documents d LEFT JOIN policy_carried_records c ON c.document_id = d.id
           WHERE d.id = ?`
       )
@@ -391,7 +399,7 @@ export function correctCarriedDocument(sqlite: any, body: any) {
     if (!row.carried_id || row.carried_lab !== labId) return fail(409, "NOT_CARRIED", "That document wasn't carried over from a prior system; only a carried-over one can be corrected here.");
     if (docNumberKey(String(row.source_number)) !== docNumberKey(text(body.docNumber))) return fail(409, "NUMBER_MISMATCH", "That document's number isn't the one given.");
     const nowRows = Number(row.approval_rows ?? 0);
-    if (row.title !== expect.title || nowRows !== Number(expect.approvalRows)) {
+    if (row.title !== expect.title || nowRows !== Number(expect.approvalRows) || (hasExported && (row.title_as_exported ?? "") !== expect.titleAsExported)) {
       return fail(409, "CHANGED_SINCE", "The document isn't as it was read; nothing was changed.", { documentId });
     }
     const before: Record<string, unknown> = {};
@@ -406,6 +414,11 @@ export function correctCarriedDocument(sqlite: any, body: any) {
       sqlite.prepare("UPDATE policy_documents SET title = ? WHERE id = ?").run(newTitle, documentId);
       before.title = row.title;
       after.title = newTitle;
+    }
+    if (hasExported && newExported !== (row.title_as_exported ?? "")) {
+      sqlite.prepare("UPDATE policy_carried_records SET title_as_exported = ? WHERE document_id = ?").run(newExported, documentId);
+      before.title_as_exported = row.title_as_exported;
+      after.title_as_exported = newExported;
     }
     if (!Object.keys(after).length) return { status: 200, body: { result: "no_change", documentId } };
     writeAuditLog(sqlite, {
@@ -571,7 +584,7 @@ export function registerBulkLoadRoutes(
   });
 
   // POST /api/admin/veritadc/bulk-load/correct. JSON: {labId, expectedLabName, documentId, docNumber, expect: {approvalRows, title},
-  // set: {approvalRows?, title?}, correctedBy, go, batch?}. One document, one transaction, one audit row.
+  // set: {approvalRows?, title?, titleAsExported?} (expect.titleAsExported with the last), correctedBy, go, batch?}. One document, one transaction, one audit row.
   app.post("/api/admin/veritadc/bulk-load/correct", adminOnly, (req: any, res: any) => {
     const out = correctCarriedDocument(sqlite(), req.body);
     res.status(out.status).json(out.body);

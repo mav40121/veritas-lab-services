@@ -83,7 +83,7 @@ async function main() {
   const batch = `policystat-${labId}-${etToday}`;
 
   // ── 1. Read the export ──
-  type Doc = { manual: string; file: string; title: string; fileTitle: string; titleAsExported: string; number: string; status: string; effective: string | null;
+  type Doc = { manual: string; file: string; title: string; fileTitle: string; titleAsExported: string; fileStem: string; number: string; status: string; effective: string | null;
     approved: string | null; nextReview: string | null; interval: number; gap: number | null; approvalRows: number; phi: string[]; problems: string[]; bytes: number };
   const docs: Doc[] = [];
   const attachments: string[][] = [];
@@ -132,7 +132,7 @@ async function main() {
       const clean = cleanCarriedTitle(name);
       // The export cuts long file names off; the page footer prints the whole title (shared/policyStatText.ts).
       const printed = policyStatPrintedTitle(t, clean.title);
-      docs.push({ manual, file: name, title: printed ?? clean.title, fileTitle: clean.title, titleAsExported: name.slice(0, -4), number: sl?.[2] ?? "", status: sl?.[1] ?? "",
+      docs.push({ manual, file: name, title: printed ?? clean.title, fileTitle: clean.title, titleAsExported: printed ?? name.slice(0, -4), fileStem: name.slice(0, -4), number: sl?.[2] ?? "", status: sl?.[1] ?? "",
         effective, approved, nextReview, interval: interval ?? 0, gap, approvalRows, phi, problems, bytes: fs.statSync(L(p)).size });
     }
   }
@@ -191,7 +191,11 @@ async function main() {
       let note = "";
       if (h.approvalRows !== d.approvalRows) set.approvalRows = d.approvalRows;
       if (d.title !== h.title) {
-        if (h.title === d.fileTitle) set.title = d.title;
+        if (h.title === d.fileTitle) {
+          set.title = d.title;
+          // "Title in PolicyStat" on the panel: PolicyStat's own title is the footer's, not the cut-off file name.
+          if (h.titleAsExported === d.fileStem && d.titleAsExported !== d.fileStem) set.titleAsExported = d.titleAsExported;
+        }
         else note = "title left alone: the lab's title isn't the one the load gave";
       }
       if (!Object.keys(set).length) { line(note ? "title_changed_since_left_alone" : "no_change", note); continue; }
@@ -201,7 +205,7 @@ async function main() {
       const r = await fetch(`${baseUrl}/api/admin/veritadc/bulk-load/correct`, {
         method: "POST",
         headers: { "x-admin-secret": secret, "Content-Type": "application/json" },
-        body: JSON.stringify({ labId, expectedLabName: labName, documentId: h.documentId, docNumber: d.number, expect: { approvalRows: h.approvalRows, title: h.title }, set, correctedBy: "Veritas Lab Services (PolicyStat load correction)", go: String(opt("go", "local run")), batch }),
+        body: JSON.stringify({ labId, expectedLabName: labName, documentId: h.documentId, docNumber: d.number, expect: { approvalRows: h.approvalRows, title: h.title, titleAsExported: h.titleAsExported ?? "" }, set, correctedBy: "Veritas Lab Services (PolicyStat load correction)", go: String(opt("go", "local run")), batch }),
       });
       const b: any = await r.json().catch(() => ({}));
       line(b.result || "failed", b.code || [(b.changed || []).join("+"), note].filter(Boolean).join("; "));

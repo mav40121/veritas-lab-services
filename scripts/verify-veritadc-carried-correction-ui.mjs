@@ -5,10 +5,10 @@
 // and a made-up PolicyStat-style document loaded as the first load stored it (count 5, the cut-off file name as title):
 //   C1. before: the list shows the cut-off title; the Carried over panel reads "(5 approvals)"
 //   C2. the admin correction (POST /api/admin/veritadc/bulk-load/correct) to 4 and the whole title
-//   C3. after: the list shows the whole title; the panel reads "(4 approvals)"; "Title in PolicyStat" shows the file name
-//       the export gave; nothing else on the panel changed
+//   C3. after: the list shows the whole title; the panel reads "(4 approvals)"; no "Title in PolicyStat" row naming the
+//       cut-off file name (PolicyStat's own title is the whole one); nothing else on the panel changed
 //   C4. dark mode
-// Run: PW_BASE=http://localhost:5197 OUT=<dir> node scripts/verify-veritadc-carried-correction-ui.mjs
+// Run: PW_BASE=http://localhost:5197 SCRATCH_DB=<the server's scratch db> OUT=<dir> node scripts/verify-veritadc-carried-correction-ui.mjs
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require("@playwright/test");
@@ -27,6 +27,14 @@ const owner = await call("POST", "/api/auth/register", { email, password: ["Carr
 const token = owner.body.token;
 const labName = "Made Up Regional Lab";
 const labId = (await call("POST", "/api/admin/provision-demo-lab", { secret: ADMIN, ownerEmail: email, labName, plan: "hospital", isWarehouse: true })).body.labId;
+// The scratch DB's first-run screens would cover the page; mark them seen, as the PolicyStat receipt does.
+{
+  const Database = require("better-sqlite3");
+  const db = new Database(process.env.SCRATCH_DB);
+  db.prepare("UPDATE users SET has_completed_onboarding = 1, onboarding_seen = 1, plan = 'hospital' WHERE email = ?").run(email);
+  db.prepare("UPDATE labs SET has_completed_onboarding = 1 WHERE id = ?").run(labId);
+  db.close();
+}
 const me0 = await call("GET", "/api/auth/me", undefined, { Authorization: `Bearer ${token}` });
 const ownerId = me0.body.user?.id ?? me0.body.id;
 
@@ -75,7 +83,7 @@ await before.screenshot({ path: `${OUT}/carried-correction-before.png` });
 
 // C2 the correction
 const fix = await call("POST", "/api/admin/veritadc/bulk-load/correct", { labId, expectedLabName: labName, documentId, docNumber: "90000001",
-  expect: { approvalRows: 5, title: CUT }, set: { approvalRows: 4, title: FULL }, correctedBy: "Veritas Lab Services (PolicyStat load correction)", go: "made-up go for the receipt" },
+  expect: { approvalRows: 5, title: CUT, titleAsExported: CUT }, set: { approvalRows: 4, title: FULL, titleAsExported: FULL }, correctedBy: "Veritas Lab Services (PolicyStat load correction)", go: "made-up go for the receipt" },
   { "x-admin-secret": ADMIN });
 check("C2. the correction", fix.status === 200 && fix.body.result === "corrected", JSON.stringify(fix.body));
 
@@ -86,9 +94,11 @@ check("C3a. after: the list shows the whole title", (await after.locator("tr", {
 await openDoc(after, FULL);
 const tAfter = await panelText(after);
 check("C3b. after: the panel reads (4 approvals)", /The Approval Signatures table in the document itself \(4 approvals\)/.test(tAfter), tAfter.slice(0, 500));
-check("C3c. the file name the export gave still shows as the title in PolicyStat", tAfter.includes(`Title in PolicyStat`) && tAfter.includes(CUT), tAfter.slice(0, 700));
-const strip = (s) => s.replace(/\(\d approvals\)/, "").replace(/Title in PolicyStat[\s\S]*?(\n|$)/, "");
-check("C3d. nothing else on the panel changed", strip(tBefore).replace(CUT, "") === strip(tAfter).replace(CUT, "").replace(FULL, ""), JSON.stringify([strip(tBefore).slice(0, 300), strip(tAfter).slice(0, 300)]));
+check("C3c. the panel no longer says PolicyStat titled it with the cut-off file name", !tAfter.includes("Title in PolicyStat") && !tAfter.split("\n").some((l) => l.trim() === CUT), tAfter.slice(0, 700));
+// Every other line of the panel reads the same: leave out the count line, the "Title in PolicyStat" row (shown only once the
+// title differs from the file name) and any line holding either title.
+const rest = (s) => s.split("\n").map((l) => l.trim()).filter((l) => l && !/approvals\)/.test(l) && l !== "Title in PolicyStat" && !l.includes(CUT));
+check("C3d. nothing else on the panel changed", JSON.stringify(rest(tBefore)) === JSON.stringify(rest(tAfter)), JSON.stringify([rest(tBefore), rest(tAfter)]).slice(0, 900));
 await after.screenshot({ path: `${OUT}/carried-correction-after.png` });
 
 // C4 dark mode
