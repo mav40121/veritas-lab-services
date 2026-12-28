@@ -4,9 +4,11 @@
 // Lawrenceburg), one document at a time, through POST /api/admin/veritadc/bulk-load/document (server/veritadcBulkLoad.ts).
 // The MediaLab script is scripts/veritadc-bulk-load.mts; this one reads PolicyStat's layout instead:
 //   - each top-level folder of the export is a manual, named exactly as the folder is;
-//   - each PDF directly in it is a document, titled by its file name; its first page gives the PolicyStat ID (the document
+//   - each PDF directly in it is a document, titled by its file name, or by the title its page footer prints when the export
+//     cut the file name off (shared/policyStatText.ts); its first page gives the PolicyStat ID (the document
 //     number), the status, and Effective / Approved / Next Review as month and year (kept as the 1st, shown as month only);
-//   - its Approval Signatures table is its signature record, so no face page is sent and no version is given;
+//   - its Approval Signatures table is its signature record, so no face page is sent and no version is given; its approval
+//     count is the table's rows, never the date in each page footer;
 //   - "<title> attachments" folders are not loaded; the forms in them are listed in attachments_for_later.csv.
 // It reads each PDF's text with pdftotext (poppler), checks it with the product's patient-information patterns
 // (shared/phiPatterns.ts, document variant) and holds any document they flag.
@@ -16,6 +18,8 @@
 //
 //   tsx scripts/veritadc-policystat-load.mts --export-root <dir> --work-dir <dir> --lab-id N --lab-name "<exact name>"
 //     --owner-user-id N [--apply --go "..."] [--reminders-start-on YYYY-MM-DD] [--base-url URL] [--pause-ms 150]
+//   --correct (same arguments): compare the export with the documents already loaded and correct each approval count and
+//     cut-off title that differs (POST /api/admin/veritadc/bulk-load/correct); a dry run unless --apply (and --go on production).
 // ADMIN_SECRET comes from the environment and is never printed. Counts only on screen; titles go to the files in the work dir.
 
 import fs from "node:fs";
@@ -26,6 +30,7 @@ import { createRequire } from "node:module";
 
 import { cleanCarriedTitle, monthYearToIso, POLICYSTAT_SOURCE, validateCarriedMeta, CARRIED_REVIEW_INTERVALS } from "../shared/policyCarriedOver";
 import { detectPhiInDocumentText } from "../shared/phiPatterns";
+import { policyStatApprovalRows, policyStatPrintedTitle } from "../shared/policyStatText";
 
 const argv = process.argv.slice(2);
 const flag = (n: string) => argv.includes(`--${n}`);
@@ -78,7 +83,7 @@ async function main() {
   const batch = `policystat-${labId}-${etToday}`;
 
   // ── 1. Read the export ──
-  type Doc = { manual: string; file: string; title: string; titleAsExported: string; number: string; status: string; effective: string | null;
+  type Doc = { manual: string; file: string; title: string; fileTitle: string; titleAsExported: string; fileStem: string; number: string; status: string; effective: string | null;
     approved: string | null; nextReview: string | null; interval: number; gap: number | null; approvalRows: number; phi: string[]; problems: string[]; bytes: number };
   const docs: Doc[] = [];
   const attachments: string[][] = [];
@@ -109,7 +114,8 @@ async function main() {
       const approved = monthYearToIso(field(head, "Approved"));
       const nextReview = monthYearToIso(field(head, "Next Review"));
       const sig = t.includes("Approval Signatures") ? t.split("Approval Signatures").pop()! : "";
-      const approvalRows = sig ? (sig.match(/\b\d{1,2}\/\d{4}\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b/g) || []).length : 0;
+      // Table rows only: the date in each page footer ("Retrieved MM/YYYY") isn't an approval (shared/policyStatText.ts).
+      const approvalRows = policyStatApprovalRows(t);
       const gap = monthsBetween(approved, nextReview);
       const problems: string[] = [];
       if (!sl) problems.push("no_policystat_id");
@@ -124,7 +130,9 @@ async function main() {
       const phi = detectPhiInDocumentText(t);
       if (phi.length) problems.push("phi_flag_held");
       const clean = cleanCarriedTitle(name);
-      docs.push({ manual, file: name, title: clean.title, titleAsExported: name.slice(0, -4), number: sl?.[2] ?? "", status: sl?.[1] ?? "",
+      // The export cuts long file names off; the page footer prints the whole title (shared/policyStatText.ts).
+      const printed = policyStatPrintedTitle(t, clean.title);
+      docs.push({ manual, file: name, title: printed ?? clean.title, fileTitle: clean.title, titleAsExported: printed ?? name.slice(0, -4), fileStem: name.slice(0, -4), number: sl?.[2] ?? "", status: sl?.[1] ?? "",
         effective, approved, nextReview, interval: interval ?? 0, gap, approvalRows, phi, problems, bytes: fs.statSync(L(p)).size });
     }
   }
@@ -154,8 +162,62 @@ async function main() {
   if (!statusLive) stop.push("the status route didn't answer for this lab");
   if (statusLive && st!.body.labName !== labName) stop.push(`lab ${labId} is "${st!.body.labName}", not "${labName}"`);
 
-  // ── 3. Send, or say what would be sent ──
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
+
+  // ── Correct documents already loaded (--correct): their approval count and a title the export cut off ──
+  // Compares what this export reads now with what the lab holds (GET .../bulk-load/carried) and corrects a difference
+  // through POST .../bulk-load/correct, one document at a time. A title is corrected only while it is still the file
+  // name's title the load gave it, so a title the lab changed since is left alone. Dry run unless --apply.
+  if (flag("correct")) {
+    if (!secret) throw new Error("ADMIN_SECRET is not set");
+    if (stop.length) { for (const s of stop) console.log(`STOP: ${s}`); throw new Error("Preflight refused the correction. Nothing was sent."); }
+    const held = await fetch(`${baseUrl}/api/admin/veritadc/bulk-load/carried?labId=${labId}`, { headers: { "x-admin-secret": secret } }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+    if (held.status !== 200 || held.body?.labId !== labId) throw new Error(`the carried-documents route answered ${held.status}`);
+    const byNumber = new Map<string, any>((held.body.documents as any[]).map((r) => [String(r.docNumber).toLowerCase(), r]));
+    const cpath = path.join(workDir, `policystat_correct_${apply ? "apply" : "dryrun"}_${stamp}.csv`);
+    const ccols = ["manual", "file", "policystat_id", "document_id", "approval_rows_held", "approval_rows_read", "title_held", "title_read", "result", "detail"];
+    fs.writeFileSync(L(cpath), "\ufeff" + ccols.join(",") + "\n");
+    const counts: Record<string, number> = {};
+    let rowsToFix = 0, titlesToFix = 0;
+    for (const d of docs) {
+      const h = d.number ? byNumber.get(d.number.toLowerCase()) : undefined;
+      const line = (result: string, detail = "") => {
+        counts[result] = (counts[result] || 0) + 1;
+        fs.appendFileSync(L(cpath), [d.manual, d.file, d.number, h?.documentId ?? "", h?.approvalRows ?? "", d.approvalRows, h?.title ?? "", d.title, result, detail].map(csvCell).join(",") + "\n");
+      };
+      if (!h) { line("not_held_in_lab"); continue; }
+      if (!h.signaturesInDocument) { line("not_a_policystat_record"); continue; }
+      const set: Record<string, unknown> = {};
+      let note = "";
+      if (h.approvalRows !== d.approvalRows) set.approvalRows = d.approvalRows;
+      if (d.title !== h.title) {
+        if (h.title === d.fileTitle) {
+          set.title = d.title;
+          // "Title in PolicyStat" on the panel: PolicyStat's own title is the footer's, not the cut-off file name.
+          if (h.titleAsExported === d.fileStem && d.titleAsExported !== d.fileStem) set.titleAsExported = d.titleAsExported;
+        }
+        else note = "title left alone: the lab's title isn't the one the load gave";
+      }
+      if (!Object.keys(set).length) { line(note ? "title_changed_since_left_alone" : "no_change", note); continue; }
+      if ("approvalRows" in set) rowsToFix++;
+      if ("title" in set) titlesToFix++;
+      if (!apply) { line("would_correct", [Object.keys(set).join("+"), note].filter(Boolean).join("; ")); continue; }
+      const r = await fetch(`${baseUrl}/api/admin/veritadc/bulk-load/correct`, {
+        method: "POST",
+        headers: { "x-admin-secret": secret, "Content-Type": "application/json" },
+        body: JSON.stringify({ labId, expectedLabName: labName, documentId: h.documentId, docNumber: d.number, expect: { approvalRows: h.approvalRows, title: h.title, titleAsExported: h.titleAsExported ?? "" }, set, correctedBy: "Veritas Lab Services (PolicyStat load correction)", go: String(opt("go", "local run")), batch }),
+      });
+      const b: any = await r.json().catch(() => ({}));
+      line(b.result || "failed", b.code || [(b.changed || []).join("+"), note].filter(Boolean).join("; "));
+      if (pauseMs) await new Promise((ok) => setTimeout(ok, pauseMs));
+    }
+    const csummary = { mode: apply ? "correct_apply" : "correct_dryrun", baseUrl, labId, labName, documentsRead: docs.length, held: byNumber.size, approvalCountsToCorrect: rowsToFix, titlesToCorrect: titlesToFix, outcome: counts, file: cpath };
+    fs.writeFileSync(L(path.join(workDir, `policystat_correct_summary_${stamp}.json`)), JSON.stringify(csummary, null, 2));
+    console.log(JSON.stringify(csummary, null, 2));
+    process.exit(apply && (counts.failed || 0) > 0 ? 2 : 0);
+  }
+
+  // ── 3. Send, or say what would be sent ──
   const mode = apply ? "load" : "dryrun";
   const resultsPath = path.join(workDir, `policystat_${mode}_results_${stamp}.csv`);
   const cols = ["manual", "file", "title", "policystat_id", "status", "effective", "approved", "next_review", "review_interval_months", "policystat_gap_months", "approval_rows", "bytes", "phi_labels", "result", "detail", "document_id"];
