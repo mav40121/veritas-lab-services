@@ -302,6 +302,20 @@ export const seoMetadataMap: Record<string, SEOMetadata> = {
       datePublished: "2026-12-21",
     }),
   },
+  "/resources/direct-indirect-sodium-explained": {
+    title: "Direct vs Indirect Sodium: Why the Chemistry and Blood Gas Analyzers Disagree",
+    description:
+      "Why a chemistry analyzer and a blood gas analyzer can report different sodium results on the same patient, which patients they disagree on, why a correction has to stay on one method, and seven questions for your laboratory.",
+    jsonLd: articleJsonLd({
+      headline: "Two Sodium Results, Both Correct: Direct and Indirect Sodium Explained",
+      description:
+        "Why a chemistry analyzer and a blood gas analyzer can report different sodium results on the same patient, which patients they disagree on, why a correction has to stay on one method, and seven questions for your laboratory.",
+      articleBody:
+        "Most hospitals report sodium from at least two kinds of analyzers. The chemistry analyzers in the main laboratory run it on every basic panel. The blood gas analyzers in the emergency department, intensive care and the operating rooms run it on whole blood. On most patients the two agree within a few mmol/L, and nobody thinks about which one produced the number. On some patients they disagree by 4, 8 or more, and both analyzers are working correctly. They are measuring sodium in two different ways, and the difference shows up in exactly the patients whose sodium matters most.",
+      path: "/resources/direct-indirect-sodium-explained",
+      datePublished: "2026-12-28",
+    }),
+  },
   "/resources/proficiency-testing-clia-pt-referral": {
     title: "Proficiency Testing Under CLIA: The Rules Labs Get Wrong, and the Mistake That Ends Careers",
     description:
