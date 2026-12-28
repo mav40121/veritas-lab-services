@@ -5,7 +5,7 @@
 // record. Scratch DB, made-up names. This pins:
 //   1. the admin route: a dry run writes nothing, the real one makes one lab (no CLIA, is_leadership 1, the organization's plan,
 //      owner and admins), and a second one for the same organization is refused (ALREADY_HAS_ONE)
-//   2. the lab list marks it and lists it last; the system overview, the organization API labs and the roll-up leave it out
+//   2. the lab list marks it and lists it first (Michael 2026-12-28); the system overview, the organization API labs and the roll-up leave it out
 //   3. no automatic membership: a facility lab's member doesn't reach it (and gets no answer from its files), a member of it
 //      isn't added to the system's practice lab, and the practice sync adds nobody to it
 //   4. no module runs in it: a module's lab route and an older module route aimed at it are refused (LEADERSHIP_LOCATION);
@@ -60,7 +60,8 @@ async function main() {
   const me = (await call(OWNER, "GET", "/api/labs/me")).j;
   const list = Array.isArray(me) ? me : me.labs || [];
   const mine = list.find((m: any) => m.labId === L);
-  check("2a. the lab list marks it as the leadership location, not practice, and lists it last", !!mine && mine.isLeadership === true && mine.isPractice === false && list[list.length - 1]?.labId === L && list.filter((m: any) => m.isLeadership).length === 1,
+  // Michael 2026-12-28, option 1: listed first, ahead of the practice lab, so the system's leadership sees it easily.
+  check("2a. the lab list marks it as the leadership location, not practice, and lists it first", !!mine && mine.isLeadership === true && mine.isPractice === false && list[0]?.labId === L && list.filter((m: any) => m.isLeadership).length === 1,
     JSON.stringify(list.map((m: any) => [m.labId, m.isLeadership, m.isPractice])));
   const roll = (await call(OWNER, "GET", "/api/readiness/rollup")).j;
   const rollRows = (Array.isArray(roll) ? roll : roll?.labs || []) as any[];
