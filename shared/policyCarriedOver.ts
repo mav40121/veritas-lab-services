@@ -7,9 +7,42 @@
 
 import { cleanDocNumber } from "./policyVersion";
 
-/** The words the record shows wherever carried-over history appears. Never implies anyone signed in VeritaAssure. */
-export function carriedOverNotice(sourceSystem: string): string {
+/**
+ * The words the record shows wherever carried-over history appears. Never implies anyone signed in VeritaAssure. A PolicyStat
+ * document has no separate face page: its approvals are the Approval Signatures table printed in the document itself.
+ */
+export function carriedOverNotice(sourceSystem: string, signaturesInDocument = false): string {
+  if (signaturesInDocument) {
+    return `History carried over from the prior system (${sourceSystem}), with its original dates. The people in the document's own Approval Signatures table approved it in ${sourceSystem}, not in VeritaAssure®.`;
+  }
   return `History carried over from the prior system (${sourceSystem}), with its original dates. The people on the signature face page approved and reviewed this document in ${sourceSystem}, not in VeritaAssure®.`;
+}
+
+// ── PolicyStat (Michael 2026-12-28, option 1, Southern TN - Lawrenceburg) ──
+// A PolicyStat export is a folder per area holding one PDF per document. Each PDF carries its PolicyStat ID, its dates as
+// month and year only (Effective 05/2024) and, at its end, an Approval Signatures table; there is no version number and no
+// separate face page. So a PolicyStat document goes in with no version (never "1.0"), the PDF itself is its signature
+// record, and each date is stored as the 1st of its month and shown with MONTH_ONLY words. A MediaLab load never sets
+// sourceKind, so it is unchanged.
+export const POLICYSTAT_SOURCE = "PolicyStat";
+export type CarriedSourceKind = "medialab" | "policystat";
+
+/** The words after a date that was given as month and year only. */
+export const monthOnlyWords = (sourceSystem: string) => `month only, from ${sourceSystem}`;
+
+/** "05/2024 (month only, from PolicyStat)" for a stored "2024-05-01"; null when not a date. */
+export function monthOnlyDate(iso: string | null | undefined, sourceSystem: string): string | null {
+  const m = String(iso ?? "").match(/^(\d{4})-(\d{2})-\d{2}$/);
+  return m ? `${m[2]}/${m[1]} (${monthOnlyWords(sourceSystem)})` : null;
+}
+
+/** "05/2024" -> "2024-05-01"; null when blank or not a real month. */
+export function monthYearToIso(s: string | null | undefined): string | null {
+  const m = String(s ?? "").trim().match(/^(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const month = Number(m[1]);
+  if (month < 1 || month > 12) return null;
+  return `${m[2]}-${String(month).padStart(2, "0")}-01`;
 }
 
 // ── Titles ─────────────────────────────────────────────────────────────────
@@ -81,11 +114,16 @@ export interface CarriedMeta {
   batch: string;
   loadedBy: string;
   sourceSystem: string;
+  /** "policystat": no version, the PDF holds the signatures, month-only dates. Anything else is a MediaLab load as before. */
+  sourceKind: CarriedSourceKind;
   sourceStatus: string | null;
   docNumber: string;
   title: string;
   titleAsExported: string | null;
-  version: string;
+  /** major.minor from the prior system; null for PolicyStat, which has none. */
+  version: string | null;
+  /** Every date was given as month and year only and is stored as the 1st of that month. */
+  datesMonthOnly: boolean;
   effectiveDate: string;
   lastApprovalOrReview: string | null;
   nextReviewDue: string | null;
@@ -127,14 +165,27 @@ export function validateCarriedMeta(m: any): { ok: true; value: CarriedMeta } | 
   if (!number || number === "bad") problems.push("docNumber");
   const title = text(m?.title);
   if (!title || title.length > 300) problems.push("title");
+  const sourceKind: CarriedSourceKind = m?.sourceKind === "policystat" ? "policystat" : "medialab";
+  if (m?.sourceKind !== undefined && m?.sourceKind !== null && m?.sourceKind !== "medialab" && m?.sourceKind !== "policystat") problems.push("sourceKind");
+  if (sourceKind === "policystat" && sourceSystem !== POLICYSTAT_SOURCE) problems.push(`sourceSystem: a PolicyStat load says "${POLICYSTAT_SOURCE}"`);
   const version = text(m?.version);
-  if (!parseSourceVersion(version)) problems.push("version");
+  if (sourceKind === "policystat") {
+    // PolicyStat prints no version number, so none is stored (never a made-up "1.0").
+    if (version) problems.push("version: a PolicyStat document carries none");
+  } else if (!parseSourceVersion(version)) problems.push("version");
   // A carried-over document always has its real effective date. Without one it would read as if approved at load.
   if (!isRealIsoDate(m?.effectiveDate)) problems.push("effectiveDate");
   const last = m?.lastApprovalOrReview ?? null;
   if (last !== null && !isRealIsoDate(last)) problems.push("lastApprovalOrReview");
   const next = m?.nextReviewDue ?? null;
   if (next !== null && !isRealIsoDate(next)) problems.push("nextReviewDue");
+  // PolicyStat gives month and year only; each date is kept as the 1st of its month and shown as month only.
+  const datesMonthOnly = sourceKind === "policystat";
+  if (datesMonthOnly) {
+    for (const [k, v] of [["effectiveDate", m?.effectiveDate], ["lastApprovalOrReview", last], ["nextReviewDue", next]] as const) {
+      if (v !== null && isRealIsoDate(v) && !v.endsWith("-01")) problems.push(`${k}: a month-only date is stored as the 1st`);
+    }
+  }
   const interval = Number(m?.reviewIntervalMonths ?? (next ? 12 : 0));
   if (!(CARRIED_REVIEW_INTERVALS as readonly number[]).includes(interval)) problems.push("reviewIntervalMonths");
   if (next && interval === 0) problems.push("reviewIntervalMonths: a review date needs an interval");
@@ -164,11 +215,13 @@ export function validateCarriedMeta(m: any): { ok: true; value: CarriedMeta } | 
       batch,
       loadedBy,
       sourceSystem,
+      sourceKind,
       sourceStatus: text(m?.sourceStatus) || null,
       docNumber: number as string,
       title,
       titleAsExported: text(m?.titleAsExported) || null,
-      version,
+      version: sourceKind === "policystat" ? null : version,
+      datesMonthOnly,
       effectiveDate: m.effectiveDate,
       lastApprovalOrReview: last,
       nextReviewDue: next,

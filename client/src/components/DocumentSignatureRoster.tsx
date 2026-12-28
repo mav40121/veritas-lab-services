@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getQueryFn } from "@/lib/queryClient";
 import { labDayOf } from "@/lib/labDate";
+import { vLabel } from "@shared/policyVersion";
 
 type RosterPerson = {
   employee_id: number; name: string; title: string | null; has_login: boolean;
@@ -101,14 +102,14 @@ export function DocumentSignatureRoster({ labId, documentId }: { labId: number; 
               </span>
             ) : p.status === "signed" ? (
               <span className="text-xs text-green-800 dark:text-green-300 [overflow-wrap:anywhere]" data-testid="roster-status">
-                Signed {day(p.signed_at)}{p.carried_forward ? ` on v${p.version_label}, carried forward` : ""} ({p.method ?? p.how})
+                Signed {day(p.signed_at)}{p.carried_forward ? ` on ${vLabel(p.version_label)}, carried forward` : ""} ({p.method ?? p.how})
                 {p.method_note && (
                   <span className="ml-1.5 inline-block rounded-full border border-border px-1.5 py-px text-[11px] text-muted-foreground" data-testid="roster-how-note">{p.method_note}</span>
                 )}
               </span>
             ) : p.status === "older_version" ? (
               <span className={`text-xs ${p.assigned ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`} data-testid="roster-status">
-                Signed v{p.version_label} on {day(p.signed_at)}{p.assigned ? ", needs this version" : ", not assigned this version"}
+                Signed {vLabel(p.version_label)} on {day(p.signed_at)}{p.assigned ? ", needs this version" : ", not assigned this version"}
               </span>
             ) : p.assigned ? (
               <span className="text-xs font-medium text-red-700 dark:text-red-400" data-testid="roster-status">Not signed</span>

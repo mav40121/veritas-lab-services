@@ -25,7 +25,7 @@ import { mayOpenEarlierVersions } from "./policyDocumentControl";
 import { versionStandings } from "./policyVersionStanding";
 import { approvedReadVersionId } from "./policyApprovedVersion";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
-import { versionLabel } from "../shared/policyVersion";
+import { versionLabel, vLabel } from "../shared/policyVersion";
 import { redline } from "../shared/textDiff";
 import { detectPhiInDocumentText } from "../shared/phiPatterns";
 import {
@@ -319,7 +319,9 @@ export function registerPolicyCompareRoutes(app: any, deps: {
       const { generateComparePdf } = await import("./policyComparePdf");
       const pdf = await generateComparePdf({ view, lab: { name: lab?.lab_name ?? null, clia: lab?.clia_number ?? null } }, licenseCtxFromReq(req, "VeritaDC\u2122"));
       done();
-      const name = `${String(view.document.doc_number || view.document.title).replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60)}_v${view.from.label}_to_v${view.to.label}`;
+      // vLabel: an unversioned PolicyStat import reads "No version (PolicyStat import)", never "v1.0" (shared/policyVersion.ts).
+      const safeLabel = (l: string) => vLabel(l).replace(/[^A-Za-z0-9._-]+/g, "_");
+      const name = `${String(view.document.doc_number || view.document.title).replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60)}_${safeLabel(view.from.label)}_to_${safeLabel(view.to.label)}`;
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `inline; filename="Comparison_${name}.pdf"`);
       res.send(pdf);

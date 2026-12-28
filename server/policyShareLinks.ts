@@ -21,7 +21,7 @@
 //   - Revoking keeps the row (revoked_at, revoked_by). Create and revoke write policy_audit_log rows.
 
 import crypto from "crypto";
-import { versionLabel } from "../shared/policyVersion";
+import { vLabel, versionLabel } from "../shared/policyVersion";
 import {
   DOC_MIME,
   hashBuffer,
@@ -110,7 +110,7 @@ function notActive(res: any) {
 }
 
 function fileName(v: SharedVersion): string {
-  const base = [v.doc_number, v.title, `v${versionLabel(v) ?? v.version_number}`].filter(Boolean).join(" ");
+  const base = [v.doc_number, v.title, (versionLabel(v) ? vLabel(versionLabel(v)) : `v${v.version_number}`)].filter(Boolean).join(" ");
   return `${base.replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 120) || "document"}.${v.file_format}`;
 }
 

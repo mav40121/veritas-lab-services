@@ -307,7 +307,7 @@ import { noPhiAcknowledgmentStatus, recordNoPhiAcknowledgment } from "./noPhiAck
 import { termsGateMiddleware, termsStatus, acceptTerms, activateTerms, deactivateTerms, acceptanceCounts, activeTermsVersion } from "./termsOfUse";
 import { TERMS_VERSION } from "../shared/termsOfUse";
 import { orderManualTree, manualMoveProblem, MAX_MANUAL_DEPTH } from "../shared/manualTree";
-import { versionLabel, nextVersionParts, cleanDocNumber, docNumberKey, DOC_NUMBER_MAX } from "../shared/policyVersion";
+import { vLabel, versionLabel, nextVersionParts, cleanDocNumber, docNumberKey, DOC_NUMBER_MAX } from "../shared/policyVersion";
 import { isPolicyDocType, docTypeRules, DOC_TYPE_REVIEW_MONTHS, typeMaySkipApproval, currentWithoutApprovalText } from "../shared/policyDocTypes";
 import { makeCurrentWithoutApproval, typeNeedsNoApproval } from "./policyNoApproval";
 import { usDate } from "./policyDocumentPrint";
@@ -10981,7 +10981,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           kind: "policy_signature" as const,
           at: s.at,
           label: s.policy_title,
-          detail: `Signed as "${s.typed_signature || ""}"${s.version_number != null ? ` (v${versionLabel(s)})` : ""}`,
+          detail: `Signed as "${s.typed_signature || ""}"${s.version_number != null ? ` (${vLabel(versionLabel(s))})` : ""}`,
           document_id: s.document_id,
         })),
         ...priorSigs.map((s: any) => ({
@@ -42610,6 +42610,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
                   v.uploaded_at AS current_uploaded_at,
                   m.name AS manual_name,
                   EXISTS (SELECT 1 FROM policy_carried_records c WHERE c.document_id = d.id) AS carried_over,
+                  -- PolicyStat (Michael 2026-12-28): dates given as month and year only, shown with "month only, from <system>".
+                  (SELECT c.source_system FROM policy_carried_records c WHERE c.document_id = d.id AND c.dates_month_only = 1 LIMIT 1) AS month_only_from,
                   (SELECT COUNT(*) FROM policy_document_notes n
                     WHERE n.document_id = d.id AND n.deleted_at IS NULL) AS note_count,
                   av.no_approval_at AS approved_no_approval_at,
@@ -44685,7 +44687,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
                 d.review_interval_months, v.version_number AS current_version_number, v.version_major AS current_version_major, v.version_minor AS current_version_minor, d.doc_number, d.doc_type,
                 v.file_format AS current_file_format, d.manual_id, m.name AS manual_name,
                 ${revisionInProgressSql("d")} AS revision_in_progress,
-                ${reviewOverdueSql("d")} AS review_overdue
+                ${reviewOverdueSql("d")} AS review_overdue,
+                (SELECT c.source_system FROM policy_carried_records c WHERE c.document_id = d.id AND c.dates_month_only = 1 LIMIT 1) AS month_only_from
            FROM policy_documents d
            LEFT JOIN policy_versions v ON v.id = ${surveyorReadVersionSql("d")} AND v.document_id = d.id
            LEFT JOIN policy_manuals m ON m.id = d.manual_id

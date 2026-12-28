@@ -10595,6 +10595,8 @@ sqlite.exec(`
     reminders_start_on TEXT,
     batch TEXT,
     loaded_by TEXT,
+    signatures_in_document INTEGER,
+    dates_month_only INTEGER,
     loaded_at TEXT NOT NULL DEFAULT (datetime('now'))
   )
 `);
@@ -10627,6 +10629,10 @@ try { sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_policy_carried_lab_number ON p
     ["reminders_start_on", "TEXT"],
     ["batch", "TEXT"],
     ["loaded_by", "TEXT"],
+    // PolicyStat (Michael 2026-12-28, option 1): 1 when the document's own Approval Signatures table is its signature record,
+    // and when its dates were month and year only (kept as the 1st). NULL on every MediaLab row.
+    ["signatures_in_document", "INTEGER"],
+    ["dates_month_only", "INTEGER"],
   ] as const) {
     if (!cols.includes(col)) sqlite.exec(`ALTER TABLE policy_carried_records ADD COLUMN ${col} ${ddl}`);
   }

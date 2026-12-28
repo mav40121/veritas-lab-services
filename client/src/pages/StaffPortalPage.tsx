@@ -48,6 +48,7 @@ import { setStaffPortalLab, staffPortalHeaders } from "@/lib/staffPortalHeaders"
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import { BULK_APPROVE_MAX } from "@shared/policyNotices";
 import { DocumentChangeRequests } from "@/components/DocumentChangeRequests";
+import { vLabel } from "@shared/policyVersion";
 
 // 2026-06-09 PR2: shared DOMPurify config (mirrors VeritaCompAppPage).
 // Lets quiz prompts marked question_format='html' render inline tables,
@@ -1025,12 +1026,12 @@ function StaffPortalPoliciesView({
             <ul className="divide-y divide-border">
               {toSign.map((p) => {
                 const ready = !!p.opened_at;
-                const v = `v${p.version_label ?? p.version_number ?? ""}`;
+                const v = p.version_label ? vLabel(p.version_label) : `v${p.version_number ?? ""}`;
                 const where = [p.doc_number, v].filter(Boolean).join(", ");
                 const line = ready
                   ? `${where}. You opened it ${labStampLabel(p.opened_at)}`
                   : p.opened_version_label
-                  ? `${where}. You opened v${p.opened_version_label}. Open ${v} before you sign it`
+                  ? `${where}. You opened ${vLabel(p.opened_version_label)}. Open ${v} before you sign it`
                   : `${where}. Open it before you sign it`;
                 return (
                   <li key={p.document_id} className="flex items-start gap-2 py-2" data-testid="sp-several-row">
@@ -1104,7 +1105,7 @@ function StaffPortalPoliciesView({
                     <span aria-hidden="true" className={`shrink-0 font-semibold ${r.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>{r.ok ? "\u2713" : "\u2715"}</span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       <span className="font-medium">{r.title ?? `Document ${r.document_id}`}</span>
-                      {r.ok ? `, v${r.version_label ?? ""}. Signed ${labStampLabel(r.signed_at)}` : `. Not signed. ${r.message ?? ""}`}
+                      {r.ok ? `, ${vLabel(r.version_label)}. Signed ${labStampLabel(r.signed_at)}` : `. Not signed. ${r.message ?? ""}`}
                     </span>
                   </li>
                 ))}

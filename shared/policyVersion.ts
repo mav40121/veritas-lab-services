@@ -19,14 +19,28 @@ export function versionParts(v: VersionRow): { major: number; minor: number } {
   return { major: Number(v.version_number), minor: 0 };
 }
 
+// A version carried over from a prior system that gave it no number (PolicyStat; Michael 2026-12-28, option 1) is stored as
+// major 0, minor 0, which no real version can be (a major is always 1 or more). It reads UNSTATED_VERSION_LABEL wherever a
+// version prints, never "1.0", and the document's first version made in VeritaDC is 1.0.
+export const UNSTATED_VERSION_LABEL = "No version (PolicyStat import)";
+export const isUnstatedVersion = (v: VersionRow | null | undefined) => !!v && v.version_major != null && Number(v.version_major) === 0;
+
 export function versionLabel(v: VersionRow | null | undefined): string | null {
   if (!v || v.version_number == null) return null;
+  if (isUnstatedVersion(v)) return UNSTATED_VERSION_LABEL;
   const { major, minor } = versionParts(v);
   return `${major}.${minor}`;
 }
 
+/** "v2.1" for a label, the label alone for an unstated one ("No version (PolicyStat import)"), "" for none. */
+export function vLabel(label: string | null | undefined): string {
+  if (!label) return "";
+  return label === UNSTATED_VERSION_LABEL ? label : `v${label}`;
+}
+
 /** The major.minor for the next version of a document, given its existing versions. */
 export function nextVersionParts(existing: VersionRow[], isMajor: boolean): { major: number; minor: number } {
+  existing = existing.filter((v) => !isUnstatedVersion(v));
   if (existing.length === 0) return { major: 1, minor: 0 };
   const parts = existing.map(versionParts);
   const topMajor = Math.max(...parts.map((p) => p.major));
