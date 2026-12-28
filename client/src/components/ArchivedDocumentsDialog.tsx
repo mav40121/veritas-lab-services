@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiErrorMessage, apiRequest, getQueryFn, queryClient } from "@/lib/queryClient";
+import { vLabel } from "@shared/policyVersion";
 
 export interface ArchivedDocument {
   id: number;
@@ -91,7 +92,7 @@ export function ArchivedDocumentsDialog<T extends ArchivedDocument>({ labId, ope
                         {d.title}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {d.current_version_label ? `v${d.current_version_label}, ` : ""}{STATUS_WORDS[d.status] ?? d.status} when archived on {fmtDate(d.archived_at)}
+                        {d.current_version_label ? `${vLabel(d.current_version_label)}, ` : ""}{STATUS_WORDS[d.status] ?? d.status} when archived on {fmtDate(d.archived_at)}
                         {d.archived_by ? ` by ${d.archived_by}` : ""}
                         {d.manual_path ? `. ${d.manual_path}` : ""}
                       </div>

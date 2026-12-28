@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import { apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
 import { BULK_APPROVE_MAX } from "@shared/policyNotices";
+import { vLabel } from "@shared/policyVersion";
 
 export interface BulkApproveItem {
   document_id: number;
@@ -123,7 +124,7 @@ export function BulkApproveDialog({ labId, items, signerName, onView, onClose }:
                       {i.title}
                     </span>
                     <span className="block text-xs text-muted-foreground">
-                      {i.version_label ? `v${i.version_label}, ` : ""}step {i.step_order} of {i.total_steps}: {i.step_name}
+                      {i.version_label ? `${vLabel(i.version_label)}, ` : ""}step {i.step_order} of {i.total_steps}: {i.step_name}
                       {i.is_major_revision ? ". Major revision" : ""}
                       {i.delegator_name ? `. Standing in for ${i.delegator_name}` : ""}
                     </span>

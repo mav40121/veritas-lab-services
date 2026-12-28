@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { monthOnlyDate } from "@shared/policyCarriedOver";
 import {
   Dialog,
   DialogContent,
@@ -62,6 +63,8 @@ interface OverdueRow {
   id: number;
   title: string;
   next_review_date: string | null;
+  /** The prior system, when its dates were month and year only (PolicyStat). */
+  month_only_from?: string | null;
   manual_name: string | null;
   manual_path?: string | null;
 }
@@ -362,7 +365,7 @@ export default function VeritaPolicyCompliancePage() {
                   <span className="font-medium">{d.title}</span>
                   <span className="text-xs text-red-700">
                     {d.manual_name && <span className="mr-2 text-muted-foreground">{d.manual_path || d.manual_name}</span>}
-                    next review {fmtDate(d.next_review_date)}
+                    next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from) : fmtDate(d.next_review_date)}
                   </span>
                 </li>
               ))}
@@ -387,7 +390,7 @@ export default function VeritaPolicyCompliancePage() {
                   <span className="font-medium">{d.title}</span>
                   <span className="text-xs text-amber-700">
                     {d.manual_name && <span className="mr-2 text-muted-foreground">{d.manual_path || d.manual_name}</span>}
-                    next review {fmtDate(d.next_review_date)}
+                    next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from) : fmtDate(d.next_review_date)}
                   </span>
                 </li>
               ))}

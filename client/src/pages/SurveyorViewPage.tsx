@@ -16,6 +16,8 @@ import { labLocaleDate } from "@/lib/labDate";
 import { REVISION_IN_PROGRESS_NOTE, reviewOverdueNote } from "@shared/policyApprovedVersion";
 import { CarriedOverPanel, type CarriedRecord } from "@/components/CarriedOverPanel";
 import { AddendaView } from "@/components/AddendaView";
+import { vLabel } from "@shared/policyVersion";
+import { monthOnlyDate } from "@shared/policyCarriedOver";
 
 interface SurveyorDoc {
   id: number;
@@ -23,6 +25,8 @@ interface SurveyorDoc {
   description: string | null;
   effective_date: string | null;
   next_review_date: string | null;
+  /** The prior system, when its dates were month and year only (PolicyStat): they print as month only. */
+  month_only_from?: string | null;
   review_interval_months: number;
   current_version_number: number | null;
   current_version_label?: string | null;
@@ -64,6 +68,11 @@ function fmtDate(s: string | null): string {
   } catch {
     return s;
   }
+}
+
+/** A document's date as the surveyor reads it: month only for a prior system that gave month and year (PolicyStat). */
+function surveyDay(d: { month_only_from?: string | null }, s: string | null): string {
+  return d.month_only_from && s ? monthOnlyDate(s, d.month_only_from) ?? fmtDate(s) : fmtDate(s);
 }
 
 export default function SurveyorViewPage() {
@@ -232,8 +241,8 @@ export default function SurveyorViewPage() {
                         <div className="text-xs text-muted-foreground">{d.description}</div>
                       )}
                       <div className="text-[10px] text-muted-foreground">
-                        {d.doc_number ? `${d.doc_number} · ` : ""}v{d.current_version_label ?? d.current_version_number} {d.current_file_format?.toUpperCase()} ·
-                        effective {fmtDate(d.effective_date)} · next review {fmtDate(d.next_review_date)}
+                        {d.doc_number ? `${d.doc_number} · ` : ""}{d.current_version_label ? vLabel(d.current_version_label) : `v${d.current_version_number}`} {d.current_file_format?.toUpperCase()} ·
+                        effective {surveyDay(d, d.effective_date)} · next review {surveyDay(d, d.next_review_date)}
                       </div>
                       {!!d.addenda?.length && <div className="text-[11px] text-muted-foreground" data-testid="surveyor-addenda-row">With site {d.addenda.length === 1 ? "addendum" : "addenda"}: {d.addenda.map((a) => a.title).join(", ")}</div>}
                       {/* BUG-152: while the laboratory revises the document, the link shows the approved version. */}
@@ -245,7 +254,7 @@ export default function SurveyorViewPage() {
                       {/* BUG-164: a document whose review date has passed is shown, marked so. */}
                       {d.review_overdue && (
                         <div className="mt-1 inline-block rounded border border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200 px-2 py-0.5 text-[11px]" data-testid={`surveyor-overdue-note-${d.id}`}>
-                          {reviewOverdueNote(d.next_review_date ? fmtDate(d.next_review_date) : null)}
+                          {reviewOverdueNote(d.next_review_date ? surveyDay(d, d.next_review_date) : null)}
                         </div>
                       )}
                     </div>
@@ -281,7 +290,7 @@ export default function SurveyorViewPage() {
             )}
             {viewDoc.review_overdue && (
               <div className="rounded border border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200 px-2 py-1 text-xs mb-2" data-testid="surveyor-view-overdue-note">
-                {reviewOverdueNote(viewDoc.next_review_date ? fmtDate(viewDoc.next_review_date) : null)}
+                {reviewOverdueNote(viewDoc.next_review_date ? surveyDay(viewDoc, viewDoc.next_review_date) : null)}
               </div>
             )}
             {viewTampered && (
@@ -361,7 +370,7 @@ export default function SurveyorViewPage() {
                           <span className="text-muted-foreground"> ({s.signer_title})</span>
                         )}
                         {s.version_number != null && (
-                          <span className="text-muted-foreground"> on v{s.version_label ?? s.version_number}</span>
+                          <span className="text-muted-foreground"> on {s.version_label ? vLabel(s.version_label) : `v${s.version_number}`}</span>
                         )}
                         <span className="text-muted-foreground"> at {fmtDate(s.signed_at)}</span>
                       </span>

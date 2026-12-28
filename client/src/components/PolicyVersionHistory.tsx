@@ -8,6 +8,7 @@
 import { ArrowLeft, Eye, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CompareVersionsButton } from "@/components/PolicyVersionCompare";
+import { vLabel } from "@shared/policyVersion";
 import {
   ARCHIVED_WATERMARK, NOT_APPROVED_WATERMARK, STANDING_LABEL, SUPERSEDED_WATERMARK, standingNote, type VersionStanding,
 } from "@shared/policyVersionStanding";
@@ -75,7 +76,7 @@ export function PolicyVersionHistory({ versions, canOpen, viewingId, fmtDate, on
           return (
             <li key={v.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1" data-testid={`version-row-${v.id}`}>
               <span className="min-w-0 flex-1 basis-56">
-                <span className="font-medium">v{versionName(v)}</span>
+                <span className="font-medium">{v.version_label ? vLabel(v.version_label) : `v${versionName(v)}`}</span>
                 {canOpen && <span className={`ml-2 inline-flex px-1.5 rounded text-[10px] border ${CHIP[standing]}`}>{STANDING_LABEL[standing]}</span>}
                 <span className="ml-2 text-muted-foreground">{v.file_format?.toUpperCase()}</span>
                 <span className="ml-2 text-muted-foreground">uploaded {fmtDate(v.uploaded_at)}</span>

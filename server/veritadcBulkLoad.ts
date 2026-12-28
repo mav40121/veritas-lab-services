@@ -100,6 +100,9 @@ export function carriedRecordFor(sqlite: any, documentId: number) {
     source_manual: r.source_manual,
     also_filed_in: alsoFiledIn,
     has_face_page: !!r.face_page_path,
+    // PolicyStat: the approvals are the document's own Approval Signatures table, and its dates are month and year only.
+    signatures_in_document: Number(r.signatures_in_document) === 1,
+    dates_month_only: Number(r.dates_month_only) === 1,
     has_original: !!r.original_path,
     original_filename: r.original_filename,
     converted_from: r.converted_from,
@@ -147,16 +150,22 @@ export async function loadOneDocument(sqlite: any, meta: CarriedMeta, files: Loa
 
   const doc = files.document;
   if (!doc) return fail(400, "NO_FILE", "The document file is missing.");
+  // PolicyStat (Michael 2026-12-28, option 1): the PDF's own Approval Signatures table is the signature record, so there is
+  // no separate face page to keep, and one sent anyway is refused rather than stored as if PolicyStat had made it.
+  const signaturesInDocument = meta.sourceKind === "policystat";
   const face = files.face_page;
-  if (!face) return fail(400, "NO_FACE_PAGE", "The signature face page is missing.");
+  if (signaturesInDocument && face) return fail(400, "FACE_PAGE_NOT_EXPECTED", "A PolicyStat document carries its signatures in the document itself; send no face page.");
+  if (!signaturesInDocument && !face) return fail(400, "NO_FACE_PAGE", "The signature face page is missing.");
   const format = canonicalFormatFromMimeAndName(doc.mimetype, doc.originalname, doc.buffer);
   if (!format) return fail(400, "BAD_FORMAT", "VeritaDC doesn't accept this file type, or the file's contents don't match its type.");
-  if (canonicalFormatFromMimeAndName(face.mimetype, face.originalname, face.buffer) !== "html") {
+  if (face && canonicalFormatFromMimeAndName(face.mimetype, face.originalname, face.buffer) !== "html") {
     return fail(400, "BAD_FACE_PAGE", "The signature face page must be an HTML file.");
   }
+  // The PDF is the signature record, so it must be one VeritaDC keeps as it came.
+  if (signaturesInDocument && format !== "pdf") return fail(400, "NOT_A_PDF", "A PolicyStat document is loaded as its PDF.");
   if (meta.convertedFrom && !files.original) return fail(400, "NO_ORIGINAL", "A converted document must keep its original file.");
 
-  const incoming = doc.size + face.size + (files.original?.size ?? 0);
+  const incoming = doc.size + (face?.size ?? 0) + (files.original?.size ?? 0);
   const space = volumeSpace();
   const minFree = meta.minFreeBytes ?? DEFAULT_MIN_FREE_BYTES;
   if (space && space.freeBytes - incoming < minFree) {
@@ -170,9 +179,10 @@ export async function loadOneDocument(sqlite: any, meta: CarriedMeta, files: Loa
   // Warn, never block, the same as a person's upload. Labels only reach the result file.
   const phi = await checkUploadForPhi(doc.buffer, format);
 
-  const parts = parseSourceVersion(meta.version)!;
+  // No version from PolicyStat: stored as 0.0, which reads "No version (PolicyStat import)" (shared/policyVersion.ts).
+  const parts = signaturesInDocument ? { major: 0, minor: 0 } : parseSourceVersion(meta.version)!;
   const docHash = hashBuffer(doc.buffer);
-  const faceHash = hashBuffer(face.buffer);
+  const faceHash = face ? hashBuffer(face.buffer) : null;
   const originalHash = files.original ? hashBuffer(files.original.buffer) : null;
   const written: string[] = [];
   const save = (rel: string, buffer: Buffer) => {
@@ -204,12 +214,16 @@ export async function loadOneDocument(sqlite: any, meta: CarriedMeta, files: Loa
               change_summary, is_major_revision, uploaded_by, uploaded_at, version_major, version_minor)
            VALUES (?, 1, ?, ?, ?, ?, ?, 0, ?, datetime('now'), ?, ?)`
         )
-        .run(documentId, docRel, format, doc.size, docHash, `Carried over from ${meta.sourceSystem}, version ${meta.version}`, meta.ownerUserId, parts.major, parts.minor)
+        .run(
+          documentId, docRel, format, doc.size, docHash,
+          signaturesInDocument ? `Carried over from ${meta.sourceSystem}, which gives no version number` : `Carried over from ${meta.sourceSystem}, version ${meta.version}`,
+          meta.ownerUserId, parts.major, parts.minor
+        )
         .lastInsertRowid
     );
     // Loaded approved, so this version is the approved version (BUG-151, server/policyApprovedVersion.ts).
     sqlite.prepare("UPDATE policy_documents SET current_version_id = ?, approved_version_id = ? WHERE id = ?").run(versionId, versionId, documentId);
-    const faceRel = save(`${meta.labId}/${documentId}/carried/face-page.html`, face.buffer);
+    const faceRel = face ? save(`${meta.labId}/${documentId}/carried/face-page.html`, face.buffer) : null;
     let originalRel: string | null = null;
     if (files.original) {
       const ext = (path.extname(files.original.originalname).replace(".", "").toLowerCase().match(/^[a-z0-9]{1,8}$/) || ["bin"])[0];
@@ -221,15 +235,18 @@ export async function loadOneDocument(sqlite: any, meta: CarriedMeta, files: Loa
            (lab_id, document_id, version_id, source_system, source_number, source_status, source_version, title_as_exported,
             effective_date, last_approval_or_review, next_review_due, author, approval_rows, review_rows, version_count,
             source_manual, also_filed_in, face_page_path, face_page_bytes, face_page_sha256,
-            original_path, original_filename, original_bytes, original_sha256, converted_from, reminders_start_on, batch, loaded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            original_path, original_filename, original_bytes, original_sha256, converted_from, reminders_start_on, batch, loaded_by,
+            signatures_in_document, dates_month_only)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         meta.labId, documentId, versionId, meta.sourceSystem, meta.docNumber, meta.sourceStatus, meta.version, meta.titleAsExported,
         meta.effectiveDate, meta.lastApprovalOrReview, meta.nextReviewDue, meta.author, meta.approvalRows, meta.reviewRows, meta.versionCount,
-        meta.manualPath.join(" / "), JSON.stringify(meta.alsoFiledIn), faceRel, face.size, faceHash,
+        meta.manualPath.join(" / "), JSON.stringify(meta.alsoFiledIn), faceRel, face?.size ?? null, faceHash,
         originalRel, files.original ? meta.originalFilename || files.original.originalname : null, files.original?.size ?? null, originalHash,
-        meta.convertedFrom, meta.remindersStartOn, meta.batch, meta.loadedBy
+        meta.convertedFrom, meta.remindersStartOn, meta.batch, meta.loadedBy,
+        // NULL on a MediaLab load, so its row is exactly what it was before these columns.
+        signaturesInDocument ? 1 : null, meta.datesMonthOnly ? 1 : null
       );
     // loaded_by comes first because the audit trail screen shows the first few details: this row is under the owner's id,
     // but the load was run by Veritas Lab Services and the document was approved long before it.
@@ -253,6 +270,8 @@ export async function loadOneDocument(sqlite: any, meta: CarriedMeta, files: Loa
         original_sha256: originalHash,
         converted_from: meta.convertedFrom,
         batch: meta.batch,
+        // Only on a PolicyStat load, so a MediaLab audit row is unchanged.
+        ...(signaturesInDocument ? { source_kind: "policystat", signatures_in_document: true, dates_month_only: !!meta.datesMonthOnly } : {}),
         phi_found: phi.found,
       },
       ipAddress: request.ip ?? null,
@@ -273,7 +292,7 @@ export async function loadOneDocument(sqlite: any, meta: CarriedMeta, files: Loa
         format,
         phiChecked: phi.checked,
         phiFound: phi.found,
-        bytes: { document: doc.size, facePage: face.size, original: files.original?.size ?? 0 },
+        bytes: { document: doc.size, facePage: face?.size ?? 0, original: files.original?.size ?? 0 },
       },
     };
   } catch (err: any) {

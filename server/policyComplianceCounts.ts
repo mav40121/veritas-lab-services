@@ -28,7 +28,8 @@ export function policyOverdueDocuments(sqlite: any, labId: number, today: string
   return sqlite
     .prepare(
       `SELECT d.id, d.title, d.next_review_date, d.manual_id,
-              m.name AS manual_name
+              m.name AS manual_name,
+              (SELECT c.source_system FROM policy_carried_records c WHERE c.document_id = d.id AND c.dates_month_only = 1 LIMIT 1) AS month_only_from
          FROM policy_documents d
          LEFT JOIN policy_manuals m ON m.id = d.manual_id
         WHERE d.lab_id = ? AND d.archived_at IS NULL
@@ -37,7 +38,7 @@ export function policyOverdueDocuments(sqlite: any, labId: number, today: string
           AND date(d.next_review_date) < date(@today)
         ORDER BY d.next_review_date ASC`
     )
-    .all(labId, { today }) as any[];
+    .all(labId, { today }).map(withoutEmptyMonthOnly) as any[];
 }
 
 /** Every approved document whose next review date is today or within the next 30 days, soonest first (the page's Due soon list). */
@@ -45,7 +46,8 @@ export function policyDueSoonDocuments(sqlite: any, labId: number, today: string
   return sqlite
     .prepare(
       `SELECT d.id, d.title, d.next_review_date, d.manual_id,
-              m.name AS manual_name
+              m.name AS manual_name,
+              (SELECT c.source_system FROM policy_carried_records c WHERE c.document_id = d.id AND c.dates_month_only = 1 LIMIT 1) AS month_only_from
          FROM policy_documents d
          LEFT JOIN policy_manuals m ON m.id = d.manual_id
         WHERE d.lab_id = ? AND d.archived_at IS NULL
@@ -55,5 +57,11 @@ export function policyDueSoonDocuments(sqlite: any, labId: number, today: string
           AND date(d.next_review_date) <= date(@today, '+30 days')
         ORDER BY d.next_review_date ASC`
     )
-    .all(labId, { today }) as any[];
+    .all(labId, { today }).map(withoutEmptyMonthOnly) as any[];
+}
+
+// month_only_from is on a PolicyStat document's row only (its dates are month and year), so every other row keeps the keys it always had.
+function withoutEmptyMonthOnly(row: any): any {
+  if (row.month_only_from == null) delete row.month_only_from;
+  return row;
 }

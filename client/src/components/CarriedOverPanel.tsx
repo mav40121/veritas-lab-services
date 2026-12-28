@@ -7,7 +7,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Download, FileClock, Loader2 } from "lucide-react";
-import { carriedOverNotice } from "@shared/policyCarriedOver";
+import { carriedOverNotice, monthOnlyDate } from "@shared/policyCarriedOver";
+import { UNSTATED_VERSION_LABEL } from "@shared/policyVersion";
 
 export interface CarriedRecord {
   source_system: string;
@@ -24,6 +25,10 @@ export interface CarriedRecord {
   source_manual: string | null;
   also_filed_in: string[];
   has_face_page: boolean;
+  /** PolicyStat: the document's own Approval Signatures table is the signature record. */
+  signatures_in_document?: boolean;
+  /** PolicyStat: the dates were month and year only, kept as the 1st of the month. */
+  dates_month_only?: boolean;
   has_original: boolean;
   original_filename: string | null;
   converted_from: string | null;
@@ -98,17 +103,28 @@ export function CarriedOverPanel({
   };
 
   const signatures = carried.approval_rows + carried.review_rows;
+  // PolicyStat (shared/policyCarriedOver.ts): month-and-year dates are kept as the 1st and shown as month only.
+  const day = (s: string | null) => (carried.dates_month_only ? monthOnlyDate(s, carried.source_system) ?? fmtDate(s) : fmtDate(s));
   const rows: [string, string][] = [
     ["Document number", carried.source_number],
-    ...(carried.source_version ? ([["Version", carried.source_version]] as [string, string][]) : []),
-    ["Effective date", carried.effective_date ? fmtDate(carried.effective_date) : "Not stated"],
-    ["Last approval or review", carried.last_approval_or_review ? fmtDate(carried.last_approval_or_review) : `None stated in ${carried.source_system}`],
-    ["Next review due when carried over", carried.next_review_due ? fmtDate(carried.next_review_due) : `None set in ${carried.source_system}`],
+    ...(carried.source_version
+      ? ([["Version", carried.source_version]] as [string, string][])
+      : carried.signatures_in_document
+        ? ([["Version", UNSTATED_VERSION_LABEL]] as [string, string][])
+        : []),
+    ["Effective date", carried.effective_date ? day(carried.effective_date) : "Not stated"],
+    ["Last approval or review", carried.last_approval_or_review ? day(carried.last_approval_or_review) : `None stated in ${carried.source_system}`],
+    ["Next review due when carried over", carried.next_review_due ? day(carried.next_review_due) : `None set in ${carried.source_system}`],
     ...(carried.author ? ([["Author", carried.author]] as [string, string][]) : []),
-    [
-      "Signatures on the face page",
-      signatures === 0 ? "None listed" : `${carried.approval_rows} approval, ${carried.review_rows} periodic review`,
-    ],
+    carried.signatures_in_document
+      ? [
+          "Signature record",
+          `The Approval Signatures table in the document itself${carried.approval_rows ? ` (${carried.approval_rows} ${carried.approval_rows === 1 ? "approval" : "approvals"})` : ""}`,
+        ]
+      : [
+          "Signatures on the face page",
+          signatures === 0 ? "None listed" : `${carried.approval_rows} approval, ${carried.review_rows} periodic review`,
+        ],
     ...(carried.source_manual ? ([[`Filed in ${carried.source_system} under`, carried.source_manual]] as [string, string][]) : []),
     ...(carried.also_filed_in.length ? ([["Also filed there under", carried.also_filed_in.join("; ")]] as [string, string][]) : []),
     ...(carried.title_as_exported && carried.title_as_exported !== title
@@ -121,10 +137,10 @@ export function CarriedOverPanel({
       <div className="font-medium flex items-center gap-1">
         <FileClock size={14} /> Carried over from {carried.source_system}
       </div>
-      <p data-testid="carried-over-notice">{carriedOverNotice(carried.source_system)}</p>
+      <p data-testid="carried-over-notice">{carriedOverNotice(carried.source_system, !!carried.signatures_in_document)}</p>
       {!carried.is_current_version && (
         <p className="text-muted-foreground">
-          This history belongs to version {carried.source_version}. Later versions carry their own signatures in VeritaDC&trade;.
+          This history belongs to {carried.source_version ? `version ${carried.source_version}` : `the version carried over (${UNSTATED_VERSION_LABEL})`}. Later versions carry their own signatures in VeritaDC&trade;.
         </p>
       )}
       <dl className="grid grid-cols-1 sm:grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5">

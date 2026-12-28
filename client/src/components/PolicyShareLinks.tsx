@@ -12,6 +12,7 @@ import { labLocaleDate } from "@/lib/labDate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Copy, Share2 } from "lucide-react";
+import { vLabel } from "@shared/policyVersion";
 
 interface ShareLinkRow {
   id: number;
@@ -88,7 +89,7 @@ export function PolicyShareLinks({ labId, documentId }: { labId: number; documen
       </p>
       {data.shareable && data.shows_version && (
         <p className="text-amber-800 dark:text-amber-300" data-testid="share-links-shows-approved">
-          A revision is in progress. Links show the approved version, v{data.shows_version}, until the revision is approved.
+          A revision is in progress. Links show the approved version, {vLabel(data.shows_version)}, until the revision is approved.
         </p>
       )}
       {!data.shareable && (
