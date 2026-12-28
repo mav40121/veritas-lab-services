@@ -8215,7 +8215,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         -- Client labs group is real clients only.
         OR ((SELECT COALESCE(u.vls_support, 0) FROM users u WHERE u.id = ?) = 1 AND COALESCE(l.vls_support_access, 1) = 1 AND COALESCE(l.is_demo, 0) = 0 AND l.retired_at IS NULL)
       )
-      ORDER BY COALESCE(l.is_practice, 0) DESC, COALESCE(l.is_leadership, 0) ASC, COALESCE(lm.is_primary_lab, 0) DESC, l.id ASC
+      ORDER BY COALESCE(l.is_leadership, 0) DESC, COALESCE(l.is_practice, 0) DESC, COALESCE(lm.is_primary_lab, 0) DESC, l.id ASC
     `).all(req.userId, req.userId, req.userId, req.userId) as any[];
     // Which of those labs this user reaches only as Veritas support (no
     // membership, no org admin role): the switcher groups them as Client labs.
@@ -8283,9 +8283,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // Shared document/policy library lab (not a compliance site): excluded from
       // the readiness roll-up; the switcher labels it so it does not read as a lab.
       isRepository: !!m.is_repository,
-      // A system's practice lab (server/practiceLab.ts): listed first, a banner on every page, no email, left out of system views.
+      // A system's practice lab (server/practiceLab.ts): listed right after the leadership location, a banner on every page, no
+      // email, left out of system views.
       isPractice: Number(m.is_practice) === 1,
-      // A system's leadership location (server/leadershipLocation.ts): listed last, only Shared files and Members, never a lab record.
+      // A system's leadership location (server/leadershipLocation.ts): listed first, so its leadership finds where to share files
+      // (Michael 2026-12-28, option 1: "move this lab to the top of the list so he sees it easily"); only Shared files and
+      // Members, never a lab record.
       isLeadership: Number(m.is_leadership) === 1,
       // System/Organization entity (Phase 1). Null when the lab is standalone
       // (not in an org). The switcher groups labs by organizationId and shows

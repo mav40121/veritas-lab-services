@@ -70,9 +70,11 @@ export interface Membership {
   // and export watermark. Optional for deploy skew (older responses omit it).
   isDemo?: boolean;
   isRepository?: boolean;
-  // A system's practice lab (server/practiceLab.ts): listed first, a banner on every page. Optional for deploy skew.
+  // A system's practice lab (server/practiceLab.ts): listed right after the leadership location, a banner on every page.
+  // Optional for deploy skew.
   isPractice?: boolean;
-  // A system's leadership location (server/leadershipLocation.ts): listed last, only Shared files and Members. Optional for deploy skew.
+  // A system's leadership location (server/leadershipLocation.ts): listed first (Michael 2026-12-28), only Shared files and
+  // Members. Optional for deploy skew.
   isLeadership?: boolean;
   // System/Organization entity (Phase 1). Set when this lab belongs to an org
   // (a multi-lab customer "system"); null/undefined for a standalone lab. The
