@@ -3,7 +3,7 @@
 // Browser receipt for a health system's leadership location (Michael 2026-12-23, option 1; server/leadershipLocation.ts,
 // client/src/pages/LeadershipSharedFilesPage.tsx, client/src/components/LeadershipLocation.tsx). On a LOCAL production build
 // with a scratch DB, made-up system, people and files only:
-//   L1. the lab switcher lists it last, marked Leadership, with "Shared files, not a laboratory" where a CLIA would be
+//   L1. the lab switcher lists it first (Michael 2026-12-28), marked Leadership, with "Shared files, not a laboratory" where a CLIA would be
 //   L2. a module page in it shows the notice instead (no module runs there), with a way to Shared files; every page shows the band
 //   L3. Shared files: upload a CSV after the no-PHI confirmation, it's listed, Download gives the same bytes
 //   L4. Remove asks for a reason; the file leaves the list and shows under Removed with the reason
@@ -67,12 +67,16 @@ const open = async (who, url, opts = {}) => {
 let page = await open(owner, `/labs/${A}/dashboard`, { lab: A });
 const me = await page.evaluate(async ([b, t]) => (await fetch(`${b}/api/labs/me`, { headers: { Authorization: `Bearer ${t}` } })).json(), [BASE, owner.token]);
 const list = Array.isArray(me) ? me : me.labs || [];
-check("L1. the lab list marks the leadership location and lists it last", list[list.length - 1]?.labId === L && list[list.length - 1]?.isLeadership === true && list.find((m) => m.labId === A)?.isLeadership === false, JSON.stringify(list.map((m) => [m.labId, m.isLeadership])));
+// Michael 2026-12-28, option 1: listed first, ahead of the practice lab and every facility lab.
+check("L1. the lab list marks the leadership location and lists it first", list[0]?.labId === L && list[0]?.isLeadership === true && list.find((m) => m.labId === A)?.isLeadership === false, JSON.stringify(list.map((m) => [m.labId, m.isLeadership])));
 const switcher = page.locator('[data-testid="lab-switcher-trigger"], [data-testid="lab-switcher"]').first();
 if (await switcher.count()) {
   await switcher.click();
   const badge = await until(async () => (await page.locator(tid("lab-leadership-badge")).count()) > 0, 8000);
   check("L1. the switcher shows the Leadership badge and no CLIA line for it", badge && (await page.getByText("Shared files, not a laboratory").count()) > 0);
+  const items = (await page.getByRole("menuitem").allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim());
+  const labRows = items.filter((s) => s !== "Network overview" && s !== "Shared documents");
+  check("L1. in the switcher it is the first lab, above the laboratory", /not a laboratory record|Shared files, not a laboratory/.test(labRows[0] || ""), JSON.stringify(labRows.slice(0, 3)));
   await shot(page, "switcher");
   await page.keyboard.press("Escape");
 } else {
