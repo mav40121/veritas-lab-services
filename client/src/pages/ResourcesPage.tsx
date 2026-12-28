@@ -9,6 +9,17 @@ import { teaData } from "@/lib/cliaTeaData";
 
 const articles = [
   {
+    slug: "direct-indirect-sodium-explained",
+    title: "Two Sodium Results, Both Correct: Direct and Indirect Sodium Explained",
+    summary: "Why a chemistry analyzer and a blood gas analyzer can report different sodium results on the same patient, which patients they disagree on, why a correction has to stay on one method, and seven questions for your laboratory.",
+    category: "Analytical",
+    readTime: "7 min read",
+    author: "Michael Veri",
+    date: "December 2026",
+    tags: ["Analytical", "Sodium", "Ion-Selective Electrode", "Blood Gas", "Pseudohyponatremia"],
+    featured: true,
+  },
+  {
     slug: "order-of-draw-explained",
     title: "Order of Draw: Teach the Why, Not the Colors",
     summary: "The order of draw, tube by tube, with the reason for each step: why blue is filled to the line, why green comes before lavender, what the studies show, and seven questions for your next phlebotomy assessment.",
