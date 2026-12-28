@@ -38,7 +38,7 @@ export function policyOverdueDocuments(sqlite: any, labId: number, today: string
           AND date(d.next_review_date) < date(@today)
         ORDER BY d.next_review_date ASC`
     )
-    .all(labId, { today }) as any[];
+    .all(labId, { today }).map(withoutEmptyMonthOnly) as any[];
 }
 
 /** Every approved document whose next review date is today or within the next 30 days, soonest first (the page's Due soon list). */
@@ -57,5 +57,11 @@ export function policyDueSoonDocuments(sqlite: any, labId: number, today: string
           AND date(d.next_review_date) <= date(@today, '+30 days')
         ORDER BY d.next_review_date ASC`
     )
-    .all(labId, { today }) as any[];
+    .all(labId, { today }).map(withoutEmptyMonthOnly) as any[];
+}
+
+// month_only_from is on a PolicyStat document's row only (its dates are month and year), so every other row keeps the keys it always had.
+function withoutEmptyMonthOnly(row: any): any {
+  if (row.month_only_from == null) delete row.month_only_from;
+  return row;
 }
