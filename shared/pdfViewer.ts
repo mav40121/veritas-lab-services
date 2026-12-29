@@ -5,6 +5,8 @@
 // is blocked" in place of a PDF inside a page. The bar says so and offers the same file in a tab of its own or as a download.
 // It never hands out a copy the viewer marks: a view under a watermark (superseded, not approved, archived) or a tamper warning
 // shows the line alone, with no buttons, because the file itself carries no mark.
+// Since the site's own reader (option 2), the line shows only when the viewer has fallen back to the browser's frame (pdfBarContent,
+// Michael 2026-12-29, option 1): reader, buttons only; fallback, line and buttons; marked reader, no bar; marked fallback, the line.
 
 export const PDF_BLOCKED_NOTE =
   "If the document doesn't show below, your browser's PDF settings or an add-on (such as Adobe Acrobat) may be blocking it.";
@@ -23,6 +25,19 @@ export function pdfDownloadName(title: string | null | undefined): string {
 export function pdfBarButtons(opts: { marked: boolean; download?: boolean }): { openTab: boolean; download: boolean } {
   if (opts.marked) return { openTab: false, download: false };
   return { openTab: true, download: opts.download !== false };
+}
+
+/** How the viewer is showing the PDF: the site's own reader (also while it is still opening the file), or the browser's frame
+ *  after the reader couldn't open it. */
+export type PdfViewMode = "reader" | "frame";
+
+/** What the bar shows (Michael 2026-12-29, option 1). The line is about the browser's own frame being blocked, so it shows only
+ *  once the viewer has fallen back to that frame; while the reader opens or shows the file it is hidden, so it never flickers on
+ *  and off (hidden, then shown at most once, on the fallback). The buttons follow pdfBarButtons, unchanged. With neither, no bar. */
+export function pdfBarContent(opts: { marked: boolean; download?: boolean; mode: PdfViewMode }): { note: boolean; openTab: boolean; download: boolean; bar: boolean } {
+  const b = pdfBarButtons(opts);
+  const note = opts.mode === "frame";
+  return { note, openTab: b.openTab, download: b.download, bar: note || b.openTab || b.download };
 }
 
 // ---- The site's own PDF reader (Michael 2026-12-28, option 2; client/src/components/PdfReader.tsx) ----

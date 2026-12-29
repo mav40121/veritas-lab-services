@@ -5,7 +5,7 @@
 //   npx tsx scripts/verify-pdf-viewer-bar.mts
 import fs from "node:fs";
 import path from "node:path";
-import { PDF_BLOCKED_NOTE, pdfBarButtons, pdfDownloadName, PDF_ZOOM_STEPS, pdfZoomStep, pdfZoomLabel, pdfPageScale, pdfCanvasRatio, pdfPageCountLabel } from "../shared/pdfViewer";
+import { PDF_BLOCKED_NOTE, pdfBarButtons, pdfBarContent, pdfDownloadName, PDF_ZOOM_STEPS, pdfZoomStep, pdfZoomLabel, pdfPageScale, pdfCanvasRatio, pdfPageCountLabel } from "../shared/pdfViewer";
 
 let failures = 0;
 const check = (name: string, cond: boolean, detail = "") => { console.log(`${cond ? "PASS" : "FAIL"}  ${name}${!cond && detail ? "  :: " + detail : ""}`); if (!cond) failures++; };
@@ -30,6 +30,19 @@ eq("B1. an unmarked view: both", pdfBarButtons({ marked: false }), { openTab: tr
 eq("B2. a marked view (watermark or tamper warning): none", pdfBarButtons({ marked: true }), { openTab: false, download: false });
 eq("B3. a page with its own Download: the tab only", pdfBarButtons({ marked: false, download: false }), { openTab: true, download: false });
 eq("B4. a marked view with its own Download: still none", pdfBarButtons({ marked: true, download: false }), { openTab: false, download: false });
+
+// What the bar shows (Michael 2026-12-29, option 1): the line only on the fallback frame; the buttons as pdfBarButtons; no bar with neither.
+eq("L1. reader mode: buttons, no line", pdfBarContent({ marked: false, mode: "reader" }), { note: false, openTab: true, download: true, bar: true });
+eq("L2. fallback frame (a file the reader can't open): line and buttons", pdfBarContent({ marked: false, mode: "frame" }), { note: true, openTab: true, download: true, bar: true });
+eq("L3. a marked view the reader shows: nothing (no bar)", pdfBarContent({ marked: true, mode: "reader" }), { note: false, openTab: false, download: false, bar: false });
+eq("L4. a marked view on the fallback frame: the line, no buttons", pdfBarContent({ marked: true, mode: "frame" }), { note: true, openTab: false, download: false, bar: true });
+eq("L5. reader mode on a page with its own Download: the tab only, no line", pdfBarContent({ marked: false, download: false, mode: "reader" }), { note: false, openTab: true, download: false, bar: true });
+eq("L6. fallback on a page with its own Download: line and the tab", pdfBarContent({ marked: false, download: false, mode: "frame" }), { note: true, openTab: true, download: false, bar: true });
+// Buttons never differ between the two modes (the line is the only change).
+for (const marked of [false, true]) for (const download of [true, false]) {
+  const r = pdfBarContent({ marked, download, mode: "reader" }), f = pdfBarContent({ marked, download, mode: "frame" }), b = pdfBarButtons({ marked, download });
+  check(`L7. buttons unchanged by the mode (marked ${marked}, download ${download})`, r.openTab === b.openTab && f.openTab === b.openTab && r.download === b.download && f.download === b.download);
+}
 
 // The sweep: an inline PDF frame (<iframe src=...> or <object data=...>) appears nowhere in the client but PdfViewerFrame.tsx.
 // srcDoc frames (a document's own HTML, sandboxed) are not PDFs and stay as they are.
@@ -80,6 +93,8 @@ const frameSrc = fs.readFileSync(path.join(root, "components/PdfViewerFrame.tsx"
 check("R16. PdfViewerFrame draws the reader, keyed by the URL", /<PdfReader key=\{url\}/.test(frameSrc));
 check("R17. PdfViewerFrame falls back to the frame (iframe and object) for a URL the reader couldn't open", /onFail=\{\(\) => setFrameFor\(url\)\}/.test(frameSrc) && /<iframe src=\{url\}/.test(frameSrc) && /<object data=\{url\}/.test(frameSrc));
 check("R18. the bar's buttons and line come before the reader (unchanged rule)", frameSrc.indexOf("pdf-viewer-bar") < frameSrc.indexOf("<PdfReader"));
+check("R18a. the bar reads pdfBarContent with the viewer's own mode", /pdfBarContent\(\{ marked, download, mode: useFrame \? "frame" : "reader" \}\)/.test(frameSrc));
+check("R18b. the line is drawn only when pdfBarContent says so, and the bar only when it has something", /\{show\.note && <span[^>]*data-testid="pdf-viewer-note"/.test(frameSrc) && /\{show\.bar && \(/.test(frameSrc));
 // Every surface makes its URL with objectUrlFor, so the reader can read the bytes (the page's CSP has no blob: in connect-src).
 for (const s of surfaces) {
   const src = fs.readFileSync(path.join(root, s), "utf8");
