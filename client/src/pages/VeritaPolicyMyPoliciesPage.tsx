@@ -48,6 +48,7 @@ import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 import { objectUrlFor } from "@/lib/pdfBlobs";
 import { useStaffDocScope } from "@/hooks/useStaffLogin";
 import { AnswersRequestsPicker, DocumentChangeRequests, refreshChangeRequests } from "@/components/DocumentChangeRequests";
+import { DC_LAB_SETTING_ADMIN_ONLY_MESSAGE } from "@shared/dcLabSettings";
 import {
   Dialog,
   DialogContent,
@@ -488,8 +489,9 @@ export default function VeritaPolicyMyPoliciesPage() {
   const typeRule = (t: string | null | undefined) => docTypes.find((r) => r.doc_type === t) || null;
   const NO_TYPE = "__none__";
   const [docTypesOpen, setDocTypesOpen] = useState(false);
-  // Minor revisions (Q154): this lab's choice between re-signing and carrying signatures forward.
-  const { data: minorRevData } = useQuery<{ carryForward: boolean }>({
+  // Minor revisions (Q154): this lab's choice between re-signing and carrying signatures forward. Only the lab's owner or an
+  // admin changes it (2026-12-29, shared/dcLabSettings.ts); the server says so in can_edit.
+  const { data: minorRevData } = useQuery<{ carryForward: boolean; can_edit?: boolean }>({
     queryKey: [`/api/labs/${activeLabId}/veritapolicy/settings/minor-revisions`],
     queryFn: getQueryFn({ on401: "throw" }),
     enabled: !!activeLabId,
@@ -1088,11 +1090,15 @@ export default function VeritaPolicyMyPoliciesPage() {
     approvers: { id: number; required_role: string; user_id: number; user_name: string; user_email: string }[];
     members: { user_id: number; name: string; email: string; role: string }[];
     roleOptions: string[];
+    can_edit?: boolean;
   }>({
     queryKey: [`/api/labs/${activeLabId}/veritapolicy/manuals/${approverManualId}/approvers`],
     queryFn: getQueryFn({ on401: "throw" }),
     enabled: !!activeLabId && !!approverManualId && approversOpen,
   });
+  // Only the lab's owner or an admin, with Edit on VeritaDC, adds or removes a manual's approvers (2026-12-29,
+  // shared/dcLabSettings.ts); everyone who can open the list still reads it.
+  const canEditApprovers = !!approversData?.can_edit && !isReadOnly;
   const invalidateApprovers = () =>
     queryClient.invalidateQueries({
       queryKey: [`/api/labs/${activeLabId}/veritapolicy/manuals/${approverManualId}/approvers`],
@@ -1789,6 +1795,7 @@ export default function VeritaPolicyMyPoliciesPage() {
               setApproversOpen(true);
             }}
             title="Designate who approves documents in a specific manual (department)"
+            data-testid="approvers-open"
           >
             <ShieldCheck size={14} className="mr-1.5" /> Manual approvers
           </Button>
@@ -2660,7 +2667,7 @@ export default function VeritaPolicyMyPoliciesPage() {
             <Select
               value={minorRevData?.carryForward ? "carry" : "resign"}
               onValueChange={(v) => minorRevMutation.mutate(v === "carry")}
-              disabled={isReadOnly || minorRevMutation.isPending}
+              disabled={isReadOnly || !minorRevData?.can_edit || minorRevMutation.isPending}
             >
               <SelectTrigger className="text-sm" aria-label="Minor revisions" data-testid="minor-revision-select">
                 <SelectValue />
@@ -2670,6 +2677,9 @@ export default function VeritaPolicyMyPoliciesPage() {
                 <SelectItem value="carry">Signatures carry forward, and staff are told the document changed</SelectItem>
               </SelectContent>
             </Select>
+            {minorRevData && !minorRevData.can_edit && (
+              <p className="text-xs text-muted-foreground" data-testid="minor-revision-admin-note">{DC_LAB_SETTING_ADMIN_ONLY_MESSAGE}</p>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDocTypesOpen(false)}>Close</Button>
@@ -3857,22 +3867,29 @@ export default function VeritaPolicyMyPoliciesPage() {
                           <span className="mx-1 text-muted-foreground">:</span>
                           {a.user_name || a.user_email}
                         </span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
-                          onClick={() => removeApproverMutation.mutate(a.id)}
-                          data-fn="delete"
-                          disabled={removeApproverMutation.isPending}
-                          title="Remove"
-                        >
-                          <Trash2 size={13} />
-                        </Button>
+                        {canEditApprovers && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                            onClick={() => removeApproverMutation.mutate(a.id)}
+                            data-fn="delete"
+                            data-testid={`approver-remove-${a.id}`}
+                            disabled={removeApproverMutation.isPending}
+                            title="Remove"
+                          >
+                            <Trash2 size={13} />
+                          </Button>
+                        )}
                       </div>
                     ))
                   )}
                 </div>
-                <div className="flex items-end gap-2">
+                {approversData && !approversData.can_edit && (
+                  <p className="text-xs text-muted-foreground" data-testid="approver-admin-note">{DC_LAB_SETTING_ADMIN_ONLY_MESSAGE}</p>
+                )}
+                {canEditApprovers && (
+                <div className="flex items-end gap-2" data-testid="approver-add-row">
                   <div className="flex-1">
                     <Label className="text-xs">Role</Label>
                     <Select value={addApproverRole} onValueChange={setAddApproverRole}>
@@ -3905,6 +3922,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                     Add
                   </Button>
                 </div>
+                )}
               </>
             )}
           </div>

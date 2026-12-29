@@ -40,6 +40,7 @@ import { labLocalDate, labToday, addLabDays, labClockMiddleware, setRequestLabTz
 import { labTimeZoneInfo, isValidLabTimeZone, TIME_ZONE_CHOICES } from "@shared/labTimeZone";
 import { parseRunDetails, serializeRunDetails } from "@shared/studyRunDetails";
 import { regressionModelToStore } from "@shared/regressionModel";
+import { canChangeDcLabSettings, DC_LAB_SETTING_ADMIN_ONLY, DC_LAB_SETTING_ADMIN_ONLY_MESSAGE } from "@shared/dcLabSettings";
 import { CLIA_PRESETS } from "@shared/cliaPresets";
 import { refRangeEntered } from "@shared/refRangeEntered";
 import { classifyCriterion, criterionOf } from "@shared/studyCriterion";
@@ -42049,9 +42050,17 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
 
   // Minor revisions (Michael 2026-11-03, Q154 = 1; server/policyMinorRevision.ts): this lab's choice between staff signing
   // again on every new version (the default) and signatures carrying forward across minor revisions.
+  // Michael 2026-12-29 ("VeritaDC approver and revision settings (Changes: every lab)" = 1; shared/dcLabSettings.ts): this rule
+  // and a manual's approvers are lab-wide setup, so only the lab's owner or an admin changes them, as with the approval
+  // workflows. requireModuleEdit("veritapolicy") still runs first, so an admin needs Edit on VeritaDC too. Reads are unchanged;
+  // each GET says whether this person may change it (can_edit), which the screen reads.
+  const requireDcLabSettingsRole = (req: any, res: any, next: any) => {
+    if (canChangeDcLabSettings(req.scope?.role)) return next();
+    return res.status(403).json({ error: DC_LAB_SETTING_ADMIN_ONLY_MESSAGE, code: DC_LAB_SETTING_ADMIN_ONLY });
+  };
   app.get("/api/labs/:labId/veritapolicy/settings/minor-revisions", authMiddleware, labScopeMiddleware, (req: any, res) => {
     const sqlite = (db as any).$client;
-    res.json({ carryForward: labCarriesMinorRevisions(sqlite, req.scope.labId) });
+    res.json({ carryForward: labCarriesMinorRevisions(sqlite, req.scope.labId), can_edit: canChangeDcLabSettings(req.scope?.role) });
   });
   app.put(
     "/api/labs/:labId/veritapolicy/settings/minor-revisions",
@@ -42059,6 +42068,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     labScopeMiddleware,
     requireWriteAccess,
     requireModuleEdit("veritapolicy"),
+    requireDcLabSettingsRole,
     (req: any, res) => {
       const { carryForward } = req.body || {};
       if (typeof carryForward !== "boolean") return res.status(400).json({ error: "carryForward must be true or false", code: "BAD_VALUE" });
@@ -42290,17 +42300,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
            FROM lab_members lm JOIN users u ON u.id = lm.user_id
           WHERE lm.lab_id = ? AND lm.status = 'active' ORDER BY u.name`
       ).all(req.scope.labId);
-      res.json({ manual: { id: manualId, name: manual.name }, approvers, members, roleOptions: MANUAL_APPROVER_ROLES });
+      res.json({ manual: { id: manualId, name: manual.name }, approvers, members, roleOptions: MANUAL_APPROVER_ROLES, can_edit: canChangeDcLabSettings(req.scope?.role) });
     }
   );
 
-  // POST — add an approver mapping { requiredRole, userId }.
+  // POST — add an approver mapping { requiredRole, userId }. Owner or admin only (requireDcLabSettingsRole, 2026-12-29).
   app.post(
     "/api/labs/:labId/veritapolicy/manuals/:manualId/approvers",
     authMiddleware,
     labScopeMiddleware,
     requireWriteAccess,
     requireModuleEdit("veritapolicy"),
+    requireDcLabSettingsRole,
     (req: any, res) => {
       const manualId = Number(req.params.manualId);
       const { requiredRole, userId } = req.body || {};
@@ -42328,13 +42339,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
   );
 
-  // DELETE — remove an approver mapping.
+  // DELETE — remove an approver mapping. Owner or admin only (requireDcLabSettingsRole, 2026-12-29).
   app.delete(
     "/api/labs/:labId/veritapolicy/manuals/:manualId/approvers/:approverId",
     authMiddleware,
     labScopeMiddleware,
     requireWriteAccess,
     requireModuleEdit("veritapolicy"),
+    requireDcLabSettingsRole,
     (req: any, res) => {
       const manualId = Number(req.params.manualId);
       const approverId = Number(req.params.approverId);
@@ -42348,6 +42360,59 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       res.json({ ok: true });
     }
   );
+
+  // Read-only, header x-admin-secret only (2026-12-29, shared/dcLabSettings.ts): who set up VeritaDC's lab-wide approvers and
+  // minor-revision rule, by that person's standing in the lab today (owner, admin, staff, ...), so the change to owner-or-admin
+  // only can say what was on file. Nothing stored changes. Lab ids and counts only, no names.
+  app.get("/api/admin/veritapolicy/lab-settings-by-role", (req, res) => {
+    if (!ADMIN_SECRET || req.headers["x-admin-secret"] !== ADMIN_SECRET) return res.status(403).json({ error: "forbidden" });
+    const sqlite = (db as any).$client;
+    const labOf = sqlite.prepare("SELECT owner_user_id, organization_id, COALESCE(is_demo, 0) AS is_demo FROM labs WHERE id = ?");
+    const memberOf = sqlite.prepare("SELECT role FROM lab_members WHERE lab_id = ? AND user_id = ? AND status = 'active' ORDER BY id LIMIT 1");
+    const orgRoleOf = sqlite.prepare("SELECT org_role FROM organization_members WHERE organization_id = ? AND user_id = ? AND status = 'active' LIMIT 1");
+    const supportOf = sqlite.prepare("SELECT COALESCE(vls_support, 0) AS s FROM users WHERE id = ?");
+    // The same order labScopeMiddleware gives a role in: the lab's owner, then an admin (the lab's, or its organization's).
+    const standing = (labId: number, userId: number | null): string => {
+      if (!userId) return "unknown";
+      const lab = labOf.get(labId) as any;
+      if (lab?.owner_user_id === userId) return "owner";
+      const m = memberOf.get(labId, userId) as any;
+      if (m?.role === "owner") return "owner";
+      if (m?.role === "admin") return "admin";
+      const o = lab?.organization_id ? (orgRoleOf.get(lab.organization_id, userId) as any) : null;
+      if (o?.org_role === "org_owner" || o?.org_role === "org_admin") return "admin";
+      if (m?.role) return String(m.role);
+      if ((supportOf.get(userId) as any)?.s) return "veritas_support";
+      return "not_a_member";
+    };
+    const tally = (into: Record<string, number>, k: string) => { into[k] = (into[k] || 0) + 1; };
+    const approvers = sqlite.prepare("SELECT lab_id, created_by FROM policy_manual_approvers").all() as any[];
+    const byCreator: Record<string, number> = {};
+    const staffApproverLabs = new Set<number>();
+    let demoRows = 0;
+    for (const a of approvers) {
+      const s = standing(a.lab_id, a.created_by ?? null);
+      tally(byCreator, s);
+      if (s !== "owner" && s !== "admin" && s !== "unknown") staffApproverLabs.add(a.lab_id);
+      if ((labOf.get(a.lab_id) as any)?.is_demo) demoRows++;
+    }
+    const carryLabs = Number((sqlite.prepare("SELECT COUNT(*) AS n FROM labs WHERE dc_minor_revision_carry_forward = 1").get() as any).n);
+    const lastChanges = sqlite.prepare(
+      `SELECT lab_id, user_id FROM policy_audit_log WHERE id IN (
+         SELECT MAX(id) FROM policy_audit_log WHERE action = 'minor_revision_rule_changed' GROUP BY lab_id)`
+    ).all() as any[];
+    const byLastSetter: Record<string, number> = {};
+    const staffSetLabs: number[] = [];
+    for (const c of lastChanges) {
+      const s = standing(c.lab_id, c.user_id ?? null);
+      tally(byLastSetter, s);
+      if (s !== "owner" && s !== "admin" && s !== "unknown") staffSetLabs.push(c.lab_id);
+    }
+    res.json({
+      approvers: { total: approvers.length, by_creator_standing_today: byCreator, demo_rows: demoRows, labs_with_one_set_by_neither_owner_nor_admin: [...staffApproverLabs].sort((x, y) => x - y) },
+      minor_revision_rule: { labs_carrying_forward: carryLabs, labs_ever_changed: lastChanges.length, last_change_by_standing_today: byLastSetter, labs_last_set_by_neither_owner_nor_admin: staffSetLabs.sort((x, y) => x - y) },
+    });
+  });
 
   // ── Approval delegation (#39 MediaLab parity) ─────────────────────────
   // A reviewer who will be out names a temporary designate who INHERITS their
