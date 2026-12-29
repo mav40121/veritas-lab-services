@@ -102,9 +102,11 @@ import { hiddenModuleForOtherRoute, hiddenModuleForRequest, hiddenModulesInLab }
 import { dcManualLimitFor, dcManualRefusal, inLimit as inManualLimit, outsideLimit as outsideManualLimit } from "./dcManualLimit";
 import { BAD_MANUALS, LAB_WIDE_CHANGE_MESSAGE, MANUAL_NOT_ALLOWED, seatManualLimit } from "@shared/dcManualLimit";
 import { cleanRoleName, ROLE_NAME_MAX } from "@shared/roleName";
-import { badModuleSetting, MANAGER_SEES_ALL, MANAGER_SEES_ALL_MESSAGE, MODULE_HIDDEN, moduleHiddenMessage, seatHiddenModules } from "@shared/moduleVisibility";
+import { badModuleSetting, MODULE_HIDDEN, moduleHiddenMessage, moduleSettingsOf, seatHiddenModules } from "@shared/moduleVisibility";
+import { adminLimitedInLab, isOwnerOfLab } from "./adminModuleLimits";
+import { ADMIN_LIMITS_WRITER_SEAT_ONLY, ADMIN_LIMITS_WRITER_SEAT_ONLY_MESSAGE, moduleAccessRefusal, seatHasAdminLimits, stripAdminLimits, withAdminLimitsMarker, withKeptAdminLimits, withoutAdminLimits } from "@shared/adminModuleLimits";
 import { functionOffForOtherRoute, functionOffForRequest, functionsOffInLab, requireFunction, sendFunctionRefusal, withKeptFunctions } from "./functionPermissions";
-import { BAD_FUNCTION_SETTING, badFunctionSetting, FUNCTIONS_WRITER_SEAT_ONLY, FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE, MANAGER_HAS_ALL_FUNCTIONS, MANAGER_HAS_ALL_FUNCTIONS_MESSAGE, storedFunctions } from "@shared/functionPermissions";
+import { BAD_FUNCTION_SETTING, badFunctionSetting, FUNCTIONS_WRITER_SEAT_ONLY, FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE, storedFunctions } from "@shared/functionPermissions";
 import { staffSeatEditCounts } from "./staffSeatEditCounts";
 import { seatFactsForUser } from "./seatFacts";
 import { checkAuthToken, verifySessionJwt, issueSession, endSessions, touchSession, issuePurposeToken, verifyPurposeToken, describeDevice, clientIp } from "./sessionAuth";
@@ -1461,7 +1463,9 @@ function requireModuleEdit(module: string) {
           `SELECT 1 FROM organization_members om JOIN labs l ON l.organization_id = om.organization_id
             WHERE l.id = ? AND om.user_id = ? AND om.status = 'active' AND om.org_role IN ('org_owner','org_admin') LIMIT 1`
         ).get(activeLabId, req.userId);
-      if (adminMember) return next();
+      // An admin the lab's owner has limited (Michael 2026-12-29, shared/adminModuleLimits.ts) is judged by their seat below,
+      // as any editor is; every other admin passes as before.
+      if (adminMember && !adminLimitedInLab((db as any).$client, req.userId, activeLabId)) return next();
 
       // Otherwise check if the caller has an active seat IN THIS lab: a writer seat before a Staff seat (editSeatInLab).
       const seatRow = editSeatInLab((db as any).$client, req.userId, activeLabId) as any;
@@ -4069,7 +4073,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (staffRefusal) return res.status(400).json(staffRefusal);
     const before = seat.permissions;
     // B24: a repair that doesn't name the export, import and delete switches keeps what the seat holds.
-    const after = JSON.stringify(permissions.functions !== undefined ? permissions : withKeptFunctions(permissions, seat.permissions, seat.seat_type));
+    // A repair keeps an admin's Module access marker as the seat holds it (shared/adminModuleLimits.ts); only the owner sets it.
+    const after = JSON.stringify(withKeptAdminLimits(permissions.functions !== undefined ? permissions : withKeptFunctions(permissions, seat.permissions, seat.seat_type), seat.permissions));
     sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(after, Number(seatId));
     console.log(`[admin/set-seat-permissions] seatId=${seatId} email=${seat.seat_email} owner=${seat.owner_user_id} permissions: ${before} -> ${after}`);
     logAudit({ userId: 0, ownerUserId: seat.owner_user_id, module: "admin", action: "update", entityType: "seat.permissions", entityId: Number(seatId), entityLabel: `Veritas admin changed seat permissions for ${seat.seat_email}`, before: (() => { try { return JSON.parse(before || "{}"); } catch { return before; } })(), after: permissions, ipAddress: req.ip });
@@ -4128,7 +4133,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
     const now = new Date().toISOString();
     const newStatus = seatUserId ? "active" : "pending";
-    const permJson = JSON.stringify(resolvedPermissions);
+    // An admin's Module access limits are set only by the lab's owner on the Members page (shared/adminModuleLimits.ts).
+    const permJson = JSON.stringify(stripAdminLimits(resolvedPermissions));
     const inviteToken = crypto.randomUUID();
     try {
       sqlite.exec("BEGIN");
@@ -8256,15 +8262,25 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       })(),
       // Step D: in VeritaDC this person sees only what's assigned to them, plus a read-only lookup (server/policyReadSign.ts). The same rule as the routes.
       documentsOwnOnly: holdsStaffSeat ? !!staffOwnScope((db as any).$client, req.userId, m.lab_id, "veritapolicy") : false,
-      // B17: modules hidden for this person in this lab; the navigation and module list leave them out and the server refuses
-      // their routes (server/moduleVisibility.ts). Empty for owners, admins and Veritas support.
-      hiddenModules: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? [] : hiddenModulesInLab((db as any).$client, req.userId, m.lab_id),
-      // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to here, or null for every manual
-      // (server/dcManualLimit.ts). The VeritaDC screens leave out changes outside them; the server refuses them either way.
-      dcManualLimit: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? null : (() => { const l = dcManualLimitFor((db as any).$client, req.userId, m.lab_id); return l ? [...l.ids] : null; })(),
-      // B24: export, import or delete turned off for this person here (server/functionPermissions.ts); the screens hide those
-      // controls and the server refuses them. Empty for owners, admins, Veritas support, view-only seats and Staff logins.
-      functionsOff: (m.role === "owner" || m.role === "admin" || isVlsOnly(m)) ? [] : functionsOffInLab((db as any).$client, req.userId, m.lab_id),
+      // An admin the lab's owner has limited here (shared/adminModuleLimits.ts): their module settings, so useIsReadOnly answers as
+      // requireModuleEdit does. Null for everyone else (the owner, an admin with no limits, every member who doesn't manage the lab).
+      ...(() => {
+        const limited = !isVlsOnly(m) && m.role !== "owner" && managesLab((db as any).$client, req.userId, m.lab_id) && adminLimitedInLab((db as any).$client, req.userId, m.lab_id);
+        const seat = limited ? editSeatInLab((db as any).$client, req.userId, m.lab_id, "permissions, seat_type") as { permissions: string | null; seat_type: string | null } | null : null;
+        const skip = isVlsOnly(m) || ((m.role === "owner" || m.role === "admin") && !limited);
+        return {
+          adminModuleSettings: seat ? moduleSettingsOf(seat.permissions, seat.seat_type) : null,
+          // B17: modules hidden for this person in this lab; the navigation and module list leave them out and the server refuses
+          // their routes (server/moduleVisibility.ts). Empty for owners, admins with no limits and Veritas support.
+          hiddenModules: skip ? [] : hiddenModulesInLab((db as any).$client, req.userId, m.lab_id),
+          // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to here, or null for every manual
+          // (server/dcManualLimit.ts). The VeritaDC screens leave out changes outside them; the server refuses them either way.
+          dcManualLimit: skip ? null : (() => { const l = dcManualLimitFor((db as any).$client, req.userId, m.lab_id); return l ? [...l.ids] : null; })(),
+          // B24: export, import or delete turned off for this person here (server/functionPermissions.ts); the screens hide those
+          // controls and the server refuses them. Empty for owners, admins with no limits, Veritas support, view-only seats and Staff logins.
+          functionsOff: skip ? [] : functionsOffInLab((db as any).$client, req.userId, m.lab_id),
+        };
+      })(),
       permissions: (() => { try { return JSON.parse(m.permissions_json || '{}'); } catch { return {}; } })(),
       isPrimaryLab: !!m.is_primary_lab,
       isAccountHomeLab: homeLabId != null && Number(m.lab_id) === homeLabId,
@@ -11817,14 +11833,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (!canManageLabMembers(req.scope) || req.scope?.viaVlsSupport) pendingInvites = pendingInvites.map((inv) => ({ ...inv, invite_token: null }));
 
     // B17: for whoever manages members, each person's module settings as their seat here holds them (the seat every edit check
-    // reads, editSeatInLab), and whether they manage the lab (never hidden, never limited).
+    // reads, editSeatInLab), and whether they manage the lab. An admin is held to those settings only when the lab's owner has
+    // limited them (admin_limited, shared/adminModuleLimits.ts); seat_type_here is that seat's type and is_lab_owner marks the
+    // owner, so the page offers Module access exactly where PATCH .../permissions accepts it (moduleAccessButtonFor).
     const manager = canManageLabMembers(req.scope);
     const members = manager
       ? (rows as any[]).map((r) => {
-          const s = editSeatInLab(sqlite, Number(r.user_id), req.scope.labId, "permissions") as { permissions: string | null } | null;
+          const s = editSeatInLab(sqlite, Number(r.user_id), req.scope.labId, "permissions, seat_type") as { permissions: string | null; seat_type: string | null } | null;
           let perms: unknown = null;
           try { perms = s ? JSON.parse(s.permissions || "{}") : null; } catch { perms = {}; }
-          return { ...r, has_seat: !!s, seat_permissions: perms, manages_lab: r.role === "owner" || r.role === "admin" || managesLab(sqlite, Number(r.user_id), req.scope.labId) };
+          const managesHere = r.role === "owner" || r.role === "admin" || managesLab(sqlite, Number(r.user_id), req.scope.labId);
+          const isOwnerRow = r.role === "owner" || isOwnerOfLab(sqlite, Number(r.user_id), req.scope.labId);
+          return {
+            ...r, has_seat: !!s, seat_permissions: perms, manages_lab: managesHere, is_lab_owner: isOwnerRow, seat_type_here: s?.seat_type ?? null,
+            admin_limited: managesHere && !isOwnerRow && adminLimitedInLab(sqlite, Number(r.user_id), req.scope.labId),
+          };
         })
       : rows;
     res.json({ members, pendingInvites, seatLimits, seatCounts, staffPortal, medicalDirector, ownOnly: false });
@@ -12055,7 +12078,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const defaultPermissions = seatType === "view_only"
       ? { mode: "view_all" }
       : { mode: "edit_all" };
-    const permJson = JSON.stringify(permissions || defaultPermissions);
+    // An admin's Module access limits are set only by the lab's owner on Module access (shared/adminModuleLimits.ts), never by an invite.
+    const permJson = JSON.stringify(stripAdminLimits(permissions || defaultPermissions));
     const inviteToken = crypto.randomUUID();
 
     let inviteSeatId = 0;
@@ -12583,6 +12607,18 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE lab_members SET role = ?, updated_at = ? WHERE id = ?").run(newRole, now, memberId);
     console.log(`[labs/${req.scope.labId}/members PATCH] member_id=${memberId} role: ${member.role} -> ${newRole} (by user_id=${req.userId})`);
+    // A role change starts a fresh admin (shared/adminModuleLimits.ts): limits the owner set on an earlier admin term, and settings
+    // an admin set while this person was staff, don't come back as limits. The settings themselves stay on the seat.
+    if (member.role !== newRole) {
+      const marked = sqlite.prepare(
+        `SELECT us.id, us.permissions FROM user_seats us WHERE us.seat_user_id = @user AND us.status != 'deactivated' AND ${seatInLabSql("us", "@lab")}`
+      ).all({ user: member.user_id, lab: req.scope.labId }) as Array<{ id: number; permissions: string | null }>;
+      for (const s of marked.filter((row) => seatHasAdminLimits(row.permissions))) {
+        const cleared = withoutAdminLimits(JSON.parse(s.permissions || "{}"));
+        sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(JSON.stringify(cleared), s.id);
+        logAudit({ userId: req.userId, ownerUserId: labOwner ?? req.userId, module: "account", action: "update", entityType: "lab_member.permissions", entityId: member.user_id, entityLabel: `Admin Module access limits cleared by a role change in lab ${req.scope.labId}`, before: JSON.parse(s.permissions || "{}"), after: cleared, ipAddress: req.ip });
+      }
+    }
     if (member.role !== newRole) {
       const who = sqlite.prepare("SELECT COALESCE(name, email) AS n FROM users WHERE id = ?").get(member.user_id) as any;
       logAudit({ userId: req.userId, ownerUserId: labOwner ?? req.userId, module: "account", action: "update", entityType: "lab_member.role", entityId: member.user_id, entityLabel: `${who?.n || `User ${member.user_id}`}: role ${member.role} -> ${newRole} in lab ${req.scope.labId}`, before: { role: member.role }, after: { role: newRole }, ipAddress: req.ip });
@@ -12727,6 +12763,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // default permissions on new invites so this endpoint is rarely needed
   // going forward, but still required for: (a) editing past invites,
   // (b) granting view_only on a specific module, (c) custom mode setup.
+  //
+  // Michael 2026-12-29 (option 1, shared/adminModuleLimits.ts): an admin's Module access is set by the lab's owner only, on an
+  // editing seat, and the save writes the marker that holds the admin to it (or clears it when it limits nothing). Nobody changes
+  // their own, and the owner's can't be limited. Anyone else's save never carries the marker.
   app.patch("/api/labs/:labId/members/:memberId/permissions", authMiddleware, labScopeMiddleware, (req: any, res) => {
     if (!canManageLabMembers(req.scope)) return res.status(403).json({ error: "Owner or admin required" });
     const memberId = Number(req.params.memberId);
@@ -12737,17 +12777,21 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     }
     const sqlite = (db as any).$client;
     const member = sqlite.prepare(
-      "SELECT lm.id, lm.user_id, u.email FROM lab_members lm JOIN users u ON u.id = lm.user_id WHERE lm.id = ? AND lm.lab_id = ?"
+      "SELECT lm.id, lm.user_id, lm.role, u.email FROM lab_members lm JOIN users u ON u.id = lm.user_id WHERE lm.id = ? AND lm.lab_id = ?"
     ).get(memberId, req.scope.labId) as any;
     if (!member) return res.status(404).json({ error: "Member not found in this lab" });
     const lab = sqlite.prepare("SELECT owner_user_id FROM labs WHERE id = ?").get(req.scope.labId) as any;
     if (!lab) return res.status(404).json({ error: "Lab not found" });
-    // B17: a module is View, Edit or Hidden; the lab's owner and its admins see every module (shared/moduleVisibility.ts).
+    // Who may set this row (shared/adminModuleLimits.ts moduleAccessRefusal, the same rule the page's button follows).
+    const targetManages = member.role === "owner" || member.role === "admin" || managesLab(sqlite, Number(member.user_id), req.scope.labId);
+    const refusedRow = moduleAccessRefusal({
+      viewerManages: true, viewerIsOwner: isLabOwner(req.scope), isSelf: Number(member.user_id) === Number(req.userId),
+      targetIsOwner: member.role === "owner" || Number(member.user_id) === Number(lab.owner_user_id), targetManages,
+    });
+    if (refusedRow) return res.status(403).json(refusedRow);
+    // B17: a module is View, Edit or Hidden (shared/moduleVisibility.ts).
     const badSetting = badModuleSetting(permissions);
     if (badSetting) return res.status(400).json({ error: `A module can be View, Edit or Hidden (${badSetting}).`, code: "BAD_MODULE_SETTING" });
-    if (seatHiddenModules(permissions).length && managesLab(sqlite, Number(member.user_id), req.scope.labId)) {
-      return res.status(400).json({ error: MANAGER_SEES_ALL_MESSAGE, code: MANAGER_SEES_ALL });
-    }
     // The seat the edit check reads (editSeatInLab's rule and order): tied to this lab before one with no lab (Q287 = 1; a
     // seat with no lab counts here when the member holds it), a writer seat before a Staff seat, so the seat that edits changes.
     const seat = sqlite.prepare(
@@ -12757,11 +12801,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         ORDER BY ${seatInLabOrderSql("us")}`
     ).get({ owner: lab.owner_user_id, email: String(member.email).toLowerCase(), lab: req.scope.labId, user: member.user_id }) as any;
     if (!seat) return res.status(404).json({ error: "Seat row not found for this member" });
+    // An admin's limits are set on an editing seat; a Staff login or a view-only seat has nothing to limit for an admin.
+    if (targetManages && isReadOnlySeatType(seat.seat_type)) return res.status(400).json({ error: ADMIN_LIMITS_WRITER_SEAT_ONLY_MESSAGE, code: ADMIN_LIMITS_WRITER_SEAT_ONLY });
     // A Staff seat never edits (Michael 2026-11-11): edit on one is refused and nothing is stored.
     const staffRefusal = staffSeatEditRefusal(seat.seat_type, permissions);
     if (staffRefusal) return res.status(400).json(staffRefusal);
     // B17: VeritaDC edit limited to chosen manuals (shared/dcManualLimit.ts): one or more of this lab's manuals, for someone with
-    // Edit on VeritaDC who doesn't manage the lab.
+    // Edit on VeritaDC (an admin too, set by the owner).
     if ((permissions as any).dcManuals !== undefined) {
       const ids = (permissions as any).dcManuals;
       const known = new Set((sqlite.prepare("SELECT id FROM policy_manuals WHERE lab_id = ? AND archived_at IS NULL").all(req.scope.labId) as any[]).map((r) => Number(r.id)));
@@ -12771,24 +12817,22 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       if (effectiveSeatPermission(seat.seat_type, permissions as SeatPermissions, "veritapolicy") !== "edit") {
         return res.status(400).json({ error: "Manuals are chosen only for someone with Edit on VeritaDC™.", code: BAD_MANUALS });
       }
-      if (managesLab(sqlite, Number(member.user_id), req.scope.labId)) {
-        return res.status(400).json({ error: "The lab's owner and its admins edit every manual.", code: MANAGER_SEES_ALL });
-      }
     }
     // B24: the function switches (shared/functionPermissions.ts): export, import and delete, each on (true) or off (false); only
     // off is stored. A save that doesn't name them keeps what the seat holds, so no other screen turns one back on. Never off for
-    // the lab's owner or an admin, and only on a writer seat: a view-only seat and a Staff login keep today's rules.
+    // the lab's owner, and only on a writer seat: a view-only seat and a Staff login keep today's rules.
     let toStore: Record<string, unknown> = { ...(permissions as any) };
     if ((permissions as any).functions !== undefined) {
       const bad = badFunctionSetting((permissions as any).functions) ?? (typeof (permissions as any).mode !== "string" ? "functions go with a module mode (Edit all, View all or custom)." : null);
       if (bad) return res.status(400).json({ error: bad, code: BAD_FUNCTION_SETTING });
       const off = storedFunctions((permissions as any).functions);
-      if (off && managesLab(sqlite, Number(member.user_id), req.scope.labId)) return res.status(400).json({ error: MANAGER_HAS_ALL_FUNCTIONS_MESSAGE, code: MANAGER_HAS_ALL_FUNCTIONS });
       if (off && isReadOnlySeatType(seat.seat_type)) return res.status(400).json({ error: FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE, code: FUNCTIONS_WRITER_SEAT_ONLY });
       if (off) toStore.functions = off; else delete toStore.functions;
     } else {
       toStore = withKeptFunctions(toStore, seat.permissions, seat.seat_type);
     }
+    // The owner's save on an admin writes the marker that holds them to it (cleared when it limits nothing); no other save carries it.
+    toStore = targetManages ? withAdminLimitsMarker(toStore, seat.seat_type) : withoutAdminLimits(toStore);
     const before = seat.permissions;
     const after = JSON.stringify(toStore);
     sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(after, seat.id);
@@ -33989,7 +34033,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // handles either shape on read, so this default is safe with both old
     // and new clients.
     const DEFAULT_PERMISSIONS_JSON = JSON.stringify({ mode: 'view_all' });
-    const permJson = JSON.stringify(req.body.permissions || JSON.parse(DEFAULT_PERMISSIONS_JSON));
+    // An admin's Module access limits are set only on the Members page's Module access (shared/adminModuleLimits.ts).
+    const permJson = JSON.stringify(stripAdminLimits(req.body.permissions || JSON.parse(DEFAULT_PERMISSIONS_JSON)));
 
     // Generate invite token for the invitation link
     const inviteToken = crypto.randomUUID();
@@ -34167,7 +34212,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (staffRefusal) return res.status(400).json(staffRefusal);
 
     // B24: the export, import and delete switches are set per lab on the Members page; a save here keeps what the seat holds.
-    const permJson = JSON.stringify(withKeptFunctions(permissions && typeof permissions === "object" ? permissions : {}, seat.permissions, seat.seat_type));
+    // An admin's Module access limits (shared/adminModuleLimits.ts) are set on the Members page; a save here keeps the marker as it is.
+    const permJson = JSON.stringify(withKeptAdminLimits(withKeptFunctions(permissions && typeof permissions === "object" ? permissions : {}, seat.permissions, seat.seat_type), seat.permissions));
     (db as any).$client.prepare(
       "UPDATE user_seats SET permissions = ? WHERE id = ?"
     ).run(permJson, seatId);

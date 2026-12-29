@@ -6,8 +6,8 @@
 //
 // Stored in the seat's permissions (user_seats.permissions, the mode shape) as functions: { export: false, ... }; only a switch
 // that is off is stored, and a seat with no `functions` key has all three on. The lab's owner, its admins and an organization's
-// owners and admins keep all three (nothing can be turned off for them, and anything stored is ignored once someone manages the
-// lab); Veritas support keeps its own rule; a view-only seat and a Staff login keep today's rules, so the switches apply to
+// owners and admins keep all three (anything stored is ignored once someone manages the lab), except an admin the lab's owner has
+// limited (shared/adminModuleLimits.ts, Michael 2026-12-29), who is held to their seat's switches; Veritas support keeps its own rule; a view-only seat and a Staff login keep today's rules, so the switches apply to
 // writer seats only.
 //
 // The server decides by the route Express matched (routeFunction below): labScopeMiddleware for every /api/labs/:labId route
@@ -51,8 +51,6 @@ export function functionRefusedMessage(fn: FunctionKey): string {
 export const FUNCTION_REFUSED_HEADER = "X-Function-Refused";
 
 export const BAD_FUNCTION_SETTING = "BAD_FUNCTION_SETTING";
-export const MANAGER_HAS_ALL_FUNCTIONS = "MANAGER_HAS_ALL_FUNCTIONS";
-export const MANAGER_HAS_ALL_FUNCTIONS_MESSAGE = "The lab's owner and its admins keep every function, so none can be turned off for them.";
 export const FUNCTIONS_WRITER_SEAT_ONLY = "FUNCTIONS_WRITER_SEAT_ONLY";
 export const FUNCTIONS_WRITER_SEAT_ONLY_MESSAGE =
   "These switches are for editing seats. A view-only seat and a Staff login keep their own rules, so nothing is turned off on them.";

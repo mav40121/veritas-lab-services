@@ -46,7 +46,8 @@
 // inventory mutation endpoints. Same shape sweep landed on veritatrack and
 // veritacheck_verifications in the same PR.
 
-import { editSeatInLab, legacySeatForUser, managesLab, staffOnlyInLab } from "./seatContext";
+import { editSeatInLab, legacySeatForUser, staffOnlyInLab } from "./seatContext";
+import { managesLabWithoutLimits } from "./adminModuleLimits";
 import { effectiveSeatPermission } from "@shared/seatEditRule";
 
 // Loose any to avoid coupling to better-sqlite3's exported type shape; the
@@ -124,10 +125,13 @@ export function staffOutsideRecordLab(sqlite: SqliteLike, req: any, rowLabId: un
 
 const isRead = (req: any): boolean => ["GET", "HEAD", "OPTIONS"].includes(String(req?.method || "GET").toUpperCase());
 
-/** Edit on a module in one lab: the lab's owner, an owner or admin of it or of its organization, or a seat there whose permissions say edit. */
+/**
+ * Edit on a module in one lab: the lab's owner, an owner or admin of it or of its organization, or a seat there whose permissions
+ * say edit. An admin the owner has limited (shared/adminModuleLimits.ts) is judged by that seat.
+ */
 export function moduleEditInLab(sqlite: SqliteLike, labId: number, userId: number, module: string): boolean {
   if (!(Number(labId) > 0)) return false;
-  if (managesLab(sqlite, userId, labId)) return true;
+  if (managesLabWithoutLimits(sqlite, userId, labId)) return true;
   const seat = editSeatInLab(sqlite, userId, labId) as { permissions: string | null; seat_type: string | null } | null;
   if (!seat) return false;
   let perms: any = {};

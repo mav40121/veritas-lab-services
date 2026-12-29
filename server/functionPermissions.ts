@@ -9,9 +9,10 @@
 //
 // The seat read is the one every edit check reads (server/seatContext.ts editSeatInLab). The lab's owner, its admins and an
 // organization's owners and admins are never limited, nor is Veritas support (no seat); a view-only seat and a Staff login
-// keep today's rules.
+// keep today's rules. An admin the owner has limited (shared/adminModuleLimits.ts) is judged by their seat like any editor.
 
-import { editSeatInLab, labsRequestCanReach, managesLab } from "./seatContext";
+import { editSeatInLab, labsRequestCanReach } from "./seatContext";
+import { managesLabWithoutLimits, roleSkipsModuleChecks } from "./adminModuleLimits";
 import { isReadOnlySeatType } from "@shared/seatEditRule";
 import { permissionsWithSettings } from "@shared/moduleVisibility";
 import {
@@ -31,12 +32,12 @@ export function withKeptFunctions(permissions: Record<string, unknown>, storedPe
   return { ...shaped, functions: Object.fromEntries(off.map((k) => [k, false])) };
 }
 
-/** The functions turned off for this person in this lab: none for anyone who manages it or on a read-only seat, else what their writer seat holds. */
+/** The functions turned off for this person in this lab: none for anyone who manages it unlimited or on a read-only seat, else what their writer seat holds. */
 export function functionsOffInLab(sqlite: any, userId: number, labId: number): FunctionKey[] {
   const seat = editSeatInLab(sqlite, userId, labId, "permissions, seat_type") as { permissions: string | null; seat_type: string | null } | null;
   if (!seat || isReadOnlySeatType(seat.seat_type)) return [];
   const off = seatFunctionsOff(seat.permissions);
-  if (!off.length || managesLab(sqlite, userId, labId)) return [];
+  if (!off.length || managesLabWithoutLimits(sqlite, userId, labId)) return [];
   return off;
 }
 
@@ -53,10 +54,11 @@ const routePathOf = (req: any): string => (typeof req.route?.path === "string" ?
 
 /**
  * For a /api/labs/:labId route: the function this request needs when it is off for the person making it, else null. `role` is
- * labScopeMiddleware's (an org admin and Veritas support read as admin), so a manager is let through before any lookup.
+ * labScopeMiddleware's (an org admin and Veritas support read as admin), so a manager is let through before any lookup, unless
+ * the owner has limited them here.
  */
 export function functionOffForRequest(sqlite: any, req: any, labId: number, role: string | null): FunctionKey | null {
-  if (role === "owner" || role === "admin") return null;
+  if (roleSkipsModuleChecks(sqlite, req, labId, role)) return null;
   const fn = routeFunction(routePathOf(req), req.method, req.body);
   if (!fn) return null;
   return functionsOffInLab(sqlite, Number(req.userId), labId).includes(fn) ? fn : null;
@@ -94,7 +96,7 @@ export function requireFunction(sqlite: any, req: any, res: any, fn: FunctionKey
   const labId = Number(req.scope?.labId ?? req.params?.labId);
   const role = req.scope?.role ?? null;
   const off = Number.isInteger(labId) && labId > 0 && req.params?.labId
-    ? role !== "owner" && role !== "admin" && functionsOffInLab(sqlite, userId, labId).includes(fn)
+    ? !roleSkipsModuleChecks(sqlite, req, labId, role) && functionsOffInLab(sqlite, userId, labId).includes(fn)
     : offInReach(sqlite, req, userId, fn);
   if (!off) return true;
   sendFunctionRefusal(res, fn);

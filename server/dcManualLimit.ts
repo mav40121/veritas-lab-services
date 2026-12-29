@@ -7,9 +7,11 @@
 // by its scope. A new document is multipart, so its manual is read in the route after the upload (req.dcManualLimit). Anything
 // else that needs VeritaDC edit (settings, approval routes, groups, delegations, email notices, surveyor links, system document
 // copies, IQCP, the older master list) covers the whole laboratory and is refused to a limited editor. Reads are never limited.
-// The lab's owner, its admins and a seat without Edit on VeritaDC are never limited.
+// The lab's owner, its admins and a seat without Edit on VeritaDC are never limited, except an admin the owner has limited
+// (shared/adminModuleLimits.ts), who is judged by their seat like any editor.
 
-import { editSeatInLab, managesLab } from "./seatContext";
+import { editSeatInLab } from "./seatContext";
+import { managesLabWithoutLimits } from "./adminModuleLimits";
 import { effectiveSeatPermission } from "@shared/seatEditRule";
 import { LAB_WIDE_CHANGE_MESSAGE, manualLimitMessage, manualsUnder, MANUAL_NOT_ALLOWED, seatManualLimit } from "@shared/dcManualLimit";
 import type { SeatPermissions } from "@shared/schema";
@@ -31,7 +33,7 @@ function limitFrom(sqlite: any, labId: number, chosen: number[]): ManualLimit {
   };
 }
 
-/** This person's VeritaDC edit limit in this lab, or null when not limited (manages the lab, no seat, no Edit, nothing chosen). */
+/** This person's VeritaDC edit limit in this lab, or null when not limited (manages the lab unlimited, no seat, no Edit, nothing chosen). */
 export function dcManualLimitFor(sqlite: any, userId: number, labId: number): ManualLimit | null {
   const seat = editSeatInLab(sqlite, userId, labId, "permissions, seat_type") as { permissions: string | null; seat_type: string | null } | null;
   const chosen = seat ? seatManualLimit(seat.permissions) : null;
@@ -39,7 +41,7 @@ export function dcManualLimitFor(sqlite: any, userId: number, labId: number): Ma
   let perms: SeatPermissions = null;
   try { perms = JSON.parse(seat!.permissions || "{}"); } catch { return null; }
   if (effectiveSeatPermission(seat!.seat_type, perms, "veritapolicy") !== "edit") return null;
-  if (managesLab(sqlite, userId, labId)) return null;
+  if (managesLabWithoutLimits(sqlite, userId, labId)) return null;
   return limitFrom(sqlite, labId, chosen);
 }
 
