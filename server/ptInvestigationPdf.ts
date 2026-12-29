@@ -5,7 +5,7 @@
 // with each line's Yes / No / N/A, findings / root cause / corrective action side by side, retraining, patient impact, and the three
 // review and approval signatures. The lab's name and CLIA number are in the header; the standard VeritaPT footer is on every page.
 // No em dashes: this is a customer-facing PDF.
-import { PT_INV_ASSESSMENTS, PT_INV_CATEGORIES, PT_INV_GRID, PT_INV_ROLES, PT_INV_ROLE_LABEL, PT_INV_ROOT_CAUSES, PT_INV_STATE_LABEL, PT_INV_VENDORS, type PtInvContent, type PtInvRole, type PtInvState } from "@shared/ptInvestigation";
+import { PT_INV_ASSESSMENTS, PT_INV_CATEGORIES, PT_INV_GRID, PT_INV_ROLES, PT_INV_ROLE_LABEL, PT_INV_ROOT_CAUSES, PT_INV_STATE_LABEL, PT_INV_VENDORS, ptInvImpactQuestionPdf, type PtInvContent, type PtInvImpactWording, type PtInvRole, type PtInvState } from "@shared/ptInvestigation";
 import { signedWithText } from "@shared/eSignature";
 import { ptImportedLabel } from "@shared/ptEvents";
 import { setPdfContent } from "./pdfContent";
@@ -34,6 +34,9 @@ export interface PtInvPrintable {
   scope?: "analyte" | "event" | "group";
   analytes?: string[];
   members?: Array<{ id: number; analytes: string[] }> | null;
+  /** The patient impact question the investigation asks (REQ-208, 2026-12-29): "could" from then on; missing or "were" is the
+   *  original, as every investigation from before prints. */
+  impact_wording?: PtInvImpactWording | null;
 }
 
 /** The printed line saying which analytes the investigation covers (one sign-off covers every analyte of a grouped one). */
@@ -120,7 +123,7 @@ export function buildPtInvestigationHTML(v: PtInvPrintable, lab: { labName: stri
       <div class="sv">Is Retraining/Competency required? ${pick(c.retraining_required === "yes", "Yes")} ${pick(c.retraining_required === "no", "No")}</div>
       <div class="sv">If Y, documentation: <span class="txt">${esc(c.retraining_documentation) || (c.retraining_required === "yes" ? "in the personnel file" : "")}</span></div></div>
     <div><div class="lbl">Patient Impact</div>
-      <div class="sv">Were Patient Results Impacted: ${pick(c.patient_impact === "yes", "Yes")} ${pick(c.patient_impact === "no", "No")}</div>
+      <div class="sv">${esc(ptInvImpactQuestionPdf(v.impact_wording))}: ${pick(c.patient_impact === "yes", "Yes")} ${pick(c.patient_impact === "no", "No")}</div>
       <div class="sv">How was this determined: <span class="txt">${esc(c.patient_impact_how)}</span></div>
       <div class="sv">If Y, notification / correction process for affected patient results: <span class="txt">${esc(c.patient_impact_process)}</span></div></div>
   </div>

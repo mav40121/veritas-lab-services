@@ -12,7 +12,7 @@ import { useFreshRecord } from "@/lib/freshRecord";
 import { signedWithText } from "@shared/eSignature";
 import type { PtEvent } from "@shared/ptEvents";
 import {
-  emptyPtInvSample, ptAnalyteKey, ptInvAnalytesToOpen, ptInvAssessmentOf, PT_INV_ASSESSMENTS, PT_INV_CATEGORIES, PT_INV_EVENT_NUMBERS, PT_INV_GRID, PT_INV_MAX_SAMPLES, PT_INV_PURPOSE,
+  emptyPtInvSample, ptAnalyteKey, ptInvAnalytesToOpen, ptInvAssessmentOf, ptInvImpactQuestion, PT_INV_ASSESSMENTS, PT_INV_CATEGORIES, PT_INV_EVENT_NUMBERS, PT_INV_GRID, PT_INV_MAX_SAMPLES, PT_INV_PURPOSE,
   PT_INV_ROLE_LABEL, PT_INV_ROLE_WORDS, PT_INV_ROOT_CAUSES, PT_INV_STATE_LABEL, PT_INV_VENDORS, type PtInvContent, type PtInvRole, type PtInvSample, type PtInvState,
 } from "@shared/ptInvestigation";
 import { PtError, PtField, ptInputClass, ptSelectClass, ptRequest, usePtChanged } from "./ptUi";
@@ -26,6 +26,8 @@ interface PtInvListRow {
 }
 interface PtInvView {
   id: number; event_label: string | null; program_label: string | null; content: PtInvContent; state: PtInvState; next_role: PtInvRole | null; missing: string[];
+  /** The patient impact question this investigation asks (REQ-208): "could" from 12/29/2026, "were" for one opened before. */
+  impact_wording?: "were" | "could";
   locked_at: string | null; created_by_name: string | null; created_at: string; updated_at: string;
   imported?: { batch_id: number; label: string; is_test: boolean } | null;
   scope?: PtInvScope; analytes?: string[]; members?: PtInvMember[] | null; grouped_into_id?: number | null; ended?: { at: string; day: string | null; reason: string | null } | null;
@@ -334,7 +336,7 @@ function InvestigationBody({ labId, data, canEdit, roster, refetch }: { labId: n
         </div>
         <div className="space-y-2 rounded border p-3">
           <h3 className="text-sm font-semibold">Patient impact</h3>
-          <div><span className="text-xs font-medium mr-2">Were patient results impacted?</span>
+          <div><span className="text-xs font-medium mr-2" data-testid="ptinv-impact-question">{ptInvImpactQuestion(data.impact_wording)}</span>
             <Choice checked={c.patient_impact === "yes"} label="Yes" disabled={!editable} onChange={() => set("patient_impact", "yes")} testId="ptinv-impact-yes" />
             <Choice checked={c.patient_impact === "no"} label="No" disabled={!editable} onChange={() => set("patient_impact", "no")} testId="ptinv-impact-no" /></div>
           <PtField label="How was this determined">{ta("patient_impact_how", 3)}</PtField>

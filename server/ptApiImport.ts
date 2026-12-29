@@ -371,7 +371,9 @@ export function splitPtApiInvestigationsByAnalyte(sqlite: any, batchId: number, 
     const end = sqlite.prepare("UPDATE pt_investigations SET ended_at = ?, ended_reason = 'split', ended_by_user_id = 0 WHERE id = ?");
     for (const p of plan) {
       if (!still.get(p.row.id)) throw new Error(`COUNT_CHANGED: investigation ${p.row.id} changed`);
-      const ids = p.analytes.map((analyte) => ({ id: insertPtInvRow(sqlite, ptInvRowFor(p.event, analyte, { labId: Number(p.row.lab_id), userId: 0, name: p.row.created_by_name ?? null, now, importBatchId: batchId, splitFromId: Number(p.row.id) })), analyte }));
+      // Each replacement keeps the patient impact question of the investigation it replaces (REQ-208): one imported before 12/29/2026
+      // asks the original question, so its per-analyte investigations do too.
+      const ids = p.analytes.map((analyte) => ({ id: insertPtInvRow(sqlite, ptInvRowFor(p.event, analyte, { labId: Number(p.row.lab_id), userId: 0, name: p.row.created_by_name ?? null, now, importBatchId: batchId, splitFromId: Number(p.row.id), wording: p.row.patient_impact_wording ?? null })), analyte }));
       end.run(now, p.row.id);
       made.push({ from: Number(p.row.id), ids });
     }
@@ -440,6 +442,25 @@ export function registerPtApiImportRoutes(app: Express, deps: { sqlite: () => an
     const orgId = Number(req.query.organizationId);
     const rows = deps.sqlite().prepare("SELECT id, label, is_test, created_at, undone_at, counts_json FROM pt_import_batches WHERE (? IS NULL OR organization_id = ?) ORDER BY id DESC").all(Number.isInteger(orgId) ? orgId : null, Number.isInteger(orgId) ? orgId : null) as any[];
     res.json({ batches: rows.map((r) => ({ id: Number(r.id), label: r.label, is_test: Number(r.is_test) === 1, created_at: r.created_at, undone_at: r.undone_at ?? null, made: JSON.parse(r.counts_json || "{}").made ?? null })) });
+  });
+
+  // GET /api/admin/pt/investigation-wording-counts[?before=<ISO time>]  (header x-admin-secret only; read-only, counts and lab ids,
+  // no names). The patient impact question on file (REQ-208, 2026-12-29): how many investigations ask the original "Were patient
+  // results impacted?" (patient_impact_wording NULL or anything but 'could') and how many the new "Could ...", in all and by lab id;
+  // with `before`, the same for rows created before that moment, so a read right after the deploy shows every row from before it
+  // still asks the original question.
+  app.get("/api/admin/pt/investigation-wording-counts", adminOnly, (req: any, res: any) => {
+    const sqlite = deps.sqlite();
+    const isNew = "COALESCE(patient_impact_wording, '') = 'could'";
+    const cols = `COUNT(*) AS total, SUM(CASE WHEN ${isNew} THEN 1 ELSE 0 END) AS could`;
+    const shape = (r: any) => ({ total: Number(r?.total ?? 0), original: Number(r?.total ?? 0) - Number(r?.could ?? 0), could: Number(r?.could ?? 0) });
+    const before = typeof req.query.before === "string" && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before).toISOString() : null;
+    if (req.query.before !== undefined && !before) return res.status(400).json({ error: "before must be an ISO time", code: "BAD_BEFORE" });
+    res.json({
+      ...shape(sqlite.prepare(`SELECT ${cols} FROM pt_investigations`).get()),
+      by_lab: (sqlite.prepare(`SELECT lab_id, ${cols} FROM pt_investigations GROUP BY lab_id ORDER BY lab_id`).all() as any[]).map((r) => ({ lab_id: Number(r.lab_id), ...shape(r) })),
+      before: before ? { at: before, ...shape(sqlite.prepare(`SELECT ${cols} FROM pt_investigations WHERE julianday(created_at) < julianday(?)`).get(before)) } : null,
+    });
   });
 
   // GET /api/admin/pt/api-import/:batchId  what the batch holds now, by laboratory.
