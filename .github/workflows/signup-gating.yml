@@ -113,6 +113,10 @@ jobs:
         # Michael 2026-12-28, option 1: an approval count is the Approval Signatures table's rows, never a page footer's
         # date; a title the export cut off is read from the page footer (shared/policyStatText.ts). Made-up text only.
         run: npx tsx scripts/verify-policystat-text.mts
+      - name: Verify the bar above every VeritaDC PDF
+        # Michael 2026-12-28, option 1: every inline VeritaDC PDF goes through PdfViewerFrame (the line, Open in new tab,
+        # Download); a marked or tampered view hands out no copy (shared/pdfViewer.ts).
+        run: npx tsx scripts/verify-pdf-viewer-bar.mts
       - name: Install pdftotext for the PolicyStat load script test
         run: command -v pdftotext || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
       - name: Run VeritaDC carried-over correction integration test

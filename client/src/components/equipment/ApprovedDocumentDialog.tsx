@@ -5,9 +5,11 @@ import { authHeaders } from "@/lib/auth";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { AddendaNotice, type AddendumView } from "@/components/AddendaView";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 
 type About = { title?: string; doc_number?: string | null; version?: string | null; revision_in_progress?: boolean; addenda_count?: number };
-type View = { kind: "loading" } | { kind: "pdf" | "image"; url: string } | { kind: "html"; html: string } | { kind: "error"; message: string };
+// tampered: the server's flag on the file (X-VeritaPolicy-Tamper); the PDF bar then hands out no copy (components/PdfViewerFrame.tsx).
+type View = { kind: "loading" } | { kind: "pdf" | "image"; url: string; tampered?: boolean } | { kind: "html"; html: string } | { kind: "error"; message: string };
 
 const frameDoc = (html: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.5;color:#28251D;background:#fff;margin:16px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #d0d0d0;padding:4px;vertical-align:top}</style></head><body>${html}</body></html>`;
@@ -40,7 +42,7 @@ export function ApprovedDocumentDialog({ url, label, onClose }: { url: string | 
         try { if (live) setAbout(JSON.parse(decodeURIComponent(r.headers.get("X-Document") || "%7B%7D"))); } catch { /* the title is a convenience */ }
         const blob = await r.blob();
         objectUrl = URL.createObjectURL(blob);
-        if (live) setView({ kind: blob.type.startsWith("image/") ? "image" : "pdf", url: objectUrl });
+        if (live) setView({ kind: blob.type.startsWith("image/") ? "image" : "pdf", url: objectUrl, tampered: r.headers.get("X-VeritaPolicy-Tamper") === "yes" });
       } catch {
         if (live) setView({ kind: "error", message: "The document could not be opened." });
       }
@@ -73,7 +75,7 @@ export function ApprovedDocumentDialog({ url, label, onClose }: { url: string | 
         <AddendaNotice addenda={addenda} headers={authHeaders()} />
         {view.kind === "loading" && <p className="text-sm text-muted-foreground py-6">Loading...</p>}
         {view.kind === "error" && <p className="text-sm text-red-700 dark:text-red-400 py-6" data-testid="approved-document-error">{view.message}</p>}
-        {view.kind === "pdf" && <iframe src={view.url} title={about.title || label} className="w-full h-[65vh] rounded border bg-white" />}
+        {view.kind === "pdf" && <PdfViewerFrame url={view.url} title={about.title || label} frameClassName="w-full h-[65vh] rounded border bg-white" marked={!!view.tampered} />}
         {view.kind === "image" && <img src={view.url} alt={about.title || label} className="max-w-full max-h-[65vh] mx-auto" />}
         {view.kind === "html" && <iframe sandbox="allow-popups" srcDoc={frameDoc(view.html)} title={about.title || label} className="w-full h-[65vh] rounded border bg-white" data-testid="approved-document-frame" />}
       </DialogContent>

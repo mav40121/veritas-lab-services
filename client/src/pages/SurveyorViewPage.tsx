@@ -18,6 +18,7 @@ import { CarriedOverPanel, type CarriedRecord } from "@/components/CarriedOverPa
 import { AddendaView } from "@/components/AddendaView";
 import { vLabel } from "@shared/policyVersion";
 import { monthOnlyDate } from "@shared/policyCarriedOver";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 
 interface SurveyorDoc {
   id: number;
@@ -410,11 +411,7 @@ export default function SurveyorViewPage() {
             ) : viewPdfUrl && viewIsImage ? (
               <img src={viewPdfUrl} alt={viewDoc?.title || "Policy"} className="max-w-full max-h-[70vh] mx-auto border rounded" />
             ) : viewPdfUrl ? (
-              <iframe
-                src={viewPdfUrl}
-                title={viewDoc.title}
-                className="w-full h-[70vh] border"
-              />
+              <PdfViewerFrame url={viewPdfUrl} title={viewDoc.title} frameClassName="w-full h-[70vh] border" marked={viewTampered} />
             ) : (
               <div
                 className="prose prose-sm max-w-none border rounded p-4 bg-white"

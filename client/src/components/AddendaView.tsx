@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Paperclip } from "lucide-react";
 import { addendaSentence } from "@shared/systemDocuments";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 
 export interface AddendumView {
   key: string | number;
@@ -71,7 +72,8 @@ function Addendum({ a, n, headers }: { a: AddendumView; n: number; headers?: Rec
       ) : shown.kind === "image" ? (
         <img src={shown.url} alt={a.title} className="max-w-full mx-auto bg-white" />
       ) : shown.kind === "pdf" ? (
-        <iframe src={shown.url} title={a.title} className="w-full h-[50vh] bg-white" />
+        // A note beside the title ("Not approved yet") marks the addendum, so the bar hands out no copy of it either.
+        <PdfViewerFrame url={shown.url} title={a.title} frameClassName="w-full h-[50vh] bg-white" marked={tampered || !!a.note} />
       ) : (
         <iframe sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={frameDoc(shown.html)} title={a.title} className="w-full h-64 resize-y bg-white" data-testid={`addendum-html-${a.key}`} />
       )}
