@@ -10,7 +10,8 @@
 //   2. the hidden person is refused that module's reads and writes (plain message), keeps the kept lookups and every other module;
 //      others in the lab, the owner and an admin are not refused; the same person in another lab is not refused
 //   3. GET /api/labs/me carries hiddenModules per lab; GET members carries each person's settings for a manager
-//   4. who may change it: an editor, another lab's owner and Veritas support are refused; an owner or admin can't be hidden; a bad
+//   4. who may change it: an editor, another lab's owner and Veritas support are refused; nobody hides their own modules and the
+//      owner's can't be hidden (an admin's are set by the owner only: tests/integration/admin-module-access.test.ts); a bad
 //      value is refused; nothing is stored by a refusal
 //   5. hidden never edits, through the older unscoped route too (resolveSeatPermission reads Hidden as View)
 //   6. a Staff login with VeritaComp and VeritaDC hidden keeps its own competency records and read-and-sign list in My sign-offs
@@ -28,7 +29,7 @@
 //      read-and-sign assignment, a bulk approval and a lab-wide change are refused; inside, they go through
 //  11. reads are as before; an editor with no limit and the owner are not limited
 //  12. approving through My sign-offs is held to the same manuals
-//  13. only this lab's manuals, only with Edit on VeritaDC, never on an admin; an editor and Veritas support can't set it
+//  13. only this lab's manuals, only with Edit on VeritaDC, never by an admin on their own seat; an editor and Veritas support can't set it
 //  14. the sweep: every VeritaDC and IQCP write carrying requireModuleEdit, aimed outside the chosen manuals, is refused
 //  15. the shared rules
 //   Part 3, laboratory role names (shared/roleName.ts, lab_members.role_name), a label only:
@@ -174,10 +175,10 @@ async function main() {
     check("4b. another lab's owner is refused (403)", byOther.s === 403, `${byOther.s} ${JSON.stringify(byOther.j)}`);
     const bySupport = await call("PATCH", `${L}/members/${hiderMember}/permissions`, { permissions: { mode: "edit_all" } }, SUPPORT.token);
     check("4c. Veritas support is refused (403 VLS_SUPPORT_CANNOT_SIGN)", bySupport.s === 403 && bySupport.j?.code === "VLS_SUPPORT_CANNOT_SIGN", `${bySupport.s} ${JSON.stringify(bySupport.j)}`);
-    const hideAdmin = await call("PATCH", `${L}/members/${adminMember}/permissions`, { permissions: { mode: "edit_all", overrides: { veritamap: "hidden" } } }, OWNER.token);
+    const hideAdmin = await call("PATCH", `${L}/members/${adminMember}/permissions`, { permissions: { mode: "edit_all", overrides: { veritamap: "hidden" } } }, ADMIN_M.token);
     const hideOwner = await call("PATCH", `${L}/members/${ownerMember}/permissions`, { permissions: { mode: "edit_all", overrides: { veritamap: "hidden" } } }, ADMIN_M.token);
-    check("4d. an admin can't be hidden from anything (400 MANAGER_SEES_ALL), nor can the owner",
-      hideAdmin.s === 400 && hideAdmin.j?.code === "MANAGER_SEES_ALL" && hideOwner.s !== 200, `${hideAdmin.s} ${JSON.stringify(hideAdmin.j)} / ${hideOwner.s}`);
+    check("4d. an admin can't hide their own modules (403 OWN_MODULE_ACCESS), nor the owner's (403 OWNER_NEVER_LIMITED)",
+      hideAdmin.s === 403 && hideAdmin.j?.code === "OWN_MODULE_ACCESS" && hideOwner.s === 403 && hideOwner.j?.code === "OWNER_NEVER_LIMITED", `${hideAdmin.s} ${JSON.stringify(hideAdmin.j)} / ${hideOwner.s}`);
     check("4e. nothing was stored on the admin's seat", JSON.stringify(permsOf(adminSeat)) === JSON.stringify({ mode: "edit_all" }), JSON.stringify(permsOf(adminSeat)));
     // Even if a hidden value reached an admin's seat some other way, the admin still reads the module.
     sqlite.prepare("UPDATE user_seats SET permissions = ? WHERE id = ?").run(JSON.stringify({ mode: "edit_all", overrides: { veritamap: "hidden" } }), adminSeat);
@@ -473,11 +474,11 @@ async function main() {
     const empty = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all", dcManuals: [] } }, OWNER.token);
     const foreign = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all", dcManuals: [999999] } }, OWNER.token);
     const noEdit = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "custom", overrides: { veritapolicy: "view" }, dcManuals: [chem] } }, OWNER.token);
-    const onAdmin = await call("PATCH", `${L}/members/${adminMember}/permissions`, { permissions: { mode: "edit_all", dcManuals: [chem] } }, OWNER.token);
+    const onAdmin = await call("PATCH", `${L}/members/${adminMember}/permissions`, { permissions: { mode: "edit_all", dcManuals: [chem] } }, ADMIN_M.token);
     const bySup = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all" } }, SUPPORT.token);
     const byEd = await call("PATCH", `${L}/members/${dcMember}/permissions`, { permissions: { mode: "edit_all" } }, EDITOR.token);
-    check("13a. no manual, another lab's manual, manuals without Edit on VeritaDC, and manuals on an admin are refused (400)",
-      empty.s === 400 && empty.j?.code === "BAD_MANUALS" && foreign.s === 400 && foreign.j?.code === "BAD_MANUALS" && noEdit.s === 400 && noEdit.j?.code === "BAD_MANUALS" && onAdmin.s === 400,
+    check("13a. no manual, another lab's manual and manuals without Edit on VeritaDC are refused (400); an admin can't set their own (403)",
+      empty.s === 400 && empty.j?.code === "BAD_MANUALS" && foreign.s === 400 && foreign.j?.code === "BAD_MANUALS" && noEdit.s === 400 && noEdit.j?.code === "BAD_MANUALS" && onAdmin.s === 403 && onAdmin.j?.code === "OWN_MODULE_ACCESS",
       `${empty.s} ${foreign.s} ${noEdit.s} ${onAdmin.s} ${JSON.stringify(noEdit.j)}`);
     check("13b. Veritas support and an editor can't change it", bySup.s === 403 && byEd.s === 403, `${bySup.s} ${byEd.s}`);
     check("13c. nothing refused was stored", JSON.stringify(permsOf(dcSeat)) === before13, JSON.stringify(permsOf(dcSeat)));
