@@ -5,7 +5,7 @@
 //   npx tsx scripts/verify-pdf-viewer-bar.mts
 import fs from "node:fs";
 import path from "node:path";
-import { PDF_BLOCKED_NOTE, pdfBarButtons, pdfDownloadName } from "../shared/pdfViewer";
+import { PDF_BLOCKED_NOTE, pdfBarButtons, pdfDownloadName, PDF_ZOOM_STEPS, pdfZoomStep, pdfZoomLabel, pdfPageScale, pdfCanvasRatio, pdfPageCountLabel } from "../shared/pdfViewer";
 
 let failures = 0;
 const check = (name: string, cond: boolean, detail = "") => { console.log(`${cond ? "PASS" : "FAIL"}  ${name}${!cond && detail ? "  :: " + detail : ""}`); if (!cond) failures++; };
@@ -56,6 +56,58 @@ for (const s of surfaces) {
 }
 const my = fs.readFileSync(path.join(root, "pages/VeritaPolicyMyPoliciesPage.tsx"), "utf8");
 check("S3. My Documents marks the bar with the watermark and the tamper flag", my.includes("marked={!!watermarkFor(viewVersion, viewArchived) || viewTampered}"));
+
+// ---- The site's own reader (Michael 2026-12-28, option 2; client/src/components/PdfReader.tsx) ----
+// Zoom, scale, canvas size and labels.
+eq("R1. zoom steps", [...PDF_ZOOM_STEPS], [0.5, 0.75, 1, 1.25, 1.5, 2, 3]);
+eq("R2. zoom in from fit width", pdfZoomStep(1, 1), 1.25);
+eq("R3. zoom out from fit width", pdfZoomStep(1, -1), 0.75);
+eq("R4. zoom in stays at the top", pdfZoomStep(3, 1), 3);
+eq("R5. zoom out stays at the bottom", pdfZoomStep(0.5, -1), 0.5);
+eq("R6. zoom from between steps goes to the next one", [pdfZoomStep(1.1, 1), pdfZoomStep(1.1, -1)], [1.25, 1]);
+eq("R7. zoom labels", [pdfZoomLabel(1), pdfZoomLabel(1.25), pdfZoomLabel(0.5)], ["Fit width", "125%", "50%"]);
+eq("R8. fit width: a Letter page (612 pt) in 918 px", pdfPageScale(918, 612, 1), 1.5);
+eq("R9. zoom multiplies fit width", pdfPageScale(918, 612, 2), 3);
+eq("R10. no width yet, or no page width: scale 1", [pdfPageScale(0, 612, 1), pdfPageScale(900, 0, 1)], [1, 1]);
+check("R11. a tiny box never gives scale 0", pdfPageScale(1, 612, 0.5) >= 0.1);
+eq("R12. canvas ratio: a normal page keeps the screen's ratio", pdfCanvasRatio(918, 1188, 2), 2);
+check("R13. canvas ratio: a huge page is held under 16 million pixels", (() => { const r = pdfCanvasRatio(2754, 3564, 2); return 2754 * 3564 * r * r <= 16_000_000 + 1 && r < 2; })());
+eq("R14. canvas ratio: a missing screen ratio reads 1", pdfCanvasRatio(100, 100, 0), 1);
+eq("R15. page count labels", [pdfPageCountLabel(1, 1), pdfPageCountLabel(3, 12), pdfPageCountLabel(0, 12), pdfPageCountLabel(40, 12)], ["1 page", "Page 3 of 12", "Page 1 of 12", "Page 12 of 12"]);
+
+// The reader is used everywhere the bar is, and falls back to the frame.
+const frameSrc = fs.readFileSync(path.join(root, "components/PdfViewerFrame.tsx"), "utf8");
+check("R16. PdfViewerFrame draws the reader, keyed by the URL", /<PdfReader key=\{url\}/.test(frameSrc));
+check("R17. PdfViewerFrame falls back to the frame (iframe and object) for a URL the reader couldn't open", /onFail=\{\(\) => setFrameFor\(url\)\}/.test(frameSrc) && /<iframe src=\{url\}/.test(frameSrc) && /<object data=\{url\}/.test(frameSrc));
+check("R18. the bar's buttons and line come before the reader (unchanged rule)", frameSrc.indexOf("pdf-viewer-bar") < frameSrc.indexOf("<PdfReader"));
+// Every surface makes its URL with objectUrlFor, so the reader can read the bytes (the page's CSP has no blob: in connect-src).
+for (const s of surfaces) {
+  const src = fs.readFileSync(path.join(root, s), "utf8");
+  check(`R19. ${s} makes its PDF's URL with objectUrlFor`, src.includes('from "@/lib/pdfBlobs"') && /objectUrlFor\(/.test(src));
+}
+// pdf.js loads only when a PDF opens: nothing imports pdfjs-dist or the engine statically but the engine itself (types aside).
+const walkTs = (d: string, out: string[] = []): string[] => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walkTs(p, out); else if (/\.ts$/.test(e.name) && !e.name.endsWith(".d.ts")) out.push(p); } return out; };
+const staticPdfjs: string[] = [];
+for (const f of [...files, ...walkTs(root)]) {
+  if (f.endsWith(`${path.sep}pdfEngine.ts`)) continue;
+  const src = fs.readFileSync(f, "utf8");
+  for (const m of src.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm)) {
+    if (/^pdfjs-dist/.test(m[1]) || /lib\/pdfEngine$/.test(m[1])) staticPdfjs.push(`${path.relative(root, f)}: ${m[1]}`);
+  }
+}
+check("R20. pdf.js and the engine are imported statically nowhere but the engine", staticPdfjs.length === 0, staticPdfjs.join(" | "));
+const reader = fs.readFileSync(path.join(root, "components/PdfReader.tsx"), "utf8");
+check("R21. the reader loads the engine with a dynamic import", reader.includes('await import("@/lib/pdfEngine")'));
+const engine = fs.readFileSync(path.join(root, "lib/pdfEngine.ts"), "utf8");
+check("R22. WebAssembly off (the CSP has no 'wasm-unsafe-eval')", /useWasm:\s*false/.test(engine));
+check("R23. the worker is a bundled same-origin asset", engine.includes('from "pdfjs-dist/build/pdf.worker.min.mjs?url"') && engine.includes("GlobalWorkerOptions.workerSrc = workerUrl"));
+check("R24. no outside host in the engine (no CDN)", !/https?:\/\//.test(engine.replace(/\/\/.*$/gm, "")));
+check("R25. the decoders and fonts come from this site's /pdfjs/<version>/", engine.includes("`/pdfjs/${pdfjs.version}/`"));
+const pdfjsBuild = path.resolve(root, "../../node_modules/pdfjs-dist/build");
+if (fs.existsSync(pdfjsBuild)) {
+  const lib = fs.readFileSync(path.join(pdfjsBuild, "pdf.mjs"), "utf8"), worker = fs.readFileSync(path.join(pdfjsBuild, "pdf.worker.mjs"), "utf8");
+  check("R26. pdf.js runs no eval or new Function (script-src has no 'unsafe-eval')", !/new Function\(|\beval\(/.test(lib) && !/new Function\(|\beval\(/.test(worker));
+}
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASS");
 process.exit(failures ? 1 : 0);

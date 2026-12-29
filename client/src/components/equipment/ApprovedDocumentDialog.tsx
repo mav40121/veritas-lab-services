@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { AddendaNotice, type AddendumView } from "@/components/AddendaView";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 
 type About = { title?: string; doc_number?: string | null; version?: string | null; revision_in_progress?: boolean; addenda_count?: number };
 // tampered: the server's flag on the file (X-VeritaPolicy-Tamper); the PDF bar then hands out no copy (components/PdfViewerFrame.tsx).
@@ -41,7 +42,7 @@ export function ApprovedDocumentDialog({ url, label, onClose }: { url: string | 
         }
         try { if (live) setAbout(JSON.parse(decodeURIComponent(r.headers.get("X-Document") || "%7B%7D"))); } catch { /* the title is a convenience */ }
         const blob = await r.blob();
-        objectUrl = URL.createObjectURL(blob);
+        objectUrl = objectUrlFor(blob);
         if (live) setView({ kind: blob.type.startsWith("image/") ? "image" : "pdf", url: objectUrl, tampered: r.headers.get("X-VeritaPolicy-Tamper") === "yes" });
       } catch {
         if (live) setView({ kind: "error", message: "The document could not be opened." });

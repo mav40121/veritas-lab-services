@@ -17,6 +17,7 @@ import { useSEO } from "@/hooks/useSEO";
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { AddendaView } from "@/components/AddendaView";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 
 export const SHARE_LINK_NOT_ACTIVE = "This link is not active. Contact the laboratory.";
 
@@ -108,7 +109,7 @@ export default function PolicySharePage() {
           if (!cancelled) setViewer({ kind: "html", html: String(body.html || ""), tampered: tampered || !!body.tampered });
           return;
         }
-        objectUrl = URL.createObjectURL(await r.blob());
+        objectUrl = objectUrlFor(await r.blob());
         if (!cancelled) setViewer({ kind: ctype.startsWith("image/") ? "image" : "pdf", url: objectUrl, tampered });
       } catch {
         if (!cancelled) setViewer({ kind: "error" });

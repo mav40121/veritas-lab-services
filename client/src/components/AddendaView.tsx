@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Paperclip } from "lucide-react";
 import { addendaSentence } from "@shared/systemDocuments";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 
 export interface AddendumView {
   key: string | number;
@@ -45,7 +46,7 @@ function Addendum({ a, n, headers }: { a: AddendumView; n: number; headers?: Rec
           if (body.tampered) setTampered(true);
           setShown({ kind: "html", html: String(body.html || "") });
         } else {
-          url = URL.createObjectURL(await res.blob());
+          url = objectUrlFor(await res.blob());
           if (!cancelled) setShown({ kind: type.startsWith("image/") ? "image" : "pdf", url });
         }
       } catch {

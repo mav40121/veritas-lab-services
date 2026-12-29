@@ -50,6 +50,7 @@ import { BULK_APPROVE_MAX } from "@shared/policyNotices";
 import { DocumentChangeRequests } from "@/components/DocumentChangeRequests";
 import { vLabel } from "@shared/policyVersion";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 
 // 2026-06-09 PR2: shared DOMPurify config (mirrors VeritaCompAppPage).
 // Lets quiz prompts marked question_format='html' render inline tables,
@@ -703,7 +704,7 @@ function StaffPortalPoliciesView({
           const blob = await r.blob();
           setRenderIsImage(ct.startsWith("image/"));
           setRenderTampered(r.headers.get("X-VeritaPolicy-Tamper") === "yes");
-          setRenderPdfUrl(URL.createObjectURL(blob));
+          setRenderPdfUrl(objectUrlFor(blob));
         } else {
           const d = await r.json();
           setRenderHtml(typeof d.html === "string" ? d.html : "");
