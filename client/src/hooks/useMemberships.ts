@@ -15,8 +15,11 @@ export interface Membership {
   competencyOwnOnly?: boolean;
   // Step D: in VeritaDC this person sees only what's assigned to them, plus a read-only lookup (server/policyReadSign.ts).
   documentsOwnOnly?: boolean;
+  // An admin the lab's owner has limited here (shared/adminModuleLimits.ts): View, Edit or Hidden per module, as their seat holds
+  // it, so useIsReadOnly answers as the server's edit check does. Null for everyone else. Optional for deploy skew.
+  adminModuleSettings?: Record<string, "view" | "edit" | "hidden"> | null;
   // B17: modules hidden for this person in this lab (shared/moduleVisibility.ts); the menus and module list leave them out.
-  // Always empty for the lab's owner and admins. Optional for deploy skew.
+  // Always empty for the lab's owner and admins the owner hasn't limited. Optional for deploy skew.
   hiddenModules?: string[];
   // B17: the manuals (sub-manuals included) this person's VeritaDC edit is limited to in this lab; null or absent for every
   // manual (shared/dcManualLimit.ts). Optional for deploy skew.

@@ -43,6 +43,10 @@ export function useIsReadOnly(module?: string): boolean {
     ? memberships?.find(m => m.labId === activeLabId)
     : (pickCurrentMembership(memberships, null) ?? undefined); // BUG-041: remembered lab before primary
   if (activeMembership && (activeMembership.role === 'owner' || activeMembership.role === 'admin')) {
+    // Except an admin the lab's owner has limited here (Michael 2026-12-29, shared/adminModuleLimits.ts): their seat's setting for
+    // the module decides, as requireModuleEdit's does.
+    const limits = activeMembership.role === 'admin' ? activeMembership.adminModuleSettings : null;
+    if (module && limits) return limits[module] !== 'edit';
     return false;
   }
 
