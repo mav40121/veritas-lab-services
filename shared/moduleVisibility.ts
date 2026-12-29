@@ -3,7 +3,8 @@
 // B17 (2026-12-01): a module can be Hidden for one person in one laboratory, besides View and Edit. A hidden module is not in
 // that person's navigation or module list, and the server refuses that module's lab-scoped routes for them (403 MODULE_HIDDEN)
 // in labScopeMiddleware, the check every /api/labs/:labId route already goes through (server/routes.ts). The owner of the lab,
-// its admins and an organization's owners and admins are never hidden from anything, and Veritas support reads as an admin.
+// its admins and an organization's owners and admins are never hidden from anything, and Veritas support reads as an admin;
+// the one exception is an admin the lab's owner has limited (shared/adminModuleLimits.ts, Michael 2026-12-29).
 //
 // Stored in the seat's permissions (user_seats.permissions, the mode shape): overrides[module] = 'hidden'. For every edit check
 // Hidden reads as 'view' (shared/schema.ts resolveSeatPermission), so a hidden module never edits. A seat with no 'hidden' value
@@ -91,9 +92,6 @@ export function permissionsWithSettings(perms: unknown, settings: Partial<Record
   const { overrides: _old, mode: _mode, ...rest } = modeShape ? p : {};
   return { ...rest, mode, ...(Object.keys(overrides).length ? { overrides } : {}) };
 }
-
-export const MANAGER_SEES_ALL = "MANAGER_SEES_ALL";
-export const MANAGER_SEES_ALL_MESSAGE = "The lab's owner and its admins see every module, so nothing can be hidden from them.";
 
 /**
  * The first path segment after /api/labs/:labId, by module. Every lab route's segment is either here or in

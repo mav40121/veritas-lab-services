@@ -4,26 +4,29 @@
 // labScopeMiddleware (server/routes.ts) asks hiddenModuleForRequest on every /api/labs/:labId route and answers 403
 // MODULE_HIDDEN; GET /api/labs/me carries hiddenModulesInLab for each lab so the navigation and module list leave it out.
 // The person's seat in the lab is the one every edit check reads (server/seatContext.ts editSeatInLab). The lab's owner, its
-// admins and its organization's owners and admins are never hidden from anything.
+// admins and its organization's owners and admins are never hidden from anything, except an admin the owner has limited
+// (shared/adminModuleLimits.ts), who is judged by their seat like anyone else.
 
-import { editSeatInLab, labsRequestCanReach, managesLab } from "./seatContext";
+import { editSeatInLab, labsRequestCanReach } from "./seatContext";
+import { managesLabWithoutLimits, roleSkipsModuleChecks } from "./adminModuleLimits";
 import { labRouteModule, routeModule, seatHiddenModules } from "@shared/moduleVisibility";
 import type { SeatModuleKey } from "@shared/schema";
 
-/** The modules hidden for this person in this lab: none for anyone who manages the lab, else what their seat there hides. */
+/** The modules hidden for this person in this lab: none for anyone who manages the lab unlimited, else what their seat there hides. */
 export function hiddenModulesInLab(sqlite: any, userId: number, labId: number): SeatModuleKey[] {
   const seat = editSeatInLab(sqlite, userId, labId, "permissions") as { permissions: string | null } | null;
   const hidden = seat ? seatHiddenModules(seat.permissions) : [];
-  if (!hidden.length || managesLab(sqlite, userId, labId)) return [];
+  if (!hidden.length || managesLabWithoutLimits(sqlite, userId, labId)) return [];
   return hidden;
 }
 
 /**
  * The module this lab-scoped request belongs to when it is hidden for the person making it, else null. `role` is
- * labScopeMiddleware's (an org admin and Veritas support read as admin), so a manager is let through before any lookup.
+ * labScopeMiddleware's (an org admin and Veritas support read as admin), so a manager is let through before any lookup, unless
+ * the owner has limited them here.
  */
 export function hiddenModuleForRequest(sqlite: any, req: any, labId: number, role: string | null): SeatModuleKey | null {
-  if (role === "owner" || role === "admin") return null;
+  if (roleSkipsModuleChecks(sqlite, req, labId, role)) return null;
   const routePath = typeof req.route?.path === "string" ? req.route.path : String(req.originalUrl || req.url || "");
   const module = labRouteModule(routePath, req.method);
   if (!module) return null;
