@@ -2,13 +2,16 @@
 //
 // Browser receipt for the bar above every VeritaDC PDF (Michael 2026-12-28, option 1; client/src/components/PdfViewerFrame.tsx,
 // shared/pdfViewer.ts). On a local production build, a scratch DB, a made-up lab and made-up PDFs loaded through the real admin route:
-//   B1. My Documents' view of an approved PDF: the bar's line, "Open in new tab" (a blob: URL in a new tab, a PDF) and "Download"
-//       (a .pdf named after the title, the PDF's bytes)
-//   B2. a tampered file: the tamper warning, the bar's line, and neither button
-//   B3. an archived document opened from Archived: the watermark, the bar's line, and neither button
+//   B1. My Documents' view of an approved PDF, drawn by the site's reader: "Open in new tab" (a blob: URL in a new tab, a PDF) and
+//       "Download" (a .pdf named after the title, the PDF's bytes), and no line (Michael 2026-12-29, option 1: the line shows only
+//       when the viewer has fallen back to the browser's frame)
+//   B2. a tampered file the reader shows: the tamper warning, and no bar at all (no line, neither button)
+//   B3. an archived document opened from Archived: the watermark, and no bar
+//   B7. a file the reader can't open: the browser's frame, the line and both buttons
+//   B8. that kind of file, tampered: the tamper warning, the frame, the line and neither button
 //   B4. the inspector link's view: the bar and both buttons
 //   B5. a share link: the bar with "Open in new tab" only (the page's own Download stays, once)
-//   B6. dark mode and phone width
+//   B6. dark mode (the line on the fallback frame) and phone width
 // Run: PW_BASE=http://localhost:5271 SCRATCH_DB=<db> OUT=<dir> node scripts/verify-pdf-viewer-bar-ui.mjs
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -45,11 +48,11 @@ const makePdf = async (title) => {
   return Buffer.from(await pdf.save());
 };
 const common = { labId, expectedLabName: labName, ownerUserId: ownerId, batch: "made-up-pdf-bar", loadedBy: "Veritas Lab Services", remindersStartOn: "2027-06-01", author: null, reviewRows: 0, versionCount: 0, alsoFiledIn: [], convertedFrom: null, originalFilename: null };
-const load = async (n, title) => {
+const load = async (n, title, bytes) => {
   const fd = new FormData();
   fd.append("meta", JSON.stringify({ ...common, sourceSystem: "MediaLab", sourceStatus: "approved and current", docNumber: `PB ${n}`, title, titleAsExported: title, version: "1.0",
     effectiveDate: "2025-03-15", lastApprovalOrReview: "2026-01-20", nextReviewDue: "2027-01-20", reviewIntervalMonths: 12, approvalRows: 1, manualPath: ["Made-up General"] }));
-  fd.append("document", new Blob([await makePdf(title)]), "document.pdf");
+  fd.append("document", new Blob([bytes || await makePdf(title)]), "document.pdf");
   fd.append("face_page", new Blob(["<html><body><p>Made-up signature face page.</p></body></html>"], { type: "text/html" }), "face-page.html");
   const r = await fetch(`${BASE}/api/admin/veritadc/bulk-load/document`, { method: "POST", headers: { "x-admin-secret": ADMIN }, body: fd });
   const j = await r.json();
@@ -59,6 +62,11 @@ const load = async (n, title) => {
 const A = "Made-up Glucose Procedure", T = "Made-up Tamper Check", R = "Made-up Archived Procedure";
 const docA = await load(1, A), docT = await load(2, T), docR = await load(3, R);
 sql("UPDATE policy_versions SET file_hash_sha256 = ? WHERE document_id = ?", "0".repeat(64), docT);
+// Files the site's reader can't open (made-up bytes after a PDF header): the viewer falls back to the browser's frame.
+const damaged = (t) => Buffer.concat([Buffer.from("%PDF-1.7\n", "latin1"), Buffer.from(`made-up damaged bytes for ${t} `.repeat(40), "latin1")]);
+const X = "Made-up Damaged File", XT = "Made-up Damaged Tamper Check";
+const docX = await load(4, X, damaged(X)), docXT = await load(5, XT, damaged(XT));
+sql("UPDATE policy_versions SET file_hash_sha256 = ? WHERE document_id = ?", "0".repeat(64), docXT);
 const arch = await call("POST", `/api/labs/${labId}/veritapolicy/documents/${docR}/archive`, {}, token);
 check("setup: the archived document archived", arch.status === 200, JSON.stringify(arch));
 
@@ -74,7 +82,10 @@ const openAs = async (path, opts = {}) => {
   return page;
 };
 const DOCS = `/labs/${labId}/veritapolicy-app/my-policies`;
-const openDoc = async (p, title) => { await p.locator("tr", { hasText: title }).first().getByRole("button", { name: /^view$/i }).click(); await p.getByRole("dialog").first().waitFor({ timeout: 15000 }); };
+const openDoc = async (p, title) => { await p.locator("tr", { hasText: title }).first().getByRole("button", { name: /^view$/i }).click(); await p.getByRole("dialog").first().waitFor({ timeout: 15000 }); await p.getByRole("dialog").first().getByTestId("pdf-viewer").waitFor({ timeout: 20000 }); };
+// The reader has drawn page 1 (it decided: no fallback is coming), or the viewer has fallen back to the browser's frame.
+const drawn = (p) => p.locator('[data-pdf-page="1"][data-pdf-drawn="1"]').first().waitFor({ timeout: 20000 }).then(() => true, () => false);
+const fellBack = (p) => p.locator('[data-testid="pdf-viewer"][data-pdf-mode="frame"]').first().waitFor({ timeout: 20000 }).then(() => true, () => false);
 
 // B1 an approved PDF in My Documents
 const page = await openAs(DOCS);
@@ -82,7 +93,7 @@ await page.getByText(A).first().waitFor({ timeout: 20000 });
 await openDoc(page, A);
 const bar = page.getByTestId("pdf-viewer-bar");
 await bar.waitFor({ timeout: 15000 });
-check("B1a. the bar's line, as written", (await page.getByTestId("pdf-viewer-note").innerText()).trim() === NOTE);
+check("B1a. the reader draws it, and the bar has no line", await drawn(page) && (await page.getByTestId("pdf-viewer-note").count()) === 0);
 const tab = page.getByTestId("pdf-open-tab"), dl = page.getByTestId("pdf-download");
 check("B1b. Open in new tab: a blob: link to a new tab, noopener", (await tab.count()) === 1 && (await tab.getAttribute("href") || "").startsWith("blob:") && (await tab.getAttribute("target")) === "_blank" && (await tab.getAttribute("rel")) === "noopener");
 check("B1c. Download: named after the title, .pdf", (await dl.count()) === 1 && (await dl.getAttribute("download")) === "Made-up_Glucose_Procedure.pdf", await dl.getAttribute("download"));
@@ -110,11 +121,10 @@ await page.keyboard.press("Escape");
 const pt = await openAs(DOCS);
 await pt.getByText(T).first().waitFor({ timeout: 20000 });
 await openDoc(pt, T);
-await pt.getByTestId("pdf-viewer-bar").waitFor({ timeout: 15000 });
 const dlgT = await pt.getByRole("dialog").first().innerText();
 check("B2a. the tamper warning shows", dlgT.includes("Tamper warning"));
-check("B2b. the bar's line shows, with neither button", (await pt.getByTestId("pdf-viewer-note").count()) === 1 && (await pt.getByTestId("pdf-open-tab").count()) === 0 && (await pt.getByTestId("pdf-download").count()) === 0);
-await pt.getByTestId("pdf-viewer-bar").scrollIntoViewIfNeeded();
+check("B2b. the reader draws it, with no bar (no line, neither button)", await drawn(pt) && (await pt.getByTestId("pdf-viewer-bar").count()) === 0 && (await pt.getByTestId("pdf-viewer-note").count()) === 0 && (await pt.getByTestId("pdf-open-tab").count()) === 0 && (await pt.getByTestId("pdf-download").count()) === 0);
+await pt.getByTestId("pdf-viewer").scrollIntoViewIfNeeded();
 await pt.screenshot({ path: `${OUT}/pdf-bar-tampered.png` });
 
 // B3 an archived document, opened from Archived
@@ -122,11 +132,30 @@ const pa = await openAs(DOCS);
 await pa.getByTestId("archived-open").click();
 await pa.getByTestId(`archived-open-${docR}`).click();
 await pa.getByTestId("archived-banner").waitFor({ timeout: 15000 });
-await pa.getByTestId("pdf-viewer-bar").waitFor({ timeout: 15000 });
+await pa.getByTestId("pdf-viewer").waitFor({ timeout: 15000 });
 check("B3a. the watermark is across the document", (await pa.getByTestId("document-watermark").count()) === 1);
-check("B3b. the bar's line shows, with neither button", (await pa.getByTestId("pdf-viewer-note").count()) === 1 && (await pa.getByTestId("pdf-open-tab").count()) === 0 && (await pa.getByTestId("pdf-download").count()) === 0);
-await pa.getByTestId("pdf-viewer-bar").scrollIntoViewIfNeeded();
+check("B3b. the reader draws it, with no bar (no line, neither button)", await drawn(pa) && (await pa.getByTestId("pdf-viewer-bar").count()) === 0 && (await pa.getByTestId("pdf-viewer-note").count()) === 0 && (await pa.getByTestId("pdf-open-tab").count()) === 0 && (await pa.getByTestId("pdf-download").count()) === 0);
+await pa.getByTestId("pdf-viewer").scrollIntoViewIfNeeded();
 await pa.screenshot({ path: `${OUT}/pdf-bar-archived.png` });
+
+// B7 a file the reader can't open: the browser's frame, the line and both buttons
+const px = await openAs(DOCS);
+await px.getByText(X).first().waitFor({ timeout: 20000 });
+await openDoc(px, X);
+check("B7a. the viewer falls back to the browser's frame", await fellBack(px) && (await px.locator('[data-testid="pdf-viewer"] iframe').count()) === 1);
+check("B7b. the bar's line, as written", (await px.getByTestId("pdf-viewer-note").count()) === 1 && (await px.getByTestId("pdf-viewer-note").innerText()).trim() === NOTE);
+check("B7c. both buttons", (await px.getByTestId("pdf-open-tab").count()) === 1 && (await px.getByTestId("pdf-download").count()) === 1);
+await px.getByTestId("pdf-viewer-bar").scrollIntoViewIfNeeded();
+await px.screenshot({ path: `${OUT}/pdf-bar-fallback.png` });
+
+// B8 that kind of file, tampered: the line and neither button
+const pxt = await openAs(DOCS);
+await pxt.getByText(XT).first().waitFor({ timeout: 20000 });
+await openDoc(pxt, XT);
+check("B8a. the tamper warning, and the browser's frame", (await pxt.getByRole("dialog").first().innerText()).includes("Tamper warning") && await fellBack(pxt));
+check("B8b. the line, and neither button", (await pxt.getByTestId("pdf-viewer-note").count()) === 1 && (await pxt.getByTestId("pdf-open-tab").count()) === 0 && (await pxt.getByTestId("pdf-download").count()) === 0);
+await pxt.getByTestId("pdf-viewer-bar").scrollIntoViewIfNeeded();
+await pxt.screenshot({ path: `${OUT}/pdf-bar-fallback-tampered.png` });
 
 // B4 the inspector link
 const link = await call("POST", `/api/labs/${labId}/veritapolicy/surveyor-links`, { label: "Made-up visit", expiresInDays: 7 }, token);
@@ -151,12 +180,13 @@ await sh.screenshot({ path: `${OUT}/pdf-bar-share.png` });
 // B6 dark and phone
 const dark = await openAs(DOCS, { colorScheme: "dark" });
 await dark.evaluate(() => document.documentElement.classList.add("dark"));
-await dark.getByText(A).first().waitFor({ timeout: 20000 });
-await openDoc(dark, A);
-await dark.getByTestId("pdf-viewer-bar").waitFor({ timeout: 15000 });
+await dark.getByText(X).first().waitFor({ timeout: 20000 });
+await openDoc(dark, X);
+await fellBack(dark);
+await dark.getByTestId("pdf-viewer-note").waitFor({ timeout: 15000 });
 const color = await dark.getByTestId("pdf-viewer-note").evaluate((el) => getComputedStyle(el).color);
 const rgb = (color.match(/[\d.]+/g) || []).map(Number);
-check("B6a. dark mode: the line is light text", rgb.length >= 3 && rgb[0] > 150, color);
+check("B6a. dark mode: the line (fallback frame) is light text", rgb.length >= 3 && rgb[0] > 150, color);
 await dark.getByTestId("pdf-viewer-bar").scrollIntoViewIfNeeded();
 await dark.screenshot({ path: `${OUT}/pdf-bar-dark.png` });
 const phone = await openAs(DOCS, { viewport: { width: 390, height: 800 } });

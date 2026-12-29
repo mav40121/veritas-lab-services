@@ -4,13 +4,15 @@
 // lib/pdfEngine.ts). On a local production build with the CSP enforced, a scratch DB, a made-up lab and made-up PDFs loaded through
 // the real admin route:
 //   U1  a one-page PDF in My Documents: the reader draws it (canvas with ink), its text is selectable (text layer), the bar keeps
-//       both buttons, and opening it raises no CSP violation
+//       both buttons and has no line (Michael 2026-12-29, option 1: the line only on the fallback frame), the line never showed
+//       while the reader opened it, and opening it raises no CSP violation
 //   U2  a 30-page PDF: "Page 1 of 30"; only the pages near the view are drawn; scrolled to the end, the last page is drawn and
 //       the first let go
 //   U3  a PDF with embedded fonts (made by Chromium's print to PDF): drawn, its text in the text layer
-//   U4  a file pdf.js can't open: the browser's frame shows instead (data-pdf-mode "frame"), the bar stays
-//   U5  an archived document: the watermark over the drawn pages, passing clicks through; the line and no buttons
-//   U6  a tampered file: the tamper warning, the line and no buttons, the pages drawn
+//   U4  a file pdf.js can't open: the browser's frame shows instead (data-pdf-mode "frame"), with the line and both buttons; the
+//       line came once and stayed.  U4c the same file tampered: the line and no buttons
+//   U5  an archived document: the watermark over the drawn pages, passing clicks through; no bar (no line, no buttons)
+//   U6  a tampered file: the tamper warning, no bar, the pages drawn
 //   U7  the inspector link: drawn, both buttons;  U8 a share link: drawn under its own test id, Open in new tab only
 //   U9  zoom: + gives 125% and a page 1.25 times as wide; Fit width brings it back
 //   U10 dark mode and phone width
@@ -85,13 +87,23 @@ const docA = await load(1, A, await textPdf(A)), docL = await load(2, L, await t
 const docX = await load(4, X, Buffer.concat([Buffer.from("%PDF-1.7\n", "latin1"), Buffer.from("made-up damaged bytes, no objects, no trailer ".repeat(40), "latin1")]));
 const docR = await load(5, R, await textPdf(R)), docT = await load(6, T, await textPdf(T));
 sql("UPDATE policy_versions SET file_hash_sha256 = ? WHERE document_id = ?", "0".repeat(64), docT);
+// A damaged file whose hash is also wrong: the fallback frame under the tamper warning.
+const XT = "Made-up Damaged Tamper Check";
+const docXT = await load(7, XT, Buffer.concat([Buffer.from("%PDF-1.7\n", "latin1"), Buffer.from("made-up damaged tampered bytes ".repeat(40), "latin1")]));
+sql("UPDATE policy_versions SET file_hash_sha256 = ? WHERE document_id = ?", "0".repeat(64), docXT);
 check("setup: the archived document archived", (await call("POST", `/api/labs/${labId}/veritapolicy/documents/${docR}/archive`, {}, token)).status === 200);
 
 // Every CSP violation the page raises, with when it came, so the ones raised while a PDF opens can be told from any before.
 const CSP_WATCH = () => {
   window.__csp = [];
   document.addEventListener("securitypolicyviolation", (e) => window.__csp.push({ d: e.effectiveDirective, b: e.blockedURI || "(none)", s: e.sourceFile || "", t: performance.now() }), true);
+  // Every time the bar's line comes or goes, so a flicker (shown, then hidden) can't pass unseen.
+  window.__note = [];
+  const seen = { on: false };
+  new MutationObserver(() => { const on = !!document.querySelector('[data-testid="pdf-viewer-note"]'); if (on !== seen.on) { seen.on = on; window.__note.push(on ? "on" : "off"); } })
+    .observe(document, { childList: true, subtree: true });
 };
+const noteLog = (p) => p.evaluate(() => window.__note.slice());
 const signIn = async (context, p0) => {
   const page = await context.newPage();
   await page.goto(`${BASE}/`);
@@ -131,6 +143,8 @@ const ink1 = await ink(p1);
 check("U1c. the canvas has ink on it", ink1 > 0.002, String(ink1));
 check("U1d. its text is selectable (text layer holds the title)", (await textOf(p1)).includes(A), (await textOf(p1)).slice(0, 80));
 check("U1e. the bar keeps both buttons", await p1.getByTestId("pdf-open-tab").count() === 1 && await p1.getByTestId("pdf-download").count() === 1);
+check("U1e2. no line while the reader shows the document", await p1.getByTestId("pdf-viewer-note").count() === 0);
+check("U1e3. the line never showed while the reader opened and drew it", (await noteLog(p1)).length === 0, JSON.stringify(await noteLog(p1)));
 check("U1f. one page: the count reads 1 page", (await p1.getByTestId("pdf-reader-page-count").innerText()).trim() === "1 page");
 await p1.waitForTimeout(800);
 const v1 = await cspSince(p1, t1);
@@ -193,9 +207,20 @@ const p4 = await signIn(ctx4, { path: DOCS });
 await openDoc(p4, X);
 await p4.locator('[data-testid="pdf-viewer"][data-pdf-mode="frame"]').waitFor({ timeout: 20000 }).catch(() => {});
 check("U4a. the browser's frame shows instead of the reader", await p4.locator('[data-testid="pdf-viewer"][data-pdf-mode="frame"] iframe').count() === 1 && await p4.getByTestId("pdf-reader").count() === 0);
-check("U4b. the bar stays, with both buttons", await p4.getByTestId("pdf-viewer-note").count() === 1 && await p4.getByTestId("pdf-open-tab").count() === 1);
+check("U4b. the line shows, with both buttons", await p4.getByTestId("pdf-viewer-note").count() === 1 && await p4.getByTestId("pdf-open-tab").count() === 1 && await p4.getByTestId("pdf-download").count() === 1);
+await p4.waitForTimeout(1500);
+check("U4b2. the line came once and stayed (no flicker)", JSON.stringify(await noteLog(p4)) === '["on"]', JSON.stringify(await noteLog(p4)));
 await p4.getByTestId("pdf-viewer").evaluate((el) => el.scrollIntoView({ block: "start" })); await p4.screenshot({ path: `${OUT}/pdf-reader-fallback.png` });
 await ctx4.close();
+// U4c the damaged file tampered: the fallback frame under the tamper warning shows the line and neither button
+const ctx4c = await newCtx();
+const p4c = await signIn(ctx4c, { path: DOCS });
+await openDoc(p4c, XT);
+await p4c.locator('[data-testid="pdf-viewer"][data-pdf-mode="frame"]').waitFor({ timeout: 20000 }).catch(() => {});
+check("U4c1. the tamper warning shows, and the browser's frame", (await p4c.getByRole("dialog").first().innerText()).includes("Tamper warning") && await p4c.locator('[data-testid="pdf-viewer"][data-pdf-mode="frame"] iframe').count() === 1);
+check("U4c2. the line, and neither button", await p4c.getByTestId("pdf-viewer-note").count() === 1 && await p4c.getByTestId("pdf-open-tab").count() === 0 && await p4c.getByTestId("pdf-download").count() === 0);
+await p4c.getByTestId("pdf-viewer").evaluate((el) => el.scrollIntoView({ block: "start" })); await p4c.screenshot({ path: `${OUT}/pdf-reader-fallback-tampered.png` });
+await ctx4c.close();
 
 // U5 archived: the watermark over the pages
 const ctx5 = await newCtx();
@@ -205,7 +230,7 @@ await p5.getByTestId(`archived-open-${docR}`).click();
 await p5.getByTestId("archived-banner").waitFor({ timeout: 15000 });
 check("U5a. the archived document is drawn by the reader", await waitDrawn(p5));
 check("U5b. the watermark is across it and passes clicks through", await p5.getByTestId("document-watermark").count() === 1 && await p5.getByTestId("document-watermark").evaluate((el) => getComputedStyle(el).pointerEvents) === "none");
-check("U5c. the line, and neither button", await p5.getByTestId("pdf-viewer-note").count() === 1 && await p5.getByTestId("pdf-open-tab").count() === 0 && await p5.getByTestId("pdf-download").count() === 0);
+check("U5c. no bar: no line and neither button", await p5.getByTestId("pdf-viewer-bar").count() === 0 && await p5.getByTestId("pdf-viewer-note").count() === 0 && await p5.getByTestId("pdf-open-tab").count() === 0 && await p5.getByTestId("pdf-download").count() === 0);
 const selectable = await p5.evaluate(() => { const span = document.querySelector('[data-pdf-page="1"] .textLayer span'); if (!span) return false; const r = span.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === span || span.contains(hit)); });
 check("U5d. the text under the watermark can still be selected (the text, not the mark, is under the pointer)", selectable);
 await p5.screenshot({ path: `${OUT}/pdf-reader-archived.png` });
@@ -216,7 +241,8 @@ const ctx6 = await newCtx();
 const p6 = await signIn(ctx6, { path: DOCS });
 await openDoc(p6, T);
 check("U6a. the tamper warning shows", (await p6.getByRole("dialog").first().innerText()).includes("Tamper warning"));
-check("U6b. the line and neither button; the pages drawn", await p6.getByTestId("pdf-open-tab").count() === 0 && await p6.getByTestId("pdf-download").count() === 0 && await waitDrawn(p6));
+check("U6b. no bar (no line, neither button); the pages drawn", await waitDrawn(p6) && await p6.getByTestId("pdf-viewer-bar").count() === 0 && await p6.getByTestId("pdf-open-tab").count() === 0 && await p6.getByTestId("pdf-download").count() === 0);
+check("U6c. the line never showed while the reader opened it", (await noteLog(p6)).length === 0, JSON.stringify(await noteLog(p6)));
 await ctx6.close();
 
 // U7 the inspector link
@@ -275,6 +301,7 @@ await pdl.evaluate(() => document.getElementById("old-way")?.remove());
 const t11 = await now(pdl);
 await openDoc(pdl, A);
 check("U11b. the reader draws it in that profile", await waitDrawn(pdl) && (await ink(pdl)) > 0.002 && await pdl.locator('[data-pdf-mode="reader"]').count() === 1);
+check("U11b2. no line there (the reader shows it), both buttons", await pdl.getByTestId("pdf-viewer-note").count() === 0 && await pdl.getByTestId("pdf-open-tab").count() === 1 && await pdl.getByTestId("pdf-download").count() === 1);
 const v11 = await cspSince(pdl, t11);
 check("U11c. no CSP violation there either", v11.length === 0, JSON.stringify(v11));
 await pdl.getByTestId("pdf-viewer").evaluate((el) => el.scrollIntoView({ block: "start" })); await pdl.screenshot({ path: `${OUT}/pdf-reader-download-pdfs-on.png` });
