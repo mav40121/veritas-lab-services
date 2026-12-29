@@ -242,8 +242,33 @@ export function ptInvTexts(c: PtInvContent): string[] {
   ].filter(Boolean);
 }
 
-/** What still has to be filled before the investigation can be signed, in the form's order. Empty when it is complete. */
-export function ptInvMissing(c: PtInvContent): string[] {
+// ── The patient impact question's wording (Michael 2026-12-29, REQ-208: "PT investigation wording (Changes: every lab): 1") ──
+// Johnson (Lifepoint) asked for "Could patient results be impacted?" in place of "Were patient results impacted?". Every lab's
+// investigations opened from then on ask the new question; every one opened before keeps the question it was answered under, on
+// the screen, in its PDF and in its list of what is still to fill, so a "No" given to "were they impacted" keeps that meaning.
+// The wording is kept on the row (pt_investigations.patient_impact_wording, written when the row is made): NULL, or anything but
+// "could", is the original question. Never inferred from a date.
+export const PT_INV_IMPACT_QUESTION = {
+  were: { text: "Were patient results impacted?", pdf: "Were Patient Results Impacted" },
+  could: { text: "Could patient results be impacted?", pdf: "Could Patient Results Be Impacted" },
+} as const;
+export type PtInvImpactWording = keyof typeof PT_INV_IMPACT_QUESTION;
+/** The wording a newly opened investigation is stored with. */
+export const PT_INV_IMPACT_WORDING_NEW: PtInvImpactWording = "could";
+/** A row's stored wording as one of the two: only "could" is the new question; NULL or anything else is the original. */
+export const ptInvImpactWording = (stored: unknown): PtInvImpactWording => (stored === "could" ? "could" : "were");
+/** The patient impact question as the screen and the list of what's missing word it, for a row's stored wording. */
+export const ptInvImpactQuestion = (stored: unknown): string => PT_INV_IMPACT_QUESTION[ptInvImpactWording(stored)].text;
+/** The same question in the printout's title case (no question mark: the PDF line reads "<question>: Yes No"). */
+export const ptInvImpactQuestionPdf = (stored: unknown): string => PT_INV_IMPACT_QUESTION[ptInvImpactWording(stored)].pdf;
+/** A grouped investigation's wording: the new question only when every investigation in it was opened with it. Answers move
+ *  between a grouped investigation and the ones it holds, so one answered under the original question keeps the group on it. */
+export const ptInvGroupWording = (stored: unknown[]): PtInvImpactWording | null =>
+  stored.length > 0 && stored.every((w) => ptInvImpactWording(w) === "could") ? "could" : null;
+
+/** What still has to be filled before the investigation can be signed, in the form's order. Empty when it is complete.
+ *  `wording` is the row's stored patient_impact_wording: the patient impact line names the question the row asks. */
+export function ptInvMissing(c: PtInvContent, wording: unknown): string[] {
   const out: string[] = [];
   if (!c.category) out.push("Event: the PT category");
   if (c.category === "other" && !c.category_other) out.push("Event: name the other category");
@@ -259,7 +284,7 @@ export function ptInvMissing(c: PtInvContent): string[] {
   if (!c.action) out.push("Corrective / preventive action and effectiveness check");
   if (!c.retraining_required) out.push("Is retraining/competency required?");
   if (c.retraining_required === "yes" && !c.retraining_employee_id && !c.retraining_documentation) out.push("Retraining: the person, or where the documentation is");
-  if (!c.patient_impact) out.push("Were patient results impacted?");
+  if (!c.patient_impact) out.push(ptInvImpactQuestion(wording));
   if (c.patient_impact && !c.patient_impact_how) out.push("Patient impact: how this was determined");
   if (c.patient_impact === "yes" && !c.patient_impact_process) out.push("Patient impact: the notification / correction process");
   return out;

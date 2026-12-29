@@ -5092,7 +5092,11 @@ sqlite.exec(`
   // ungrouped; ended_at / ended_reason ('ungrouped' on a grouped one taken apart, 'split' on an imported one replaced by one per
   // analyte) keep a row that is no longer live; split_from_id names the imported investigation a per-analyte one replaced.
   for (const [col, ddl] of [["lab_id", "INTEGER"], ["result_ids_json", "TEXT"], ["event_label", "TEXT"], ["program_label", "TEXT"], ["content_json", "TEXT"], ["created_by_user_id", "INTEGER"], ["created_by_name", "TEXT"], ["created_at", "TEXT"], ["updated_by_user_id", "INTEGER"], ["updated_at", "TEXT"], ["locked_at", "TEXT"],
-    ["analyte", "TEXT"], ["group_member_ids_json", "TEXT"], ["grouped_into_id", "INTEGER"], ["ended_at", "TEXT"], ["ended_reason", "TEXT"], ["ended_by_user_id", "INTEGER"], ["split_from_id", "INTEGER"]] as const) {
+    ["analyte", "TEXT"], ["group_member_ids_json", "TEXT"], ["grouped_into_id", "INTEGER"], ["ended_at", "TEXT"], ["ended_reason", "TEXT"], ["ended_by_user_id", "INTEGER"], ["split_from_id", "INTEGER"],
+    // 2026-12-29 (Michael, REQ-208, "PT investigation wording (Changes: every lab): 1"): the patient impact question a row asks.
+    // 'could' = "Could patient results be impacted?", written when a row is opened from then on; NULL (every row from before,
+    // which this ALTER leaves NULL) = the original "Were patient results impacted?". shared/ptInvestigation.ts ptInvImpactQuestion.
+    ["patient_impact_wording", "TEXT"]] as const) {
     if (!invCols.includes(col)) sqlite.exec(`ALTER TABLE pt_investigations ADD COLUMN ${col} ${ddl}`);
   }
   const sigCols = (sqlite.prepare("PRAGMA table_info(pt_investigation_signatures)").all() as { name: string }[]).map((c) => c.name);

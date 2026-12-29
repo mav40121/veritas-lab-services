@@ -32,8 +32,8 @@ import type { Express } from "express";
 import { createHash } from "node:crypto";
 import { detectPhi } from "@shared/phiPatterns";
 import {
-  cleanPtInvContent, ptAnalyteKey, ptInvAnalyteSlice, ptInvAnalytesToOpen, ptInvGroupContent, ptInvMissing, ptInvNextRole, ptInvPrefill, ptInvSplitContent, ptInvState, ptInvTexts,
-  PT_INV_MAX_SAMPLES, PT_INV_PURPOSE, PT_INV_ROLES, PT_INV_ROLE_LABEL, PT_INV_ROLE_WORDS,
+  cleanPtInvContent, ptAnalyteKey, ptInvAnalyteSlice, ptInvAnalytesToOpen, ptInvGroupContent, ptInvGroupWording, ptInvImpactWording, ptInvMissing, ptInvNextRole, ptInvPrefill, ptInvSplitContent, ptInvState, ptInvTexts,
+  PT_INV_IMPACT_WORDING_NEW, PT_INV_MAX_SAMPLES, PT_INV_PURPOSE, PT_INV_ROLES, PT_INV_ROLE_LABEL, PT_INV_ROLE_WORDS,
   type PtInvContent, type PtInvRole,
 } from "@shared/ptInvestigation";
 import type { PtEvent } from "@shared/ptEvents";
@@ -118,13 +118,16 @@ export function ptInvHeldAnalytes(sqlite: any, labId: number, events: PtEvent[])
 }
 
 /** A new investigation row on one analyte of an event (its results and samples), or on the whole event when analyte is null,
- *  prefilled from its results. The import (server/ptApiImport.ts) and "Open an investigation" both build it here. */
-export function ptInvRowFor(e: PtEvent, analyte: string | null, o: { labId: number; userId: number; name: string | null; now: string; importBatchId?: number | null; splitFromId?: number | null }) {
+ *  prefilled from its results. The import (server/ptApiImport.ts) and "Open an investigation" both build it here.
+ *  A new row asks the current patient impact question (PT_INV_IMPACT_WORDING_NEW, REQ-208); `wording` is given only when the row
+ *  replaces one already on file (the import's split), which keeps that one's question: its stored value, NULL for the original. */
+export function ptInvRowFor(e: PtEvent, analyte: string | null, o: { labId: number; userId: number; name: string | null; now: string; importBatchId?: number | null; splitFromId?: number | null; wording?: string | null }) {
   const part = analyte ? ptInvAnalyteSlice(e, analyte) : e;
   return {
     lab_id: o.labId, result_ids_json: JSON.stringify(part.results.map((r) => r.id).sort((a, b) => a - b)), event_label: e.name, program_label: e.program,
     content_json: JSON.stringify(ptInvPrefill(part)), created_by_user_id: o.userId, created_by_name: o.name, created_at: o.now, updated_by_user_id: o.userId, updated_at: o.now,
     analyte: analyte ? part.results[0]?.analyte ?? analyte : null,
+    patient_impact_wording: o.wording === undefined ? PT_INV_IMPACT_WORDING_NEW : ptInvImpactWording(o.wording) === "could" ? "could" : null,
     ...(o.importBatchId != null ? { import_batch_id: o.importBatchId } : {}), ...(o.splitFromId != null ? { split_from_id: o.splitFromId } : {}),
   };
 }
@@ -145,7 +148,7 @@ function view(sqlite: any, labId: number, row: any, userId: number | null) {
   const signed = standingSignatures(sqlite, row.id);
   const all = sqlite.prepare("SELECT id, role, typed_name, signed_at, signed_with, signed_with_provider, signer_via, revoked_at, revoke_reason FROM pt_investigation_signatures WHERE investigation_id = ? ORDER BY id").all(row.id) as any[];
   const next = ptInvNextRole(signed);
-  const missing = ptInvMissing(content);
+  const missing = ptInvMissing(content, row.patient_impact_wording);
   const event = ptEventHolding(ptEventsOfLab(sqlite, labId), parseIds(row.result_ids_json));
   // A signature's day is the lab's own (a signature at 9 PM Eastern is that day, not tomorrow's UTC date).
   const tz = labTimeZoneById(sqlite, labId);
@@ -157,6 +160,8 @@ function view(sqlite: any, labId: number, row: any, userId: number | null) {
     id: Number(row.id), lab_id: Number(row.lab_id), result_ids: parseIds(row.result_ids_json),
     event_label: row.event_label, program_label: row.program_label, event_key: event?.key ?? null, event_result_id: event?.id ?? null,
     content, state: ptInvState(signed), next_role: next, missing, locked_at: row.locked_at ?? null,
+    // The patient impact question this investigation asks (REQ-208): "could" for one opened from 12/29/2026, "were" before.
+    impact_wording: ptInvImpactWording(row.patient_impact_wording),
     created_by_name: row.created_by_name ?? null, created_at: row.created_at, updated_at: row.updated_at,
     // A grouped investigation made from imported ones carries their import's label.
     imported: importedOf(sqlite, row.import_batch_id ?? members?.find((m) => m.row?.import_batch_id != null)?.row?.import_batch_id ?? null),
@@ -321,16 +326,20 @@ export function registerPtInvestigationRoutes(app: Express, deps: PtDeps) {
     const resultIds = Array.from(new Set([...(host ? parseIds(host.result_ids_json) : []), ...adding.flatMap((r) => parseIds(r.result_ids_json))])).sort((a, b) => a - b);
     const now = new Date().toISOString();
     const analytesOfAdding = adding.map((r) => ({ id: Number(r.id), analytes: ptInvAnalytesOfRow(r, event) }));
+    // REQ-208: the grouped investigation's patient impact question. Its answers come from the ones it holds, so it asks the new
+    // question only when every one of them (and the grouped one taking them in) was opened with it; otherwise the original.
+    const groupWording = ptInvGroupWording([...(host ? [host] : []), ...adding].map((r) => r.patient_impact_wording));
     const groupId = sqlite().transaction(() => {
       let gid: number;
       if (host) {
         gid = Number(host.id);
-        sqlite().prepare("UPDATE pt_investigations SET result_ids_json = ?, content_json = ?, group_member_ids_json = ?, updated_by_user_id = ?, updated_at = ? WHERE id = ? AND lab_id = ?")
-          .run(JSON.stringify(resultIds), JSON.stringify(content), JSON.stringify(memberIds), req.userId, now, gid, labId);
+        sqlite().prepare("UPDATE pt_investigations SET result_ids_json = ?, content_json = ?, group_member_ids_json = ?, patient_impact_wording = ?, updated_by_user_id = ?, updated_at = ? WHERE id = ? AND lab_id = ?")
+          .run(JSON.stringify(resultIds), JSON.stringify(content), JSON.stringify(memberIds), groupWording, req.userId, now, gid, labId);
       } else {
         gid = insertPtInvRow(sqlite(), {
           lab_id: labId, result_ids_json: JSON.stringify(resultIds), event_label: event.name, program_label: event.program, content_json: JSON.stringify(content),
           created_by_user_id: req.userId, created_by_name: nameOf(req.userId), created_at: now, updated_by_user_id: req.userId, updated_at: now, group_member_ids_json: JSON.stringify(memberIds),
+          patient_impact_wording: groupWording,
         });
       }
       const mark = sqlite().prepare("UPDATE pt_investigations SET grouped_into_id = ?, updated_by_user_id = ?, updated_at = ? WHERE id = ? AND lab_id = ? AND grouped_into_id IS NULL AND ended_at IS NULL");
@@ -408,7 +417,7 @@ export function registerPtInvestigationRoutes(app: Express, deps: PtDeps) {
     const next = ptInvNextRole(signed);
     if (!next) return res.status(409).json({ error: "All three sign-offs are on file; the investigation is locked.", code: "LOCKED" });
     if (role !== next) return res.status(409).json({ error: `The next sign-off is the ${PT_INV_ROLE_WORDS[next]}.`, code: "WRONG_ORDER", next_role: next });
-    const missing = ptInvMissing(content);
+    const missing = ptInvMissing(content, row.patient_impact_wording);
     if (missing.length) return res.status(409).json({ error: "Complete the investigation before it is signed.", code: "INCOMPLETE", missing });
     const may = mayPtInvSign(sqlite(), labId, req.userId, role, content);
     if (!may.ok) return res.status(403).json({ error: may.error, code: may.code });

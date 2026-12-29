@@ -733,6 +733,11 @@ jobs:
         # cause (a sample swap) and ungrouping while unsigned, with audit rows; one sign-off covering every analyte; the printouts
         # naming each analyte's investigation; the import opening one per failing analyte and splitting a batch's old ones.
         run: npm run test:pt-investigations-by-analyte
+      - name: Run VeritaPT investigation patient impact wording integration test
+        # 2026-12-29 (Michael, REQ-208, every lab): investigations opened from then on ask "Could patient results be impacted?";
+        # every one opened before keeps "Were patient results impacted?" on screen, in its PDF and in what's missing; grouping and
+        # the import's split keep the question an answer was given under.
+        run: npm run test:pt-investigation-impact-wording
       - name: Run VeritaPT API import integration test
         # 2026-12-23: API AnalyteDetail exports into VeritaPT for an organization as batches: CLIA matching, investigations opened
         # by the import, a rerun adding nothing, a test batch counting nowhere, undo refused once anyone acted and complete otherwise.
