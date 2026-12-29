@@ -20,6 +20,7 @@ import { isReadOnlySeatType, STAFF_SEAT_TYPE_LABEL } from "@shared/seatEditRule"
 import { seatHiddenModules } from "@shared/moduleVisibility";
 import { seatManualLimit } from "@shared/dcManualLimit";
 import { FUNCTION_LABELS, seatFunctionsOff } from "@shared/functionPermissions";
+import { moduleAccessButtonFor } from "@shared/adminModuleLimits";
 import { ROLE_NAME_MAX, ROLE_NAME_NOTE } from "@shared/roleName";
 
 interface LabMember {
@@ -38,6 +39,11 @@ interface LabMember {
   has_seat?: boolean;
   seat_permissions?: unknown;
   manages_lab?: boolean;
+  // An admin's Module access (shared/adminModuleLimits.ts): whether the lab's owner has limited them here, whether the row is the
+  // owner, and the type of the seat the limits live on.
+  admin_limited?: boolean;
+  is_lab_owner?: boolean;
+  seat_type_here?: string | null;
   // B17: the person's role name in this lab, a label only (shared/roleName.ts).
   role_name?: string | null;
 }
@@ -608,23 +614,31 @@ export default function LabMembersPage() {
                         </td>
                         <td className="py-2 pr-3">
                           {seatTypeBadge(m.seat_type || "active")}
+                          {m.admin_limited && <div className="mt-1 text-xs text-muted-foreground" data-testid={`admin-limited-${m.membership_id}`}>Module access set by the owner</div>}
                           {(() => {
-                            const n = m.manages_lab ? 0 : seatHiddenModules(m.seat_permissions).length;
+                            // An admin is held to their seat's settings only once the owner has limited them (shared/adminModuleLimits.ts).
+                            const unlimited = m.manages_lab && !m.admin_limited;
+                            const n = unlimited ? 0 : seatHiddenModules(m.seat_permissions).length;
                             return n > 0 ? <div className="mt-1 text-xs text-muted-foreground" data-testid={`hidden-count-${m.membership_id}`}>{n} module{n === 1 ? "" : "s"} hidden</div> : null;
                           })()}
                           {(() => {
-                            const manuals = m.manages_lab ? null : seatManualLimit(m.seat_permissions);
+                            const manuals = m.manages_lab && !m.admin_limited ? null : seatManualLimit(m.seat_permissions);
                             return manuals ? <div className="mt-1 text-xs text-muted-foreground" data-testid={`dc-limit-${m.membership_id}`}>VeritaDC™ edit: {manuals.length} manual{manuals.length === 1 ? "" : "s"}</div> : null;
                           })()}
                           {(() => {
                             // B24: the export, import and delete switches turned off for this person (shared/functionPermissions.ts).
-                            const off = m.manages_lab || isReadOnlySeatType(m.seat_type) ? [] : seatFunctionsOff(m.seat_permissions);
+                            const off = (m.manages_lab && !m.admin_limited) || isReadOnlySeatType(m.seat_type) ? [] : seatFunctionsOff(m.seat_permissions);
                             return off.length ? <div className="mt-1 text-xs text-muted-foreground" data-testid={`functions-off-${m.membership_id}`}>Off: {off.map((k) => FUNCTION_LABELS[k]).join("; ")}</div> : null;
                           })()}
                         </td>
                         <td className="py-2 pr-3 text-muted-foreground">{fmtDate(m.last_active_at || m.accepted_at)}</td>
                         <td className="py-2 pr-3 text-right space-x-1">
-                          {canManage && m.has_seat && !m.manages_lab && (
+                          {/* Who may open it (shared/adminModuleLimits.ts): a manager on another person's row with a seat; an admin's row only for
+                              the lab's owner, on an editing seat; never the owner's row or one's own. The server refuses the rest. */}
+                          {moduleAccessButtonFor({
+                            viewerManages: canManage, viewerIsOwner: isOwner, isSelf, targetIsOwner: isMemberOwner || !!m.is_lab_owner,
+                            targetManages: !!m.manages_lab, targetHasSeat: !!m.has_seat, targetSeatType: m.seat_type_here ?? m.seat_type,
+                          }) && (
                             <Button size="sm" variant="outline" data-testid={`access-${m.membership_id}`} onClick={() => setAccessFor(m)} title="View, Edit or Hidden for each module, and export, import and delete">
                               <SlidersHorizontal size={12} className="mr-1" /> Module access
                             </Button>

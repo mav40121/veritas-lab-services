@@ -13,8 +13,9 @@ import { FUNCTION_DETAILS, FUNCTION_KEYS, FUNCTION_LABELS, FUNCTIONS_WRITER_SEAT
 
 // B17: one person's module access in one lab, on the Members page: View, Edit or Hidden per module (shared/moduleVisibility.ts),
 // and, with Edit on VeritaDC, editing in every manual or only chosen ones (shared/dcManualLimit.ts). Saves through
-// PATCH /api/labs/:labId/members/:memberId/permissions, which writes the audit row. Owners and admins never get this button:
-// they see and edit every module and manual.
+// PATCH /api/labs/:labId/members/:memberId/permissions, which writes the audit row. The lab's owner never gets this button. An
+// admin gets it only from the owner (Michael 2026-12-29, shared/adminModuleLimits.ts): saving it holds that admin to what is set
+// here in every module; every module at Edit with every function on puts them back to seeing and editing everything.
 // B24: below the modules, three switches across every module for an editing seat: Export and download records, Import from
 // files, and Delete, retire or void records (shared/functionPermissions.ts), on unless turned off here.
 export interface AccessMember {
@@ -23,6 +24,8 @@ export interface AccessMember {
   email: string;
   seat_type: string | null;
   seat_permissions?: unknown;
+  /** The person manages the lab (an admin): only the owner opens this for them. */
+  manages_lab?: boolean;
 }
 
 const SETTING_LABEL: Record<SeatModuleSetting, string> = { view: "View", edit: "Edit", hidden: "Hidden" };
@@ -77,6 +80,12 @@ export function ModuleAccessDialog({ labId, member, onClose }: { labId: number; 
           competency records, quizzes and documents to read and sign stay under My sign-offs.
         </p>
         {readOnlySeat && <p className="text-xs text-muted-foreground" data-testid="access-staff-note">{STAFF_SEAT_READ_ONLY_MESSAGE}</p>}
+        {member.manages_lab && (
+          <p className="text-xs text-muted-foreground" data-testid="access-admin-note">
+            {member.name || member.email} is an admin. What you set here limits them in each module, as it would any editor; they still
+            manage this lab&apos;s people and settings. Every module at Edit, every manual and every function on gives them everything again.
+          </p>
+        )}
         <div className="divide-y divide-border">
           {SEAT_MODULE_KEYS.map((key) => (
             <div key={key} className="py-1.5" data-testid={`access-row-${key}`}>
