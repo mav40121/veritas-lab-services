@@ -444,6 +444,10 @@ jobs:
         # B24: three switches per editing seat across every module. The sweep reads Express's routes and fails when a route whose
         # path says export, import or delete is neither guarded nor listed with a reason in shared/functionPermissions.ts.
         run: npm run test:function-permissions
+      - name: Run admin Module access test
+        # Michael 2026-12-29: only the lab's owner sets an admin's Module access, and the server holds that admin to it in every
+        # module check; an admin with no limits set works exactly as before; nobody changes their own; the owner is never limited.
+        run: npm run test:admin-module-access
       - name: Run invite accept first test
         # Michael 2026-11-24: an account joins a lab only when its own person accepts, for every kind of invite; a medical director
         # named by an invite acts from acceptance; an invitation that ends puts the designation back; a brand-new address is as before.

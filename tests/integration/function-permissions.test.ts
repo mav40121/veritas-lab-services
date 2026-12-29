@@ -205,12 +205,12 @@ async function main() {
       byPeer.s === 403 && bySupport.s === 403 && byOther.s === 404 && JSON.stringify(permsOf(editorSeat)) === before5, `${show(byPeer)} / ${show(bySupport)} / ${show(byOther)}`);
     const byAdmin = await setFns(editorMember, { export: true, import: true, delete: false }, ADMIN_M.token);
     check("5b. an admin can (200)", byAdmin.s === 200, show(byAdmin));
-    const onAdmin = await setFns(adminMember, { export: false });
+    const onAdmin = await setFns(adminMember, { export: false }, ADMIN_M.token);
     const onOwner = await setFns(Number((sqlite.prepare("SELECT id FROM lab_members WHERE lab_id = ? AND user_id = ?").get(labId, OWNER.id) as any)?.id), { export: false }, ADMIN_M.token);
     const onViewer = await setFns(viewerMember, { export: false }, OWNER.token, "view_all");
     const onStaff = await setFns(staffMember, { export: false }, OWNER.token, "view_all");
-    check("5c. never off for an admin or the owner (400 MANAGER_HAS_ALL_FUNCTIONS), nor on a view-only seat or a Staff login (400 FUNCTIONS_WRITER_SEAT_ONLY); nothing stored",
-      onAdmin.s === 400 && onAdmin.j?.code === fp.MANAGER_HAS_ALL_FUNCTIONS && onOwner.s >= 400 && onViewer.s === 400 && onViewer.j?.code === fp.FUNCTIONS_WRITER_SEAT_ONLY
+    check("5c. an admin can't turn off their own (403 OWN_MODULE_ACCESS) nor the owner's (403 OWNER_NEVER_LIMITED), nor on a view-only seat or a Staff login (400 FUNCTIONS_WRITER_SEAT_ONLY); nothing stored",
+      onAdmin.s === 403 && onAdmin.j?.code === "OWN_MODULE_ACCESS" && onOwner.s === 403 && onOwner.j?.code === "OWNER_NEVER_LIMITED" && onViewer.s === 400 && onViewer.j?.code === fp.FUNCTIONS_WRITER_SEAT_ONLY
       && onStaff.s === 400 && onStaff.j?.code === fp.FUNCTIONS_WRITER_SEAT_ONLY && !permsOf(adminSeat).functions && !permsOf(viewerSeat).functions && !permsOf(staffSeat).functions,
       `${show(onAdmin)} / ${show(onOwner)} / ${show(onViewer)} / ${show(onStaff)}`);
     const bad = [await setFns(editorMember, { print: false }), await setFns(editorMember, { export: "off" }), await setFns(editorMember, ["export"]),
