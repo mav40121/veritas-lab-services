@@ -136,6 +136,10 @@ jobs:
         # Q154 = 1 (2026-11-03): per-lab choice, default re-sign; carry-forward keeps signatures across minor revisions,
         # says so on the staff list, and never crosses a major revision.
         run: npm run test:veritadc-minor-revisions
+      - name: Run VeritaDC lab settings (owner or admin only) integration test
+        # Michael 2026-12-29 ("VeritaDC approver and revision settings (Changes: every lab)" = 1): a manual's approvers and the
+        # minor-revision rule are changed only by the lab's owner or an admin; a Staff-role writer reads them and is refused.
+        run: npm run test:veritadc-lab-settings-admin-only
       - name: Run VeritaDC approval routes integration test
         # Michael 2026-11-04 (Q155 = 1): a step goes to a role, a named person, or any one member of a group; owners and admins
         # change routes, every change is audited, a route with documents in review is locked, signed steps keep their history.
