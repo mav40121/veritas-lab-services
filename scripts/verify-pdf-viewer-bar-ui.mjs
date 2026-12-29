@@ -86,7 +86,8 @@ check("B1a. the bar's line, as written", (await page.getByTestId("pdf-viewer-not
 const tab = page.getByTestId("pdf-open-tab"), dl = page.getByTestId("pdf-download");
 check("B1b. Open in new tab: a blob: link to a new tab, noopener", (await tab.count()) === 1 && (await tab.getAttribute("href") || "").startsWith("blob:") && (await tab.getAttribute("target")) === "_blank" && (await tab.getAttribute("rel")) === "noopener");
 check("B1c. Download: named after the title, .pdf", (await dl.count()) === 1 && (await dl.getAttribute("download")) === "Made-up_Glucose_Procedure.pdf", await dl.getAttribute("download"));
-check("B1d. the PDF frame still shows under the bar", (await page.locator('[data-testid="pdf-viewer"] iframe').count()) === 1);
+// Since option 2 the PDF shows in the site's own reader (the browser's frame only when the reader can't open it).
+check("B1d. the PDF still shows under the bar (the reader, or the frame)", (await page.locator('[data-testid="pdf-viewer"] [data-testid="pdf-reader"], [data-testid="pdf-viewer"] iframe').count()) === 1);
 await bar.scrollIntoViewIfNeeded();
 await page.screenshot({ path: `${OUT}/pdf-bar-light.png` });
 // The page's CSP has no blob: in connect-src, so the receipt can't fetch the blob itself: the tab must open the link's own blob: URL,

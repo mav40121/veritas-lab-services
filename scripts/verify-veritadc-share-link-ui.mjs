@@ -172,10 +172,12 @@ const readPublic = async (opts = {}) => {
   await page.waitForTimeout(1200);
   return { page, ctx };
 };
-// What the viewer shows: the PDF frame is on the page with a blob: source, and the file the page fetched for it.
+// What the viewer shows: the PDF (the site's own reader since option 2, or the frame with a blob: source when the reader can't
+// open it), and the file the page fetched for it.
 const iframeText = async (page) => {
   const src = await page.getByTestId("share-viewer-pdf").getAttribute("src").catch(() => null);
-  return src && src.startsWith("blob:") ? page.fileBodies.join("\n") : "";
+  const reader = await page.locator('[data-testid="pdf-viewer"][data-pdf-mode="reader"] [data-testid="share-viewer-pdf"]').count();
+  return (src && src.startsWith("blob:")) || reader === 1 ? page.fileBodies.join("\n") : "";
 };
 {
   const { page, ctx } = await readPublic();
