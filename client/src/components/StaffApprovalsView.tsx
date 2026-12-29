@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AddendaNotice } from "@/components/AddendaView";
 import { ApprovalWhatChanged } from "@/components/PolicyVersionCompare";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 
 interface ApprovalRow {
   document_id: number;
@@ -40,6 +41,8 @@ export function StaffApprovalsView({ token, employee, labName, onBack, onSignOut
   const [html, setHtml] = useState<string | null>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [fileIsImage, setFileIsImage] = useState(false);
+  // The server's tamper flag on the file (X-VeritaPolicy-Tamper): the PDF bar then hands out no copy (components/PdfViewerFrame.tsx).
+  const [fileTampered, setFileTampered] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
   const fullName = `${employee.first_name}${employee.middle_initial ? ` ${employee.middle_initial}.` : ""} ${employee.last_name}`.trim();
   const [typedName, setTypedName] = useState(fullName);
@@ -69,6 +72,7 @@ export function StaffApprovalsView({ token, employee, labName, onBack, onSignOut
     setHtml(null);
     if (fileUrl) { URL.revokeObjectURL(fileUrl); setFileUrl(null); }
     setFileIsImage(false);
+    setFileTampered(false);
     setRenderError(null);
     setSignError(null);
     cred.reset();
@@ -93,6 +97,7 @@ export function StaffApprovalsView({ token, employee, labName, onBack, onSignOut
         const ct = r.headers.get("content-type") || "";
         if (ct.startsWith("application/pdf") || ct.startsWith("image/")) {
           setFileIsImage(ct.startsWith("image/"));
+          setFileTampered(r.headers.get("X-VeritaPolicy-Tamper") === "yes");
           setFileUrl(URL.createObjectURL(await r.blob()));
         } else {
           const d = await r.json();
@@ -175,9 +180,9 @@ export function StaffApprovalsView({ token, employee, labName, onBack, onSignOut
               <img src={fileUrl} alt={active.title} className="max-w-full max-h-[70vh] mx-auto border rounded" data-testid="sp-approvals-detail-image" />
             )}
             {fileUrl !== null && !fileIsImage && (
-              <object data={fileUrl} type="application/pdf" className="w-full" style={{ height: "70vh" }} data-testid="sp-approvals-detail-pdf">
-                <a href={fileUrl} target="_blank" rel="noreferrer">Open the PDF</a>
-              </object>
+              <PdfViewerFrame url={fileUrl} title={meta?.title || active.title} element="object" frameClassName="w-full" frameStyle={{ height: "70vh" }}
+                frameTestId="sp-approvals-detail-pdf" marked={fileTampered}
+                fallback={fileTampered ? null : <a href={fileUrl} target="_blank" rel="noreferrer">Open the PDF</a>} />
             )}
           </div>
 

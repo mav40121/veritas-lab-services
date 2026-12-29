@@ -49,6 +49,7 @@ import { SignaturePrompt, useSignatureCredential } from "@/components/SignatureP
 import { BULK_APPROVE_MAX } from "@shared/policyNotices";
 import { DocumentChangeRequests } from "@/components/DocumentChangeRequests";
 import { vLabel } from "@shared/policyVersion";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 
 // 2026-06-09 PR2: shared DOMPurify config (mirrors VeritaCompAppPage).
 // Lets quiz prompts marked question_format='html' render inline tables,
@@ -588,6 +589,8 @@ function StaffPortalPoliciesView({
   const [renderHtml, setRenderHtml] = useState<string | null>(null);
   const [renderPdfUrl, setRenderPdfUrl] = useState<string | null>(null);
   const [renderIsImage, setRenderIsImage] = useState(false);
+  // The server's tamper flag on the file (X-VeritaPolicy-Tamper): the PDF bar then hands out no copy (components/PdfViewerFrame.tsx).
+  const [renderTampered, setRenderTampered] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [typedName, setTypedName] = useState<string>(`${employee.first_name}${employee.middle_initial ? ` ${employee.middle_initial}.` : ""} ${employee.last_name}`.trim());
   const [signing, setSigning] = useState(false);
@@ -671,6 +674,7 @@ function StaffPortalPoliciesView({
     setRenderHtml(null);
     if (renderPdfUrl) { URL.revokeObjectURL(renderPdfUrl); setRenderPdfUrl(null); }
     setRenderIsImage(false);
+    setRenderTampered(false);
     setRenderError(null);
     setSignError(null);
 
@@ -698,6 +702,7 @@ function StaffPortalPoliciesView({
           // PDF and image policies come back as the file itself (2026-10-16: more file types).
           const blob = await r.blob();
           setRenderIsImage(ct.startsWith("image/"));
+          setRenderTampered(r.headers.get("X-VeritaPolicy-Tamper") === "yes");
           setRenderPdfUrl(URL.createObjectURL(blob));
         } else {
           const d = await r.json();
@@ -713,9 +718,10 @@ function StaffPortalPoliciesView({
     setRenderHtml(null);
     if (renderPdfUrl) { URL.revokeObjectURL(renderPdfUrl); setRenderPdfUrl(null); }
     setRenderIsImage(false);
+    setRenderTampered(false);
     setRenderError(null);
     setSignError(null);
-    cred.reset();
+  cred.reset();
     refreshList();
   }
 
@@ -876,15 +882,16 @@ function StaffPortalPoliciesView({
               />
             )}
             {renderPdfUrl !== null && !renderIsImage && (
-              <object
-                data={renderPdfUrl}
-                type="application/pdf"
-                className="w-full"
-                style={{ height: "70vh" }}
-                data-testid="sp-policies-detail-pdf"
-              >
-                <a href={renderPdfUrl} target="_blank" rel="noreferrer">Open policy PDF</a>
-              </object>
+              <PdfViewerFrame
+                url={renderPdfUrl}
+                title={meta?.title || active.title || "Policy"}
+                element="object"
+                frameClassName="w-full"
+                frameStyle={{ height: "70vh" }}
+                frameTestId="sp-policies-detail-pdf"
+                marked={renderTampered}
+                fallback={renderTampered ? null : <a href={renderPdfUrl} target="_blank" rel="noreferrer">Open policy PDF</a>}
+              />
             )}
           </div>
           {!!meta?.addenda?.length && (

@@ -14,6 +14,7 @@ import { useStaffDocScope } from "@/hooks/useStaffLogin";
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { labLocaleDate } from "@/lib/labDate";
 import { AddendaNotice } from "@/components/AddendaView";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 
 export interface LinkedDoc {
   document_id: number;
@@ -98,7 +99,8 @@ export function LinkedDocDialog({ labId, doc, onClose }: { labId: number; doc: L
         ) : viewer.kind === "image" ? (
           <img src={viewer.url} alt={doc.title} className="max-w-full mx-auto border rounded-md bg-white" />
         ) : viewer.kind === "pdf" ? (
-          <iframe src={viewer.url} title={doc.title} className="w-full h-[65vh] border rounded-md bg-white" />
+          <PdfViewerFrame url={viewer.url} title={doc.title} frameClassName="w-full h-[65vh] border rounded-md bg-white"
+            marked={tampered || doc.state === "archived" || doc.state === "not_approved"} />
         ) : (
           <iframe sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={frameDoc(viewer.html)} title={doc.title} className="w-full h-[65vh] border rounded-md bg-white" data-testid="linked-doc-html" />
         )}

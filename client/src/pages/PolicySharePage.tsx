@@ -16,6 +16,7 @@ import { labLocaleDate } from "@/lib/labDate";
 import { useSEO } from "@/hooks/useSEO";
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { AddendaView } from "@/components/AddendaView";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 
 export const SHARE_LINK_NOT_ACTIVE = "This link is not active. Contact the laboratory.";
 
@@ -185,7 +186,9 @@ export default function PolicySharePage() {
         ) : viewer.kind === "image" ? (
           <img src={viewer.url} alt={data.title} className="max-w-full mx-auto border rounded-md bg-white" data-testid="share-viewer-image" />
         ) : viewer.kind === "pdf" ? (
-          <iframe src={viewer.url} title={data.title} className="w-full h-[75vh] border rounded-md bg-white" data-testid="share-viewer-pdf" />
+          // The page's own Download sits above, so the bar offers only the tab.
+          <PdfViewerFrame url={viewer.url} title={data.title} frameClassName="w-full h-[75vh] border rounded-md bg-white" frameTestId="share-viewer-pdf"
+            marked={tampered} download={false} />
         ) : viewer.kind === "html" ? (
           <iframe
             sandbox="allow-popups allow-popups-to-escape-sandbox"

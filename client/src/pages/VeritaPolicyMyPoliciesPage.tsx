@@ -44,6 +44,7 @@ import { DocumentAddenda, SystemDocumentChip, SystemDocumentPanel, SystemDocumen
 import { SendSystemDocumentDialog } from "@/components/SendSystemDocumentDialog";
 import { MarkedDocument, PolicyVersionHistory, VersionBanner, watermarkFor, type PolicyVersionRow } from "@/components/PolicyVersionHistory";
 import { WhatChangedLink } from "@/components/PolicyVersionCompare";
+import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 import { useStaffDocScope } from "@/hooks/useStaffLogin";
 import { AnswersRequestsPicker, DocumentChangeRequests, refreshChangeRequests } from "@/components/DocumentChangeRequests";
 import {
@@ -2967,10 +2968,11 @@ export default function VeritaPolicyMyPoliciesPage() {
                   data-testid="policy-view-image"
                 />
               ) : viewPdfUrl ? (
-                <iframe
-                  src={viewPdfUrl}
+                <PdfViewerFrame
+                  url={viewPdfUrl}
                   title={viewDoc?.title || "Document"}
-                  className="w-full h-[70vh] border"
+                  frameClassName="w-full h-[70vh] border"
+                  marked={!!watermarkFor(viewVersion, viewArchived) || viewTampered}
                 />
               ) : (
                 <div
