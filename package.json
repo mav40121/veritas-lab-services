@@ -342,6 +342,7 @@
     "passport": "^0.7.0",
     "passport-local": "^1.0.0",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "pizzip": "^3.2.0",
     "puppeteer": "^25.16.0",
     "qrcode": "^1.5.4",

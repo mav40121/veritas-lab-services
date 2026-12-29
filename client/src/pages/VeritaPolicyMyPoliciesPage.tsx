@@ -45,6 +45,7 @@ import { SendSystemDocumentDialog } from "@/components/SendSystemDocumentDialog"
 import { MarkedDocument, PolicyVersionHistory, VersionBanner, watermarkFor, type PolicyVersionRow } from "@/components/PolicyVersionHistory";
 import { WhatChangedLink } from "@/components/PolicyVersionCompare";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 import { useStaffDocScope } from "@/hooks/useStaffLogin";
 import { AnswersRequestsPicker, DocumentChangeRequests, refreshChangeRequests } from "@/components/DocumentChangeRequests";
 import {
@@ -1521,7 +1522,7 @@ export default function VeritaPolicyMyPoliciesPage() {
         if (res.headers.get("X-VeritaPolicy-Tamper") === "yes") setViewTampered(true);
         const blob = await res.blob();
         setViewIsImage(ctype.startsWith("image/"));
-        setViewPdfUrl(URL.createObjectURL(blob));
+        setViewPdfUrl(objectUrlFor(blob));
       } else {
         const body = await res.json();
         if (!res.ok) throw new Error(body?.error || "Render failed");

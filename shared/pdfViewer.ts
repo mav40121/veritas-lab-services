@@ -24,3 +24,41 @@ export function pdfBarButtons(opts: { marked: boolean; download?: boolean }): { 
   if (opts.marked) return { openTab: false, download: false };
   return { openTab: true, download: opts.download !== false };
 }
+
+// ---- The site's own PDF reader (Michael 2026-12-28, option 2; client/src/components/PdfReader.tsx) ----
+// pdf.js draws each page in the page itself, so no browser setting or add-on can take the PDF over. These are its plain rules.
+
+/** Zoom steps, as a share of "fit to width" (1). */
+export const PDF_ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
+
+/** The next zoom step in or out from the current one; stays at the ends. */
+export function pdfZoomStep(current: number, dir: 1 | -1): number {
+  const steps = PDF_ZOOM_STEPS as readonly number[];
+  if (dir > 0) return steps.find((s) => s > current + 1e-9) ?? steps[steps.length - 1];
+  return [...steps].reverse().find((s) => s < current - 1e-9) ?? steps[0];
+}
+
+/** What the zoom reads: "Fit width" at 1, else a percent of fit width. */
+export function pdfZoomLabel(zoom: number): string {
+  return Math.abs(zoom - 1) < 1e-9 ? "Fit width" : `${Math.round(zoom * 100)}%`;
+}
+
+/** CSS pixels per PDF point so the page fills the width it is given, times the zoom. Never 0 or negative. */
+export function pdfPageScale(availableWidth: number, pageWidthPts: number, zoom: number): number {
+  if (!(availableWidth > 0) || !(pageWidthPts > 0)) return 1;
+  return Math.max(0.1, (availableWidth / pageWidthPts) * (zoom > 0 ? zoom : 1));
+}
+
+/** Device pixels per CSS pixel for a page's canvas, lowered so one canvas stays under maxPixels (browsers fail on huge canvases). */
+export function pdfCanvasRatio(cssWidth: number, cssHeight: number, devicePixelRatio: number, maxPixels = 16_000_000): number {
+  const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
+  const area = cssWidth * cssHeight * dpr * dpr;
+  if (!(area > 0) || area <= maxPixels) return dpr;
+  return Math.max(0.25, dpr * Math.sqrt(maxPixels / area));
+}
+
+/** "Page 3 of 12", or "1 page". */
+export function pdfPageCountLabel(current: number, total: number): string {
+  if (total <= 1) return "1 page";
+  return `Page ${Math.min(Math.max(1, current), total)} of ${total}`;
+}

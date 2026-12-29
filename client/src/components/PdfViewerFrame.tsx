@@ -5,14 +5,20 @@
 // PDF a bar says so and offers the same file in a tab of its own or as a download, which those browsers still open.
 // A marked view (a watermark, or the tamper warning) shows the line alone: the file carries no mark, so it isn't handed out.
 // The rules are in shared/pdfViewer.ts.
+//
+// Below the bar, the site's own reader (components/PdfReader.tsx; Michael 2026-12-28, option 2) draws the pages in the page itself,
+// so those settings and add-ons no longer block the view. Where the reader can't open a file it says so (onFail) and the
+// browser's own frame shows instead, exactly as before the reader. With no browser viewer there is no browser toolbar either, so a
+// marked view now offers no download at all.
 
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Download, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PdfReader } from "@/components/PdfReader";
 import { PDF_BLOCKED_NOTE, pdfBarButtons, pdfDownloadName } from "@shared/pdfViewer";
 
 export function PdfViewerFrame({ url, title, frameClassName, frameStyle, frameTestId, marked = false, download = true, element = "iframe", fallback }: {
-  /** The PDF's blob: URL. */
+  /** The PDF's blob: URL, made by lib/pdfBlobs.ts objectUrlFor so the reader can read its bytes (any other URL shows in the frame). */
   url: string;
   /** The document's title: the frame's title and the download's file name. */
   title: string;
@@ -29,8 +35,11 @@ export function PdfViewerFrame({ url, title, frameClassName, frameStyle, frameTe
   fallback?: ReactNode;
 }) {
   const buttons = pdfBarButtons({ marked, download });
+  // The URL the reader couldn't open: that one shows in the browser's frame. A new document gets the reader again.
+  const [frameFor, setFrameFor] = useState<string | null>(null);
+  const useFrame = frameFor === url;
   return (
-    <div className="space-y-1.5 min-w-0" data-testid="pdf-viewer">
+    <div className="space-y-1.5 min-w-0" data-testid="pdf-viewer" data-pdf-mode={useFrame ? "frame" : "reader"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border bg-muted/40 px-3 py-1.5 text-xs" data-testid="pdf-viewer-bar">
         <span className="min-w-0 flex-1 basis-64 text-foreground" data-testid="pdf-viewer-note">{PDF_BLOCKED_NOTE}</span>
         {(buttons.openTab || buttons.download) && (
@@ -52,7 +61,9 @@ export function PdfViewerFrame({ url, title, frameClassName, frameStyle, frameTe
           </span>
         )}
       </div>
-      {element === "object" ? (
+      {!useFrame ? (
+        <PdfReader key={url} url={url} title={title} className={frameClassName} style={frameStyle} testId={frameTestId} onFail={() => setFrameFor(url)} />
+      ) : element === "object" ? (
         <object data={url} type="application/pdf" className={frameClassName} style={frameStyle} data-testid={frameTestId}>
           {fallback}
         </object>

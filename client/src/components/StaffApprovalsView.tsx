@@ -7,6 +7,7 @@ import { AddendaNotice } from "@/components/AddendaView";
 import { ApprovalWhatChanged } from "@/components/PolicyVersionCompare";
 import { SignaturePrompt, useSignatureCredential } from "@/components/SignaturePrompt";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 
 interface ApprovalRow {
   document_id: number;
@@ -98,7 +99,7 @@ export function StaffApprovalsView({ token, employee, labName, onBack, onSignOut
         if (ct.startsWith("application/pdf") || ct.startsWith("image/")) {
           setFileIsImage(ct.startsWith("image/"));
           setFileTampered(r.headers.get("X-VeritaPolicy-Tamper") === "yes");
-          setFileUrl(URL.createObjectURL(await r.blob()));
+          setFileUrl(objectUrlFor(await r.blob()));
         } else {
           const d = await r.json();
           setHtml(typeof d.html === "string" ? d.html : "");

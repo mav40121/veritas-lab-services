@@ -15,6 +15,7 @@ import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
 import { labLocaleDate } from "@/lib/labDate";
 import { AddendaNotice } from "@/components/AddendaView";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 
 export interface LinkedDoc {
   document_id: number;
@@ -69,7 +70,7 @@ export function LinkedDocDialog({ labId, doc, onClose }: { labId: number; doc: L
           if (body.tampered) setTampered(true);
           setViewer({ kind: "html", html: String(body.html || "") });
         } else {
-          url = URL.createObjectURL(await res.blob());
+          url = objectUrlFor(await res.blob());
           if (!cancelled) setViewer({ kind: type.startsWith("image/") ? "image" : "pdf", url });
         }
       } catch (e: any) {

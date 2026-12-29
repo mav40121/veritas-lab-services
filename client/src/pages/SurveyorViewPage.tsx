@@ -19,6 +19,7 @@ import { AddendaView } from "@/components/AddendaView";
 import { vLabel } from "@shared/policyVersion";
 import { monthOnlyDate } from "@shared/policyCarriedOver";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
+import { objectUrlFor } from "@/lib/pdfBlobs";
 
 interface SurveyorDoc {
   id: number;
@@ -129,7 +130,7 @@ export default function SurveyorViewPage() {
         if (res.headers.get("X-VeritaPolicy-Tamper") === "yes") setViewTampered(true);
         const blob = await res.blob();
         setViewIsImage(ctype.startsWith("image/"));
-        setViewPdfUrl(URL.createObjectURL(blob));
+        setViewPdfUrl(objectUrlFor(blob));
       } else {
         const body = await res.json();
         if (!res.ok) throw new Error(body?.error || "Render failed");
