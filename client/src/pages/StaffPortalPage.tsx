@@ -49,6 +49,7 @@ import { SignaturePrompt, useSignatureCredential } from "@/components/SignatureP
 import { BULK_APPROVE_MAX } from "@shared/policyNotices";
 import { DocumentChangeRequests } from "@/components/DocumentChangeRequests";
 import { vLabel } from "@shared/policyVersion";
+import { hidesPriorSystemName, shownPriorSystem } from "@shared/policyCarriedOver";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 import { objectUrlFor } from "@/lib/pdfBlobs";
 
@@ -528,7 +529,7 @@ interface PortalPolicy {
   doc_number?: string | null;
   manual_path?: string | null;
   // Signed in the lab's prior system and carried over, not signed in VeritaAssure (Q207).
-  prior_system?: { system: string; version: string; signed_on: string } | null;
+  prior_system?: { system: string; version: string; signed_on: string; prior_system_hidden?: boolean } | null;
   // Opened from the lookup and not assigned to this person: there is nothing to sign.
   read_only?: boolean;
   status?: string;
@@ -912,7 +913,7 @@ function StaffPortalPoliciesView({
           ) : active.signed && active.prior_system ? (
             <div className="border border-green-200 bg-green-50 rounded-lg p-4" data-testid="sp-policies-signed-prior-system">
               <div className="text-sm font-medium text-green-900">
-                You signed version {active.prior_system.version} on {active.prior_system.signed_on} in {active.prior_system.system}, your lab's prior system. It was carried over when your lab moved, so no new signature is needed.
+                You signed version {active.prior_system.version} on {active.prior_system.signed_on} in {hidesPriorSystemName(active.prior_system.system, active.prior_system.prior_system_hidden) ? "your lab's prior system" : `${active.prior_system.system}, your lab's prior system`}. It was carried over when your lab moved, so no new signature is needed.
               </div>
             </div>
           ) : active.signed ? (
@@ -1193,7 +1194,7 @@ function StaffPortalPoliciesView({
                     {p.manual_path && <div className="text-xs text-muted-foreground" data-testid="sp-policies-row-manual">{p.manual_path}</div>}
                     {p.prior_system && (
                       <div className="text-xs text-muted-foreground" data-testid="sp-policies-row-prior-system">
-                        Signed v{p.prior_system.version} in {p.prior_system.system} on {p.prior_system.signed_on}, carried over
+                        Signed v{p.prior_system.version} in {shownPriorSystem(p.prior_system.system, p.prior_system.prior_system_hidden)} on {p.prior_system.signed_on}, carried over
                       </div>
                     )}
                     {/* Minor revisions (Q154): the lab carries signatures forward, and staff are told the document changed. */}

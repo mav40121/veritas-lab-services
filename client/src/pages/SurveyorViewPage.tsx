@@ -17,7 +17,7 @@ import { REVISION_IN_PROGRESS_NOTE, reviewOverdueNote } from "@shared/policyAppr
 import { CarriedOverPanel, type CarriedRecord } from "@/components/CarriedOverPanel";
 import { AddendaView } from "@/components/AddendaView";
 import { vLabel } from "@shared/policyVersion";
-import { monthOnlyDate } from "@shared/policyCarriedOver";
+import { hidesPriorSystemName, monthOnlyDate, shownPriorSystem } from "@shared/policyCarriedOver";
 import { PdfViewerFrame } from "@/components/PdfViewerFrame";
 import { objectUrlFor } from "@/lib/pdfBlobs";
 
@@ -29,6 +29,8 @@ interface SurveyorDoc {
   next_review_date: string | null;
   /** The prior system, when its dates were month and year only (PolicyStat): they print as month only. */
   month_only_from?: string | null;
+  /** Set by the server on a PolicyStat record when the lab's organization hides the prior system's name (server/priorSystemName.ts). */
+  prior_system_hidden?: boolean;
   review_interval_months: number;
   current_version_number: number | null;
   current_version_label?: string | null;
@@ -73,8 +75,8 @@ function fmtDate(s: string | null): string {
 }
 
 /** A document's date as the surveyor reads it: month only for a prior system that gave month and year (PolicyStat). */
-function surveyDay(d: { month_only_from?: string | null }, s: string | null): string {
-  return d.month_only_from && s ? monthOnlyDate(s, d.month_only_from) ?? fmtDate(s) : fmtDate(s);
+function surveyDay(d: { month_only_from?: string | null; prior_system_hidden?: boolean }, s: string | null): string {
+  return d.month_only_from && s ? monthOnlyDate(s, d.month_only_from, d.prior_system_hidden) ?? fmtDate(s) : fmtDate(s);
 }
 
 export default function SurveyorViewPage() {
@@ -384,10 +386,10 @@ export default function SurveyorViewPage() {
             {viewPriorSignatures.length > 0 && (
               <div className="rounded border bg-muted/30 p-2 text-xs space-y-1 mb-2" data-testid="surveyor-prior-signatures">
                 <div className="font-medium flex items-center gap-1">
-                  <ShieldCheck size={14} /> Read-and-sign in {viewPriorSignatures[0].system}, the lab's prior system ({viewPriorSignatures.length})
+                  <ShieldCheck size={14} /> Read-and-sign in {hidesPriorSystemName(viewPriorSignatures[0].system, viewPriorSignatures[0].prior_system_hidden) ? "the lab's prior system" : `${viewPriorSignatures[0].system}, the lab's prior system`} ({viewPriorSignatures.length})
                 </div>
                 <p className="text-muted-foreground">
-                  Carried over from {viewPriorSignatures[0].system}'s report when the lab moved. These people signed there, not in VeritaAssure&reg;. The date and version are the ones that report gives.
+                  Carried over from {shownPriorSystem(viewPriorSignatures[0].system, viewPriorSignatures[0].prior_system_hidden)}'s report when the lab moved. These people signed there, not in VeritaAssure&reg;. The date and version are the ones that report gives.
                 </p>
                 <ol className="space-y-1 max-h-48 overflow-y-auto">
                   {viewPriorSignatures.map((s: any) => (

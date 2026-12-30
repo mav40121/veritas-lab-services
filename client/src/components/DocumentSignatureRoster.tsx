@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getQueryFn } from "@/lib/queryClient";
 import { labDayOf } from "@/lib/labDate";
 import { vLabel } from "@shared/policyVersion";
+import { shownPriorSystem } from "@shared/policyCarriedOver";
 
 type RosterPerson = {
   employee_id: number; name: string; title: string | null; has_login: boolean;
@@ -15,9 +16,9 @@ type RosterPerson = {
   method?: string | null; method_note?: string | null;
   assigned: boolean; owes: boolean; groups: string[]; group_ids: number[];
   // Signed in the lab's prior system and carried over, not signed in VeritaAssure.
-  prior_system?: { system: string; version: string; signed_on: string } | null;
+  prior_system?: { system: string; version: string; signed_on: string; prior_system_hidden?: boolean } | null;
 };
-type PriorHistory = { name: string; credentials: string | null; version: string; signed_on: string; system: string; state: string };
+type PriorHistory = { name: string; credentials: string | null; version: string; signed_on: string; system: string; state: string; prior_system_hidden?: boolean };
 type RosterGroup = { id: number; name: string; total: number; signed: number; assigned: boolean };
 type RosterStatus = {
   people: RosterPerson[];
@@ -98,7 +99,7 @@ export function DocumentSignatureRoster({ labId, documentId }: { labId: number; 
             </span>
             {p.status === "signed" && p.prior_system ? (
               <span className="text-xs text-green-800 dark:text-green-300" data-testid="roster-status">
-                Signed {day(p.prior_system.signed_on)} on v{p.prior_system.version} in {p.prior_system.system}, carried over
+                Signed {day(p.prior_system.signed_on)} on v{p.prior_system.version} in {shownPriorSystem(p.prior_system.system, p.prior_system.prior_system_hidden)}, carried over
               </span>
             ) : p.status === "signed" ? (
               <span className="text-xs text-green-800 dark:text-green-300 [overflow-wrap:anywhere]" data-testid="roster-status">
@@ -122,7 +123,7 @@ export function DocumentSignatureRoster({ labId, documentId }: { labId: number; 
       {(data.prior_history?.length ?? 0) > 0 && (
         <details className="mt-2 border rounded" data-testid="roster-prior-history">
           <summary className="px-3 py-1.5 text-xs font-medium cursor-pointer">
-            Signed in {data.prior_history![0].system}, not on your active roster ({data.prior_history!.length})
+            Signed in {shownPriorSystem(data.prior_history![0].system, data.prior_history![0].prior_system_hidden)}, not on your active roster ({data.prior_history!.length})
           </summary>
           <div className="px-3 pb-2 text-xs text-muted-foreground">
             History carried over from the prior system. These people didn't sign in VeritaAssure, have no login from it, and owe nothing.

@@ -20,8 +20,8 @@ import { useToast } from "@/hooks/use-toast";
 import { MANUAL_PATH_SEPARATOR, descendantIds } from "@shared/manualTree";
 import { POLICY_DOC_TYPES, docTypeLabel, uploadApprovalHint, noReReviewLabel, workflowOptionLabel, type DocTypeRule } from "@shared/policyDocTypes";
 import { REVISION_IN_PROGRESS_NOTE } from "@shared/policyApprovedVersion";
-import { monthOnlyDate } from "@shared/policyCarriedOver";
-import { UNSTATED_VERSION_LABEL, vLabel } from "@shared/policyVersion";
+import { monthOnlyDate, shownPriorSystem } from "@shared/policyCarriedOver";
+import { isUnstatedVersionLabel, vLabel } from "@shared/policyVersion";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -228,6 +228,8 @@ interface PolicyDocument {
   carried_over?: number;
   /** The prior system, when the document's dates were month and year only (PolicyStat). */
   month_only_from?: string | null;
+  /** Set by the server on a PolicyStat record when the lab's organization hides the prior system's name (server/priorSystemName.ts). */
+  prior_system_hidden?: boolean;
   // "Current without approval (type needs none): loaded by <name> on <date>" for an approved version of a type its lab set to need
   // no approval (server/policyNoApproval.ts).
   current_without_approval_line?: string;
@@ -237,7 +239,7 @@ interface PolicyDocument {
   // A limited Staff login's lookup: a newer revision is a draft or in review, and this row is the approved version (BUG-151).
   revision_in_progress?: boolean;
   // Signed in the lab's prior system and carried over, not signed in VeritaAssure.
-  my_prior_system?: { system: string; version: string; signed_on: string } | null;
+  my_prior_system?: { system: string; version: string; signed_on: string; prior_system_hidden?: boolean } | null;
   // Received from the organization's system documents, or an addendum to one (B1; server/policySharedDocuments.ts).
   system_document?: SystemDocumentMark;
   addendum_to?: { document_id: number; title: string };
@@ -1882,7 +1884,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                         </span>
                       )}
                       <div className="text-xs">
-                        next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from) : fmtDate(d.next_review_date)}{" "}
+                        next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from, d.prior_system_hidden) : fmtDate(d.next_review_date)}{" "}
                         {state && <span className={state.cls}>· {state.label}</span>}
                       </div>
                     </div>
@@ -2141,7 +2143,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                             return (
                               <div className="text-[10px] mt-1 leading-tight">
                                 <span className="text-muted-foreground">next review </span>
-                                <span>{doc.month_only_from ? monthOnlyDate(doc.next_review_date, doc.month_only_from) : fmtDate(doc.next_review_date)}</span>
+                                <span>{doc.month_only_from ? monthOnlyDate(doc.next_review_date, doc.month_only_from, doc.prior_system_hidden) : fmtDate(doc.next_review_date)}</span>
                                 {state && <span className={`ml-1 ${state.cls}`}>· {state.label}</span>}
                               </div>
                             );
@@ -2153,7 +2155,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                           )}
                           {!!doc.carried_over && (
                             <div className="text-[10px] mt-1 leading-tight text-muted-foreground" data-testid="carried-over-chip">
-                              effective {doc.month_only_from ? monthOnlyDate(doc.effective_date, doc.month_only_from) : fmtDate(doc.effective_date)} · carried over
+                              effective {doc.month_only_from ? monthOnlyDate(doc.effective_date, doc.month_only_from, doc.prior_system_hidden) : fmtDate(doc.effective_date)} · carried over
                             </div>
                           )}
                           {/* The editor's list: who this document goes to. The Staff login's list: where they stand. */}
@@ -2162,13 +2164,13 @@ export default function VeritaPolicyMyPoliciesPage() {
                               {doc.read_sign_targets.length ? `read-and-sign: ${doc.read_sign_targets.join(", ")}` : "read-and-sign: nobody yet"}
                             </div>
                           )}
-                          {staffOwnDocs && doc.my_read_sign === "signed" && <div className="text-[10px] mt-1 leading-tight text-green-800 dark:text-green-300" data-testid="doc-my-status">{doc.my_prior_system ? `You signed v${doc.my_prior_system.version} in ${doc.my_prior_system.system} on ${doc.my_prior_system.signed_on}` : "You signed this version"}</div>}
+                          {staffOwnDocs && doc.my_read_sign === "signed" && <div className="text-[10px] mt-1 leading-tight text-green-800 dark:text-green-300" data-testid="doc-my-status">{doc.my_prior_system ? `You signed v${doc.my_prior_system.version} in ${shownPriorSystem(doc.my_prior_system.system, doc.my_prior_system.prior_system_hidden)} on ${doc.my_prior_system.signed_on}` : "You signed this version"}</div>}
                           {staffOwnDocs && doc.my_read_sign === "to_sign" && <div className="text-[10px] mt-1 leading-tight text-amber-800 dark:text-amber-300" data-testid="doc-my-status">Needs your signature</div>}
                         </td>
                         <td className="py-2 pr-3 text-xs uppercase font-mono text-muted-foreground">
                           {doc.current_file_format || "-"}
                           {doc.current_version_number != null && (
-                            <span className={`ml-1 text-[10px]${doc.current_version_label === UNSTATED_VERSION_LABEL ? " normal-case font-sans" : ""}`} data-testid={`doc-version-${doc.id}`}>
+                            <span className={`ml-1 text-[10px]${isUnstatedVersionLabel(doc.current_version_label) ? " normal-case font-sans" : ""}`} data-testid={`doc-version-${doc.id}`}>
                               {doc.current_version_label ? vLabel(doc.current_version_label) : `v${doc.current_version_number}`}
                             </span>
                           )}
@@ -2176,7 +2178,7 @@ export default function VeritaPolicyMyPoliciesPage() {
                         <td className="py-2 pr-3 text-muted-foreground">
                           {/* A carried-over document's Updated is its last approval or review, stored as a bare date at load: month
                               only when its prior system gave month and year (PolicyStat); any later change has a time and reads as usual. */}
-                          {doc.month_only_from && /^\d{4}-\d{2}-\d{2}$/.test(String(doc.updated_at)) ? monthOnlyDate(doc.updated_at, doc.month_only_from) : fmtDate(doc.updated_at)}
+                          {doc.month_only_from && /^\d{4}-\d{2}-\d{2}$/.test(String(doc.updated_at)) ? monthOnlyDate(doc.updated_at, doc.month_only_from, doc.prior_system_hidden) : fmtDate(doc.updated_at)}
                         </td>
                         <td className="py-2 pr-3 text-right space-x-1">
                           <Button
