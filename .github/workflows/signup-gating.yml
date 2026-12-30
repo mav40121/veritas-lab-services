@@ -124,6 +124,13 @@ jobs:
         # admin route (one transaction, one audit row, refuses another lab, a lab's own document, values changed since),
         # and the PolicyStat load script's --correct mode against the routes.
         run: npm run test:veritadc-carried-correction
+      - name: Run VeritaDC prior system name integration test
+        # Michael 2026-12-30 (Lifepoint): organizations.hide_prior_system_name makes that organization's labs read "the prior
+        # system" for a PolicyStat record on every screen, printout and export; a MediaLab record, another organization and a
+        # lab with none read as before; the admin route's dry run writes nothing and a real run one audit row. Uses pdftotext.
+        run: npm run test:prior-system-wording
+      - name: Verify the prior system wording (both states)
+        run: npx tsx scripts/verify-prior-system-wording.mts
       - name: Run VeritaDC document types integration test
         # Q154 (2026-11-03): per-lab rule per type (periodic review, read-and-sign, default interval), applied at upload,
         # approval/re-certify and type change; a no-read-and-sign type can't be assigned and leaves the staff list.
