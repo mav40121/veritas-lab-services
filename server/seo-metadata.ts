@@ -316,6 +316,20 @@ export const seoMetadataMap: Record<string, SEOMetadata> = {
       datePublished: "2026-12-28",
     }),
   },
+  "/resources/clia-competency-element-6-problem-solving": {
+    title: "CLIA Competency Element 6: How to Assess Problem-Solving Skills",
+    description:
+      "What CLIA requires for element 6 of personnel competency, the assessment of problem-solving skills, and a quiz design that covers every test system: one question per test system or unique test, and 100% to pass.",
+    jsonLd: articleJsonLd({
+      headline: "CLIA Competency Element 6: A Simple, Defensible Way to Assess Problem-Solving Skills",
+      description:
+        "What CLIA requires for element 6 of personnel competency, the assessment of problem-solving skills, and a quiz design that covers every test system: one question per test system or unique test, and 100% to pass.",
+      articleBody:
+        "CLIA gives element 6 five words: Assessment of problem solving skills. It names no method, no form and no number of questions. Competency assessment has six required procedures, listed in 42 CFR 493.1413(b)(8) for moderate complexity testing and 493.1451(b)(8) for high complexity testing; the sixth is the assessment of problem-solving skills. Each person is assessed at least twice during their first year of testing patient specimens, then at least annually, and again on a new method before reporting patient results. CMS's competency brochure says the six procedures apply to every test a person performs, even when several tests run on one platform. The rule: one question for each test system or unique test the person performs, and a 100% score required to pass, so every test system is covered; a miss means retraining on that system, a retake and documentation of both. Write questions that ask for a decision, answered from the laboratory's own procedures, and document the questions, score, date, assessor and any retraining and retake.",
+      path: "/resources/clia-competency-element-6-problem-solving",
+      datePublished: "2026-12-30",
+    }),
+  },
   "/resources/proficiency-testing-clia-pt-referral": {
     title: "Proficiency Testing Under CLIA: The Rules Labs Get Wrong, and the Mistake That Ends Careers",
     description:

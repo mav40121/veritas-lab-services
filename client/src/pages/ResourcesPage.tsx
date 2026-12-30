@@ -9,6 +9,17 @@ import { teaData } from "@/lib/cliaTeaData";
 
 const articles = [
   {
+    slug: "clia-competency-element-6-problem-solving",
+    title: "CLIA Competency Element 6: A Simple, Defensible Way to Assess Problem-Solving Skills",
+    summary: "What CLIA requires for element 6 of personnel competency, and a quiz design that covers every test system a person performs: one question per test system or unique test, and 100% to pass.",
+    category: "Personnel & Competency",
+    readTime: "5 min read",
+    author: "Michael Veri",
+    date: "December 2026",
+    tags: ["Personnel & Competency", "CLIA", "Competency Assessment", "Quizzes", "VeritaComp™"],
+    featured: true,
+  },
+  {
     slug: "direct-indirect-sodium-explained",
     title: "Two Sodium Results, Both Correct: Direct and Indirect Sodium Explained",
     summary: "Why a chemistry analyzer and a blood gas analyzer can report different sodium results on the same patient, which patients they disagree on, why a correction has to stay on one method, and seven questions for your laboratory.",

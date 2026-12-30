@@ -73,6 +73,7 @@ const ArticleCliaBrochuresPage = lazy(() => import("@/pages/ArticleCliaBrochures
 const ArticlePostAnalyticalPage = lazy(() => import("@/pages/ArticlePostAnalyticalPage"));
 const ArticleOrderOfDrawPage = lazy(() => import("@/pages/ArticleOrderOfDrawPage"));
 const ArticleDirectIndirectSodiumPage = lazy(() => import("@/pages/ArticleDirectIndirectSodiumPage"));
+const ArticleCompetencyElement6Page = lazy(() => import("@/pages/ArticleCompetencyElement6Page"));
 const ArticleWhyVeritaCheckPage = lazy(() => import("@/pages/ArticleWhyVeritaCheckPage"));
 const FAQPage = lazy(() => import("@/pages/FAQPage"));
 const PricingPage = lazy(() => import("@/pages/PricingPage"));
@@ -535,6 +536,7 @@ function AppContent() {
           <Route path="/resources/post-analytical-critical-values-corrected-reports" component={ArticlePostAnalyticalPage} />
           <Route path="/resources/order-of-draw-explained" component={ArticleOrderOfDrawPage} />
           <Route path="/resources/direct-indirect-sodium-explained" component={ArticleDirectIndirectSodiumPage} />
+          <Route path="/resources/clia-competency-element-6-problem-solving" component={ArticleCompetencyElement6Page} />
           <Route path="/resources/why-veritacheck-vs-legacy-verification" component={ArticleWhyVeritaCheckPage} />
           <Route path="/veritascan-app">{wrapLegacy(VeritaScanAppPage)}</Route>
           <Route path="/veritascan-app/:id">{wrapLegacy(VeritaScanScanPage)}</Route>
