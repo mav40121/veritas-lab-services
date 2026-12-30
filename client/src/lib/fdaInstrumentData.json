@@ -12270,19 +12270,19 @@
     "testCount": 29,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HGB": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HCT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCV": {
@@ -12298,31 +12298,31 @@
         "specialty": "Hematology"
       },
       "PLT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NEUT% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LYMPH% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MONO% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BASO% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW-SD": {
@@ -12338,19 +12338,19 @@
         "specialty": "Hematology"
       },
       "RET% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IRF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IG% / #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HPC#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET-He": {
@@ -12366,11 +12366,11 @@
         "specialty": "Hematology"
       },
       "WBC-BF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC-BF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MN% / #": {
@@ -12394,111 +12394,111 @@
     "testCount": 28,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HGB": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HCT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW-SD": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PLT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LY%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LY#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MRV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IRF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "TNC": {
@@ -12514,107 +12514,107 @@
     "testCount": 28,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HGB": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HCT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW-SD": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PLT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LY%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LY#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MRV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IRF": {
@@ -21474,35 +21474,35 @@
     "testCount": 40,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HGB": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HCT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PLT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PLT-I": {
@@ -21514,83 +21514,83 @@
         "specialty": "Hematology"
       },
       "NEUT#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NEUT%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IG#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IG%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LYMPH#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LYMPH%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MONO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MONO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BASO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BASO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW-SD": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW-CV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IRF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET-He": {
@@ -21598,23 +21598,23 @@
         "specialty": "Hematology"
       },
       "IPF#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IPF%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "TC-BF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "WBC-BF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC-BF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PMN#": {
@@ -22098,107 +22098,107 @@
     "testCount": 29,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HGB": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HCT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW-SD": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PLT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LY%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LY#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RET#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MRV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IRF": {
@@ -22222,43 +22222,43 @@
     "testCount": 21,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HGB": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HCT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RDW-SD": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PLT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
@@ -22266,43 +22266,43 @@
         "specialty": "Hematology"
       },
       "LY%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LY#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NE#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EO#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BA#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       }
     },
@@ -22494,47 +22494,47 @@
     "testCount": 29,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NEU": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "%NEU": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LYM": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "%LYM": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MONO": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "%MONO": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "EOS": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "%EOS": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "BASO": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "%BASO": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IG": {
@@ -22546,27 +22546,27 @@
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HCT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HGB": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHr": {
@@ -22574,35 +22574,35 @@
         "specialty": "Hematology"
       },
       "RDW": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NR/W": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RETIC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "%RETIC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "IRF": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "PLT": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "%rP": {
@@ -22618,15 +22618,15 @@
     "testCount": 51,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Hgb": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CN-Free Hgb": {
@@ -22638,19 +22638,19 @@
         "specialty": "Hematology"
       },
       "MCV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Hct": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCHC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CHCM": {
@@ -22658,7 +22658,7 @@
         "specialty": "Hematology"
       },
       "RDW": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "HDW": {
@@ -22670,59 +22670,59 @@
         "specialty": "Hematology"
       },
       "Plt": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Neut %": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Neut #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Lymph %": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Lymph #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Mono %": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Mono #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Eos %": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Eos #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Baso %": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Baso #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LUC %": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LUC #": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC %": {
@@ -22814,11 +22814,11 @@
         "specialty": "Hematology"
       },
       "TNC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC (body fluid)": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       }
     },
@@ -22830,15 +22830,15 @@
     "testCount": 42,
     "tests": {
       "WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "RBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Hgb": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CN-Free Hgb": {
@@ -22854,7 +22854,7 @@
         "specialty": "Hematology"
       },
       "Hct": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCH": {
@@ -22878,7 +22878,7 @@
         "specialty": "Hematology"
       },
       "Plt": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MPV": {
@@ -22886,7 +22886,7 @@
         "specialty": "Hematology"
       },
       "Retic": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "MCVg": {
@@ -22914,51 +22914,51 @@
         "specialty": "Hematology"
       },
       "Neut%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Lymph%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Mono%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Eos%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Baso%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LUC%": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Neut#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Lymph#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Mono#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Eos#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "Baso#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "LUC#": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "NRBC": {
@@ -22974,27 +22974,27 @@
         "specialty": "Hematology"
       },
       "CSF WBC": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CSF Neut": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CSF Lymph": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CSF Mono": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CSF MN": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       },
       "CSF PMN": {
-        "complexity": "HIGH",
+        "complexity": "MODERATE",
         "specialty": "Hematology"
       }
     },
