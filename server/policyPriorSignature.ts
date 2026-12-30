@@ -9,6 +9,7 @@
 // A row with no staff_employee_id is someone not on this lab's active roster: kept as history, owing nothing.
 
 import { signatureStillCurrent } from "./policyMinorRevision";
+import { shownPriorSystem } from "../shared/policyCarriedOver";
 
 export type PriorSignature = {
   id: number;
@@ -54,5 +55,8 @@ export function priorCountsByPerson(sqlite: any, labId: number): Map<number, { c
   return new Map(rows.map((r) => [r.id, { count: Number(r.n), last: r.last }]));
 }
 
-/** The words every screen and report uses, so none of them can read as a signature in VeritaAssure. */
-export const priorHow = (sourceSystem: string) => `Carried over from ${sourceSystem}`;
+/**
+ * The words every screen and report uses, so none of them can read as a signature in VeritaAssure. hidePrior is the lab's
+ * organization setting (server/priorSystemName.ts): a PolicyStat signature reads "Carried over from the prior system".
+ */
+export const priorHow = (sourceSystem: string, hidePrior = false) => `Carried over from ${shownPriorSystem(sourceSystem, hidePrior)}`;

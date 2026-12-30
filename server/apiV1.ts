@@ -55,6 +55,7 @@ import { labTimeZoneOf, labToday, withLabClock } from "./dateLocal";
 import { isFindingOpen, isFindingPastDue } from "@shared/findingCounts";
 import { MILESTONE_LABEL } from "@shared/competencySignoff";
 import { versionLabel } from "@shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import {
   API_CACHE_SECONDS, API_FAILED_AUTH_PER_MINUTE, API_KEY_PREFIX, API_ORG_RATE_LIMIT_PER_MINUTE, API_PAGE_SIZE_DEFAULT, API_PAGE_SIZE_MAX,
   API_QC_MAX_BODY_BYTES, API_RATE_LIMIT_PER_MINUTE, API_USE_LOG_KEEP_DAYS,
@@ -327,13 +328,15 @@ function documentsAnswer(sqlite: Sqlite, labId: number, q: any) {
       ORDER BY d.id`
   ).all(...(since ? [labId, { since }] : [labId])) as any[];
   const version = sqlite.prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE id = ? AND document_id = ?");
+  // A PolicyStat import's 0.0 reads "No version (carried over)" when the lab's organization hides the name (server/priorSystemName.ts).
+  const hidePrior = priorSystemNameHidden(sqlite, labId);
   return docs.map((d) => {
     const vid = approvedReadVersionId(d);
     const v = vid ? version.get(vid, d.id) as any : null;
     const review = day(d.next_review_date);
     return {
       id: d.id, doc_number: d.doc_number ?? null, title: d.title, manual: d.manual ?? null, status: d.status,
-      approved_version: v ? versionLabel(v) : null, effective_date: day(d.effective_date), next_review_date: review,
+      approved_version: v ? versionLabel(v, hidePrior) : null, effective_date: day(d.effective_date), next_review_date: review,
       review_overdue: !!review && review < today && (d.status === "approved" || d.status === "expired"),
       updated_at: iso(d.updated_at ?? d.created_at),
     };

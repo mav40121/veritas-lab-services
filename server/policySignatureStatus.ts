@@ -18,6 +18,7 @@ import { signatureStillCurrent, carriedStaffSignature } from "./policyMinorRevis
 import { assignedDocumentIds, documentAudience } from "./policyReadSign";
 import { priorHow, priorSignatureStillCurrent, priorSignaturesOfDocument, priorSignaturesOfPerson } from "./policyPriorSignature";
 import { writeAuditLog } from "./veritapolicyApproval";
+import { priorHiddenMark, priorSystemNameHidden } from "./priorSystemName";
 
 export type RosterSignStatus = "signed" | "older_version" | "not_signed";
 
@@ -109,7 +110,9 @@ export function unsignedDocumentsForStaff(sqlite: any, labId: number, staffEmplo
  * counts for `current_version_id`, and signed, older version or not signed. documentSignatureStatus reads each person through this, and
  * so does a person's competency record for the documents linked to a method (B22, server/competencyMethodDocuments.ts).
  */
-export function personDocumentStanding(sqlite: any, labId: number, doc: { id: number; current_version_id: number | null }, employeeId: number, users: number[]) {
+export function personDocumentStanding(sqlite: any, labId: number, doc: { id: number; current_version_id: number | null }, employeeId: number, users: number[], hidePrior?: boolean) {
+  // A PolicyStat signature reads "Carried over from the prior system" when the lab's organization hides the name (server/priorSystemName.ts).
+  const hide = hidePrior ?? priorSystemNameHidden(sqlite, labId);
   // How a Staff login signature was made (BUG-188): name and password, the hospital's sign-in, or, before, a typed name alone (Q3).
   const signed = (sqlite.prepare(
     `SELECT s.version_id, s.signed_at, s.signed_with, s.signed_with_provider, s.signed_document_hash, v.file_hash_sha256 AS version_hash
@@ -124,8 +127,8 @@ export function personDocumentStanding(sqlite: any, labId: number, doc: { id: nu
   ).all(doc.id, u) as any[]).map((a) => ({ version_id: a.version_id, at: a.completed_at, how: "Attestation", label: null as string | null, prior: null as { system: string; version: string; signed_on: string } | null, method: null as string | null, method_note: null as string | null })));
   // Signed in the prior system. The label is the version the report names, and the record says where it happened (Q207).
   const carriedOver = priorSignaturesOfPerson(sqlite, labId, doc.id, employeeId).map((p) => ({
-    version_id: p.version_id as number, at: p.signed_on, how: priorHow(p.source_system), label: p.source_version as string | null,
-    prior: { system: p.source_system, version: p.source_version, signed_on: p.signed_on } as { system: string; version: string; signed_on: string } | null,
+    version_id: p.version_id as number, at: p.signed_on, how: priorHow(p.source_system, hide), label: p.source_version as string | null,
+    prior: { system: p.source_system, version: p.source_version, signed_on: p.signed_on, ...priorHiddenMark(p.source_system, hide) } as { system: string; version: string; signed_on: string; prior_system_hidden?: true } | null,
     method: null as string | null, method_note: null as string | null,
   }));
   // A Staff login signature that closed an assignment appears in both; it is the same act, so the signature wins the tie.
@@ -145,10 +148,12 @@ export function documentSignatureStatus(sqlite: any, labId: number, doc: { id: n
     "SELECT staff_employee_id, seat_user_id FROM user_seats WHERE lab_id = ? AND seat_type = 'staff_portal' AND status = 'active' AND staff_employee_id IS NOT NULL AND seat_user_id IS NOT NULL"
   ).all(labId) as any[];
   const seatBy = new Map<number, number>(seats.map((s) => [s.staff_employee_id, s.seat_user_id]));
+  // The lab's organization may hide a PolicyStat record's prior system name (server/priorSystemName.ts).
+  const hidePrior = priorSystemNameHidden(sqlite, labId);
   const labelFor = (versionId: number | null): string | null => {
     if (versionId == null) return null;
     const v = sqlite.prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE id = ?").get(versionId) as any;
-    return v ? versionLabel(v) : null;
+    return v ? versionLabel(v, hidePrior) : null;
   };
   // An older per-person assignment counts as assigned while it is open, or when it sits on this version.
   const namedUsers = new Set<number>((sqlite.prepare(
@@ -156,7 +161,7 @@ export function documentSignatureStatus(sqlite: any, labId: number, doc: { id: n
   ).all(doc.id, doc.current_version_id) as any[]).map((r) => r.u));
   const people = employees.map((e) => {
     const users = [e.login_user_id, seatBy.get(e.id)].filter((u): u is number => u != null);
-    const { current, newest, status } = personDocumentStanding(sqlite, labId, doc, e.id, users);
+    const { current, newest, status } = personDocumentStanding(sqlite, labId, doc, e.id, users, hidePrior);
     return {
       employee_id: e.id,
       name: [e.last_name, e.first_name].filter(Boolean).join(", ") + (e.middle_initial ? ` ${e.middle_initial}.` : ""),
@@ -187,7 +192,7 @@ export function documentSignatureStatus(sqlite: any, labId: number, doc: { id: n
   const onRoster = new Set<number>(employees.map((e) => e.id));
   const priorHistory = priorSignaturesOfDocument(sqlite, labId, doc.id)
     .filter((p) => p.staff_employee_id == null || !onRoster.has(p.staff_employee_id))
-    .map((p) => ({ name: p.source_name, credentials: p.source_credentials, version: p.source_version, signed_on: p.signed_on, system: p.source_system, state: p.person_state }));
+    .map((p) => ({ name: p.source_name, credentials: p.source_credentials, version: p.source_version, signed_on: p.signed_on, system: p.source_system, state: p.person_state, ...priorHiddenMark(p.source_system, hidePrior) }));
   return {
     people: withAssignment,
     prior_history: priorHistory,

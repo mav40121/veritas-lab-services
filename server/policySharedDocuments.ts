@@ -21,7 +21,9 @@ import { detectPhi } from "@shared/phiPatterns";
 import {
   DECLINE_REASON_MAX, SEND_LABS_MAX, SYSTEM_LAB_STATE_LABEL, type SystemCopyState, type SystemLabState,
 } from "@shared/systemDocuments";
-import { docNumberKey, nextVersionParts, versionLabel, versionParts } from "../shared/policyVersion";
+import { docNumberKey, isUnstatedVersionLabel, nextVersionParts, shownVersionLabel, versionLabel, versionParts } from "../shared/policyVersion";
+import { shownPriorSystem } from "../shared/policyCarriedOver";
+import { priorSystemNameHidden } from "./priorSystemName";
 import { docTypeLabel, currentWithoutApprovalText } from "../shared/policyDocTypes";
 import { approvedReadVersionId, revisionInProgress } from "./policyApprovedVersion";
 import { addendaOf } from "./policyAddenda";
@@ -376,7 +378,9 @@ export function sharedMarks(sqlite: any, labId: number): ((row: any) => Record<s
   ).all(labId) as any[];
   if (!copies.length && !addenda.length) return null;
   const byDoc = new Map<number, any>(copies.map((c) => [c.document_id, c]));
-  const labels = new Map<number, string | null>((sqlite.prepare("SELECT version_id, master_label FROM policy_shared_versions WHERE lab_id = ?").all(labId) as any[]).map((v) => [v.version_id, v.master_label]));
+  // A master label stored as "No version (PolicyStat import)" reads "No version (carried over)" where the lab hides the name (server/priorSystemName.ts).
+  const hidePrior = priorSystemNameHidden(sqlite, labId);
+  const labels = new Map<number, string | null>((sqlite.prepare("SELECT version_id, master_label FROM policy_shared_versions WHERE lab_id = ?").all(labId) as any[]).map((v) => [v.version_id, shownVersionLabel(v.master_label, hidePrior)]));
   const parent = new Map<number, any>(addenda.map((a) => [a.addendum_document_id, a]));
   const counts = new Map<number, number>();
   for (const a of addenda) if (!a.archived_at) counts.set(a.document_id, (counts.get(a.document_id) ?? 0) + 1);
@@ -387,7 +391,7 @@ export function sharedMarks(sqlite: any, labId: number): ((row: any) => Record<s
       ...(c ? {
         system_document: {
           copy_id: c.id, state: copyState(c), organization_name: c.organization_name ?? null,
-          version_label: labels.get(row.current_version_id) ?? null, waiting_label: copyState(c) === "following" ? c.waiting_master_label ?? null : null,
+          version_label: labels.get(row.current_version_id) ?? null, waiting_label: copyState(c) === "following" ? shownVersionLabel(c.waiting_master_label ?? null, hidePrior) : null,
           addenda: counts.get(row.id) ?? 0,
         },
       } : {}),
@@ -404,14 +408,15 @@ export function sharedDetail(sqlite: any, labId: number, row: any, limited: bool
     "SELECT a.document_id, d.title FROM policy_addenda a JOIN policy_documents d ON d.id = a.document_id WHERE a.lab_id = ? AND a.addendum_document_id = ? AND a.removed_at IS NULL"
   ).get(labId, row.id) as any;
   return {
-    ...(c && c.lab_id === labId ? { system_document: limited ? { state: copyState(c), organization_name: c.organization_name ?? null, version_label: labelOf(sqlite, row.current_version_id) } : copyView(sqlite, c) } : {}),
+    ...(c && c.lab_id === labId ? { system_document: limited ? { state: copyState(c), organization_name: c.organization_name ?? null, version_label: labelOf(sqlite, row.current_version_id, priorSystemNameHidden(sqlite, labId)) } : copyView(sqlite, c) } : {}),
     ...(addenda.length ? { addenda } : {}),
     ...(of ? { addendum_to: { document_id: of.document_id, title: of.title } } : {}),
   };
 }
 
-const labelOf = (sqlite: any, versionId: number | null | undefined): string | null =>
-  versionId == null ? null : (sqlite.prepare("SELECT master_label FROM policy_shared_versions WHERE version_id = ?").get(versionId) as any)?.master_label ?? null;
+// The master's label a received version carries, as stored; hidePrior shows a stored unstated label the way the reading lab reads it.
+const labelOf = (sqlite: any, versionId: number | null | undefined, hidePrior = false): string | null =>
+  versionId == null ? null : shownVersionLabel((sqlite.prepare("SELECT master_label FROM policy_shared_versions WHERE version_id = ?").get(versionId) as any)?.master_label ?? null, hidePrior);
 
 /** One received document, for the laboratory's own editors and readers. */
 export function copyView(sqlite: any, c: any) {
@@ -423,17 +428,18 @@ export function copyView(sqlite: any, c: any) {
   const open = !!doc && !doc.archived_at && !!receivedOf && (doc.status === "draft" || doc.status === "in_review");
   const sender = sqlite.prepare("SELECT name, email FROM users WHERE id = ?").get(c.sent_by) as any;
   const owner = doc ? (sqlite.prepare("SELECT name, email FROM users WHERE id = ?").get(doc.owner_user_id) as any) : null;
-  const inForceLabel = labelOf(sqlite, inForceId);
+  const hidePrior = priorSystemNameHidden(sqlite, c.lab_id);
+  const inForceLabel = labelOf(sqlite, inForceId, hidePrior);
   return {
     copy_id: c.id, document_id: c.document_id ?? null, state,
     organization_name: c.organization_name ?? null, master_title: c.master_title ?? null, master_doc_number: c.master_doc_number ?? null,
     sent_at: c.sent_at, sent_by: sender?.name || sender?.email || null,
     title: doc?.title ?? null, doc_number: doc?.doc_number ?? null, status: doc?.status ?? null, archived: !!doc?.archived_at,
     owner_user_id: doc?.owner_user_id ?? null, owner_name: owner?.name || owner?.email || null,
-    version_label: receivedOf?.master_label ?? null, received_at: receivedOf?.received_at ?? null, open,
-    in_force_label: inForceLabel, in_force_own: inForceId != null && inForceLabel == null, in_force_own_label: inForceId != null && inForceLabel == null ? versionLabel(inForce) : null,
-    waiting_label: state === "following" ? c.waiting_master_label ?? null : null, waiting_since: state === "following" ? c.waiting_since ?? null : null,
-    declined_label: c.declined_label ?? null, declined_reason: c.declined_reason ?? null, declined_at: c.declined_at ?? null,
+    version_label: shownVersionLabel(receivedOf?.master_label ?? null, hidePrior), received_at: receivedOf?.received_at ?? null, open,
+    in_force_label: inForceLabel, in_force_own: inForceId != null && inForceLabel == null, in_force_own_label: inForceId != null && inForceLabel == null ? versionLabel(inForce, hidePrior) : null,
+    waiting_label: state === "following" ? shownVersionLabel(c.waiting_master_label ?? null, hidePrior) : null, waiting_since: state === "following" ? c.waiting_since ?? null : null,
+    declined_label: shownVersionLabel(c.declined_label ?? null, hidePrior), declined_reason: c.declined_reason ?? null, declined_at: c.declined_at ?? null,
     addenda: doc ? addendaOf(sqlite, c.lab_id, doc.id, false).length : 0,
   };
 }
@@ -478,7 +484,7 @@ export function systemDocumentsView(sqlite: any, userId: number, labs: RollupLab
         row = {
           master_document_id: c.master_document_id, organization_id: c.organization_id, organization_name: c.organization_name ?? null,
           title: raw?.title ?? c.master_title ?? "A system document", doc_number: raw?.doc_number ?? c.master_doc_number ?? null, doc_type: raw?.doc_type ?? null,
-          version_label: master?.label ?? null, retired: !raw || !!raw.archived_at, labs: [],
+          version_label: shownVersionLabel(master?.label ?? null, !!master && priorSystemNameHidden(sqlite, master.doc.lab_id)), retired: !raw || !!raw.archived_at, labs: [],
         };
         out.set(c.master_document_id, row);
       }
@@ -490,7 +496,8 @@ export function systemDocumentsView(sqlite: any, userId: number, labs: RollupLab
             : v.state === "left" ? "left"
               : doc?.archived_at ? "archived"
                 : v.open ? "waiting"
-                  : v.in_force_label != null && (v.in_force_label === row.version_label || row.retired) ? "current"
+                  // Either unstated label is the same version (one lab may read it "carried over"; shared/policyVersion.ts).
+                  : v.in_force_label != null && (v.in_force_label === row.version_label || (isUnstatedVersionLabel(v.in_force_label) && isUnstatedVersionLabel(row.version_label)) || row.retired) ? "current"
                     : "behind";
       const count = doc ? counts.get(doc.id) : null;
       row.labs.push({
@@ -629,7 +636,9 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
       m.sent += 1;
       const v = copyView(db, c);
       if (v.open || v.waiting_label) m.waiting += 1;
-      if (v.in_force_label != null && v.in_force_label === masterInEffect(db, c.master_document_id)?.label) m.approved += 1;
+      // copyView may read an unstated label as "No version (carried over)"; either unstated label is the same version (shared/policyVersion.ts).
+      const masterLabel = masterInEffect(db, c.master_document_id)?.label ?? null;
+      if (v.in_force_label != null && (v.in_force_label === masterLabel || (isUnstatedVersionLabel(v.in_force_label) && isUnstatedVersionLabel(masterLabel)))) m.approved += 1;
     }
     res.json({ repository: true, organization_id: repo.organizationId, organization_name: repo.organizationName, can_send: hasModuleEditAccess(repo.labId, req.userId, "veritapolicy"), documents });
   });
@@ -975,7 +984,9 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
     const carried = db.prepare("SELECT source_system, last_approval_or_review FROM policy_carried_records WHERE document_id = ? AND version_id = ?").get(documentId, versionId) as any;
     if (carried) {
       const last = usDate(carried.last_approval_or_review);
-      return [`Approved in ${carried.source_system}${last ? `, last approval or review ${last}` : ""}. The signature face page on this document's VeritaDC™ record shows who signed and when.`];
+      // A PolicyStat record reads "the prior system" when the lab's organization hides the name (server/priorSystemName.ts).
+      const where = shownPriorSystem(carried.source_system, priorSystemNameHidden(db, labId));
+      return [`Approved in ${where}${last ? `, last approval or review ${last}` : ""}. The signature face page on this document's VeritaDC™ record shows who signed and when.`];
     }
     const iqcp = db.prepare("SELECT approved_by_name, approved_at FROM iqcp_plans WHERE document_id = ? AND lab_id = ?").get(documentId, labId) as any;
     return iqcp?.approved_by_name ? [[iqcp.approved_by_name, day(iqcp.approved_at ?? null)].filter(Boolean).join(", ")] : [];
@@ -995,13 +1006,15 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
     const lab = db.prepare("SELECT lab_name, clia_number FROM labs WHERE id = ?").get(labId) as any;
     const c = copyOfDocument(db, doc.id);
     const today = deps.today();
+    // A PolicyStat import's 0.0 prints "No version (carried over)" when the lab's organization hides the name (server/priorSystemName.ts).
+    const hidePrior = priorSystemNameHidden(db, labId);
     // What page 1 says of a part: how it stands, its dates, and who approved it.
     const standing = (d: any, vid: number) => {
       const live = approvedReadVersionId(d);
       const status: PrintStatus = d.archived_at ? "archived" : live === vid ? "in_force" : "draft";
       const other = status === "draft" && live != null ? (db.prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE id = ?").get(live) as any) : null;
       return {
-        status, inForceVersion: versionLabel(other), effective: d.effective_date ?? null, nextReview: d.next_review_date ?? null,
+        status, inForceVersion: versionLabel(other, hidePrior), effective: d.effective_date ?? null, nextReview: d.next_review_date ?? null,
         reviewOverdue: status === "in_force" && (d.status === "expired" || (!!d.next_review_date && String(d.next_review_date).slice(0, 10) < today)),
         approvedBy: status === "in_force" ? approvedByOf(db, labId, d.id, vid) : [],
       };
@@ -1011,7 +1024,7 @@ export function registerPolicySharedDocumentRoutes(app: any, deps: {
       DIRECTOR_NAME: (db.prepare("SELECT typed_signature FROM policy_signoffs WHERE document_id = ? AND action = 'approved' ORDER BY signed_at DESC LIMIT 1").get(documentId) as any)?.typed_signature || "Medical Director or Designee",
     });
     const parts = [
-      { fill: fillOf(doc.id, doc.effective_date ?? null), heading: c ? "System document" : "Document", title: doc.title, number: doc.doc_number ?? null, version: versionLabel(v), systemVersion: labelOf(db, v.id), ...standing(doc, v.id), format: v.file_format, file: v.file_path, hash: v.file_hash_sha256 },
+      { fill: fillOf(doc.id, doc.effective_date ?? null), heading: c ? "System document" : "Document", title: doc.title, number: doc.doc_number ?? null, version: versionLabel(v, hidePrior), systemVersion: labelOf(db, v.id, hidePrior),...standing(doc, v.id), format: v.file_format, file: v.file_path, hash: v.file_hash_sha256 },
       ...addendaOf(db, labId, doc.id, limited).filter((x) => x.version_id != null).map((x, i) => {
         const av = db.prepare("SELECT * FROM policy_versions WHERE id = ?").get(x.version_id) as any;
         const ad = db.prepare("SELECT * FROM policy_documents WHERE id = ?").get(x.document_id) as any;

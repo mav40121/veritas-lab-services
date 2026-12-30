@@ -26,6 +26,7 @@ import {
   manualApproverUserIds, resolveActiveMedicalDirectorUserId, versionAuthorId, writeAuditLog,
 } from "./veritapolicyApproval";
 import { versionLabel } from "../shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import { DEFAULT_OVERDUE_SIGN_DAYS } from "../shared/policyNotices";
 import { clericalChainsForLab } from "./policyClerical";
 import { NOT_PRACTICE, NOT_PRACTICE_L, NOT_PRACTICE_LAB_ID } from "./practiceLab";
@@ -153,6 +154,8 @@ export function notifyStepSigners(
     const lab = sqlite.prepare("SELECT lab_name, retired_at FROM labs WHERE id = ?").get(o.labId) as any;
     if (!lab || lab.retired_at) return { people: 0, done: Promise.resolve() };
     const byPerson = new Map<number, { email: string; items: ApprovalItem[] }>();
+    // A PolicyStat import's 0.0 reads "No version (carried over)" when the lab's organization hides the name (server/priorSystemName.ts).
+    const hidePrior = priorSystemNameHidden(sqlite, o.labId);
     const claim = sqlite.prepare(
       `INSERT OR IGNORE INTO policy_approval_notices (lab_id, document_id, version_id, step_id, submission_id, user_id, for_user_id)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -172,7 +175,7 @@ export function notifyStepSigners(
         const mail = byPerson.get(r.userId) ?? { email: r.email, items: [] };
         mail.items.push({
           noticeId: Number(made.lastInsertRowid), documentId, title: doc.title, doc_number: doc.doc_number ?? null,
-          version: doc.version_number == null ? null : versionLabel(doc), step: step.step_name, forName,
+          version: doc.version_number == null ? null : versionLabel(doc, hidePrior), step: step.step_name, forName,
         });
         byPerson.set(r.userId, mail);
       }

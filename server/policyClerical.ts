@@ -131,17 +131,20 @@ const INFO_SQL = `SELECT v.id, v.version_number, v.version_major, v.version_mino
   FROM policy_versions v LEFT JOIN policy_versions o ON o.id = v.clerical_of_version_id
   WHERE v.id = ? AND v.clerical_status IS NOT NULL`;
 
-/** What a version says about itself as a clerical correction, or null when it isn't one. */
-export function clericalInfo(sqlite: any, versionId: number | null | undefined): ClericalInfo | null {
+/**
+ * What a version says about itself as a clerical correction, or null when it isn't one. hidePrior is the lab's organization
+ * setting (server/priorSystemName.ts): a correction of a PolicyStat import's 0.0 version names it "No version (carried over)".
+ */
+export function clericalInfo(sqlite: any, versionId: number | null | undefined, hidePrior = false): ClericalInfo | null {
   if (versionId == null) return null;
   let r: any;
   try { r = sqlite.prepare(INFO_SQL).get(versionId); } catch { return null; }
   if (!r) return null;
   return {
     version_id: r.id,
-    version_label: versionLabel(r),
+    version_label: versionLabel(r, hidePrior),
     of_version_id: r.of_id ?? null,
-    of_version_label: r.of_id != null ? versionLabel({ version_number: r.o_number, version_major: r.o_major, version_minor: r.o_minor }) : null,
+    of_version_label: r.of_id != null ? versionLabel({ version_number: r.o_number, version_major: r.o_major, version_minor: r.o_minor }, hidePrior) : null,
     note: r.note ?? "",
     status: r.status,
   };
@@ -151,9 +154,9 @@ export function clericalInfo(sqlite: any, versionId: number | null | undefined):
  * What was fixed between the version someone signed and the current one, newest first: each signed clerical correction in the
  * current version's chain after the signed version. Empty when the signature is on the current version or isn't in its chain.
  */
-export function clericalChangesSince(sqlite: any, currentVersionId: number | null | undefined, signedVersionId: number | null | undefined): ClericalInfo[] {
+export function clericalChangesSince(sqlite: any, currentVersionId: number | null | undefined, signedVersionId: number | null | undefined, hidePrior = false): ClericalInfo[] {
   const chain = clericalChain(sqlite, currentVersionId);
   const at = signedVersionId == null ? -1 : chain.indexOf(signedVersionId);
   if (at <= 0) return [];
-  return chain.slice(0, at).map((v) => clericalInfo(sqlite, v)).filter((c): c is ClericalInfo => !!c);
+  return chain.slice(0, at).map((v) => clericalInfo(sqlite, v, hidePrior)).filter((c): c is ClericalInfo => !!c);
 }

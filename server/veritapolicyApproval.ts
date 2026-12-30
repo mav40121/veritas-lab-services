@@ -19,6 +19,7 @@ import { labGroupSignerIds } from "./labGroups";
 import { seatTypeInLabSql } from "./seatContext";
 import { versionLabel } from "../shared/policyVersion";
 import { clericalPendingStep } from "./policyClerical";
+import { priorSystemNameHidden } from "./priorSystemName";
 
 export const POLICY_STORAGE_ROOT =
   process.env.POLICY_STORAGE_ROOT || "/data/policies";
@@ -751,7 +752,8 @@ export function approvalQueueFor(sqlite: any, labId: number, userId: number, tod
       step_order: p.step.step_order,
       total_steps: p.totalSteps,
       ...(detail ? {
-        version_label: versionLabel(sqlite.prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE id = ?").get(d.current_version_id) as any),
+        // In a lab whose organization hides the prior system's name, a PolicyStat import's 0.0 reads "No version (carried over)".
+        version_label: versionLabel(sqlite.prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE id = ?").get(d.current_version_id) as any, priorSystemNameHidden(sqlite, labId)),
         delegator_name: check.viaDelegation ? userLabel(sqlite, check.viaDelegation.delegatorId) : null,
       } : {}),
     });

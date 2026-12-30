@@ -26,6 +26,7 @@ import { versionStandings } from "./policyVersionStanding";
 import { approvedReadVersionId } from "./policyApprovedVersion";
 import { labLocalDate, labTimeZoneById } from "./dateLocal";
 import { versionLabel, vLabel } from "../shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import { redline } from "../shared/textDiff";
 import { detectPhiInDocumentText } from "../shared/phiPatterns";
 import {
@@ -249,9 +250,11 @@ const versionsOf = (sqlite: any, documentId: number): VersionFull[] => sqlite.pr
 /** The comparison of two versions, once who may see it and which two are settled. `listed` is what the pickers may offer. */
 async function buildComparison(sqlite: any, labId: number, userId: number, doc: any, from: VersionFull, to: VersionFull, listed: VersionFull[]): Promise<CompareView> {
   const tz = labTimeZoneById(sqlite, labId);
-  const standings = versionStandings(sqlite, doc);
+  // A PolicyStat import's 0.0 version reads "No version (carried over)" when the lab's organization hides the name (server/priorSystemName.ts).
+  const hidePrior = priorSystemNameHidden(sqlite, labId);
+  const standings = versionStandings(sqlite, doc, hidePrior);
   const describe = (v: VersionFull): CompareVersion => ({
-    id: v.id, label: versionLabel(v) ?? String(v.version_number), uploaded_on: labLocalDate(utcInstant(v.uploaded_at), false, tz),
+    id: v.id, label: versionLabel(v, hidePrior) ?? String(v.version_number), uploaded_on: labLocalDate(utcInstant(v.uploaded_at), false, tz),
     standing: standings.get(v.id)?.standing ?? "superseded", file_format: v.file_format, comparable: COMPARE_FORMATS.includes(v.file_format),
   });
   const who = sqlite.prepare("SELECT name, email FROM users WHERE id = ?").get(userId) as any;
@@ -319,7 +322,8 @@ export function registerPolicyCompareRoutes(app: any, deps: {
       const { generateComparePdf } = await import("./policyComparePdf");
       const pdf = await generateComparePdf({ view, lab: { name: lab?.lab_name ?? null, clia: lab?.clia_number ?? null } }, licenseCtxFromReq(req, "VeritaDC\u2122"));
       done();
-      // vLabel: an unversioned PolicyStat import reads "No version (PolicyStat import)", never "v1.0" (shared/policyVersion.ts).
+      // vLabel: an unversioned PolicyStat import reads "No version (PolicyStat import)", or "No version (carried over)" where the
+      // lab hides the prior system's name, never "v1.0" (shared/policyVersion.ts).
       const safeLabel = (l: string) => vLabel(l).replace(/[^A-Za-z0-9._-]+/g, "_");
       const name = `${String(view.document.doc_number || view.document.title).replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60)}_${safeLabel(view.from.label)}_to_${safeLabel(view.to.label)}`;
       res.setHeader("Content-Type", "application/pdf");

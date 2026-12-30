@@ -22,6 +22,7 @@
 
 import crypto from "crypto";
 import { vLabel, versionLabel } from "../shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import {
   DOC_MIME,
   hashBuffer,
@@ -109,8 +110,13 @@ function notActive(res: any) {
   return res.status(404).json({ error: SHARE_LINK_NOT_ACTIVE });
 }
 
-function fileName(v: SharedVersion): string {
-  const base = [v.doc_number, v.title, (versionLabel(v) ? vLabel(versionLabel(v)) : `v${v.version_number}`)].filter(Boolean).join(" ");
+// The version label a reader of this lab sees: a PolicyStat import's 0.0 reads "No version (carried over)" when the lab's
+// organization hides the prior system's name (server/priorSystemName.ts).
+const shownLabel = (sqlite: any, v: SharedVersion) => versionLabel(v, priorSystemNameHidden(sqlite, v.lab_id));
+
+function fileName(sqlite: any, v: SharedVersion): string {
+  const label = shownLabel(sqlite, v);
+  const base = [v.doc_number, v.title, (label ? vLabel(label) : `v${v.version_number}`)].filter(Boolean).join(" ");
   return `${base.replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 120) || "document"}.${v.file_format}`;
 }
 
@@ -188,7 +194,7 @@ export function registerPolicyShareLinkRoutes(app: any, deps: {
     res.json({
       shareable,
       // While a revision is a draft or in review, the approved version the links show (BUG-151), so the editor knows.
-      shows_version: shown?.revision_in_progress ? versionLabel(shown) : null,
+      shows_version: shown?.revision_in_progress ? shownLabel(sqlite(), shown) : null,
       links: rows.map((r) => ({
         ...r,
         path: `/policy/${r.token}`,
@@ -239,7 +245,7 @@ export function registerPolicyShareLinkRoutes(app: any, deps: {
       clia_number: v.clia_number,
       doc_number: v.doc_number,
       title: v.title,
-      version: versionLabel(v),
+      version: shownLabel(db, v),
       effective_date: v.effective_date,
       approved_date: approvedDateFor(db, v),
       // The page then says a revision is in progress and this is the approved version.
@@ -270,7 +276,7 @@ export function registerPolicyShareLinkRoutes(app: any, deps: {
     const tampered = !!v.expected_hash && hashBuffer(buffer) !== v.expected_hash;
     if (tampered) res.setHeader("X-VeritaPolicy-Tamper", "yes");
     res.setHeader("Access-Control-Expose-Headers", "X-VeritaPolicy-Tamper");
-    const name = fileName(v);
+    const name = fileName(sqlite(), v);
     if (String(req.query?.download || "") === "1") {
       res.setHeader("Content-Type", (DOC_MIME as any)[v.file_format] || "application/octet-stream");
       res.setHeader("Content-Disposition", `attachment; filename="${name}"`);

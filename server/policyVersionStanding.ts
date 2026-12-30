@@ -8,8 +8,11 @@ import { versionLabel } from "../shared/policyVersion";
 import type { VersionStandingInfo } from "../shared/policyVersionStanding";
 import { approvedReadVersionId, type ApprovedReadDoc } from "./policyApprovedVersion";
 
-/** Where every version of a document stands. An archived document's versions stand as they did when it was archived. */
-export function versionStandings(sqlite: any, doc: ApprovedReadDoc & { id: number }): Map<number, VersionStandingInfo> {
+/**
+ * Where every version of a document stands. An archived document's versions stand as they did when it was archived. hidePrior is
+ * the lab's organization setting (server/priorSystemName.ts): a PolicyStat import's version in use reads "No version (carried over)".
+ */
+export function versionStandings(sqlite: any, doc: ApprovedReadDoc & { id: number }, hidePrior = false): Map<number, VersionStandingInfo> {
   const versions = sqlite
     .prepare("SELECT id, version_number, version_major, version_minor FROM policy_versions WHERE document_id = ?")
     .all(doc.id) as any[];
@@ -21,6 +24,6 @@ export function versionStandings(sqlite: any, doc: ApprovedReadDoc & { id: numbe
         : v.id === inEffectId ? "in_effect"
           : inEffect && v.version_number > inEffect.version_number ? "not_approved"
             : "superseded";
-    return [Number(v.id), { standing, in_use_label: versionLabel(inEffect) }];
+    return [Number(v.id), { standing, in_use_label: versionLabel(inEffect, hidePrior) }];
   }));
 }

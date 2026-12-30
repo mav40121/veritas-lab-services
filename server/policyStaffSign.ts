@@ -15,7 +15,8 @@
 //    the list was shown is refused and the rest go.
 // Signatures from before (a typed name, no password, a hash the browser sent) stay signed (Q3): their row has no signed_with, and the
 // record says how they were made. Every reader that decides "signed" reads staff_portal_policy_signatures as before.
-import { versionLabel } from "../shared/policyVersion";
+import { shownVersionLabel, versionLabel } from "../shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import { BULK_APPROVE_MAX } from "../shared/policyNotices";
 import { assignedDocumentIds } from "./policyReadSign";
 import { closeAttestationsCoveredByStaffSignatures } from "./policySignatureStatus";
@@ -168,17 +169,20 @@ export function recordStaffSignatures(sqlite: any, who: StaffSigner, items: Staf
   })();
   // If this document was assigned to them in VeritaDC, this signature answers it (2026-11-04, Q161).
   for (const { item, check } of checks) if (check.ok) closeAttestationsCoveredByStaffSignatures(sqlite, who.labId, { documentId: item.documentId, userId: who.userId });
+  // The audit row keeps the label as the version gives it; the answer reads a PolicyStat import's 0.0 as the lab reads it
+  // ("No version (carried over)" where its organization hides the prior system's name, server/priorSystemName.ts).
+  const hidePrior = priorSystemNameHidden(sqlite, who.labId);
   return checks.map(({ item, check }) => {
     if (!check.ok) {
       return {
-        document_id: item.documentId, title: check.title, version_label: check.versionLabel, ok: false, already_signed: false, signature_id: null,
+        document_id: item.documentId, title: check.title, version_label: shownVersionLabel(check.versionLabel, hidePrior), ok: false, already_signed: false, signature_id: null,
         signed_at: null, status: check.refusal.status, code: check.refusal.body.code, message: check.refusal.body.error,
         ...(check.refusal.body.expected_version_id != null ? { expected_version_id: check.refusal.body.expected_version_id } : {}),
       };
     }
     const row = check.existing ?? written.get(item.documentId) ?? null;
     return {
-      document_id: item.documentId, title: check.title, version_label: check.versionLabel, ok: true, already_signed: !!check.existing,
+      document_id: item.documentId, title: check.title, version_label: shownVersionLabel(check.versionLabel, hidePrior), ok: true, already_signed: !!check.existing,
       signature_id: row?.id ?? null, signed_at: row?.signed_at ?? null, status: 200, code: null, message: null,
     };
   });
