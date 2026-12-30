@@ -1,6 +1,7 @@
 // scripts/verify-intake-templates-ui.mjs
 // Browser receipt for the data templates page (/resources/data-templates, Michael 2026-12-30, option 1). Loads the page in a
-// real browser, checks the server-sent title, the sitemap, the Resources menu link and the Resources card, then clicks every
+// real browser, checks the server-sent title, the sitemap, the Resources menu link (desktop at 1600 px and the phone menu)
+// and the Resources card, then clicks every
 // Download and opens each file it saves: About first with the template's title and the blank identity line.
 // With TOKEN set (a session for a signed-in user, kept in the browser as the app keeps it), it clicks Download again and
 // checks the file carries that user's current laboratory's name, as the page says it will. Dark mode and a phone too.
@@ -28,12 +29,15 @@ check("the sitemap lists it", (await (await fetch(BASE + "/sitemap.xml")).text()
 
 const browser = await chromium.launch();
 const errors = [];
+// The Resources page's newsletter form (NewsletterSignup) loads Cloudflare Turnstile, whose frame logs a styled console line
+// ("%c%d font-size:0;color:transparent NaN") that is the widget's own, not this page's. Anything else still counts.
+const fromTurnstile = (m) => /challenges\.cloudflare\.com/.test(m.location()?.url || "") || /font-size:0;color:transparent/.test(m.text());
 const open = async (opts, url = SLUG, token = "", user = null) => {
   const ctx = await browser.newContext({ ...opts, acceptDownloads: true });
   if (token) await ctx.addInitScript(([tk, u]) => { localStorage.setItem("veritas_token", tk); if (u) { localStorage.setItem("veritas_user", JSON.stringify(u)); localStorage.setItem(`onboarding_dismissed_${u.id}`, "1"); } }, [token, user]);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(String(e.message || e).slice(0, 160)));
-  page.on("console", (m) => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 160)); });
+  page.on("console", (m) => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text()) && !fromTurnstile(m)) errors.push(m.text().slice(0, 160)); });
   await page.goto(BASE + url, { waitUntil: "networkidle" });
   return page;
 };
@@ -63,13 +67,24 @@ for (const t of templates) {
 await page.getByTestId("template-card-staff-roster").scrollIntoViewIfNeeded();
 await page.screenshot({ path: path.join(OUT, "data-templates-cards.png") });
 
-// The Resources menu and the Resources page lead here
-const home = await open({ viewport: { width: 1280, height: 1000 } }, "/resources");
+// The Resources menu and the Resources page lead here. The desktop menu shows from 1536 px wide (NavBar: the hamburger is
+// min-[1536px]:hidden), so it is checked at 1600 px; below that the menu is the hamburger's Resources group, checked at 390 px.
+const home = await open({ viewport: { width: 1600, height: 1000 } }, "/resources");
 check("the Resources page has a card linking here", (await home.locator(`a[href="${SLUG}"]`).count()) > 0);
 await home.getByRole("button", { name: /Resources/ }).first().click().catch(() => {});
 const navLink = home.getByTestId("nav-data-templates");
-check("the Resources menu lists Data Templates", (await navLink.count()) > 0);
-if (await navLink.count()) { await navLink.first().click(); await home.waitForURL(`**${SLUG}`, { timeout: 15000 }).catch(() => {}); check("the menu link opens the page", home.url().endsWith(SLUG), home.url()); }
+await navLink.first().waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+check("the desktop Resources menu lists Data Templates", await navLink.first().isVisible().catch(() => false));
+if (await navLink.first().isVisible().catch(() => false)) { await navLink.first().click(); await home.waitForURL(`**${SLUG}`, { timeout: 15000 }).catch(() => {}); check("the desktop menu link opens the page", home.url().endsWith(SLUG), home.url()); }
+const phoneMenu = await open({ viewport: { width: 390, height: 844 } }, "/resources");
+await phoneMenu.getByTestId("nav-hamburger").click();
+// The phone menu's group buttons carry aria-expanded; :visible skips the desktop trigger, which is in the page but hidden.
+await phoneMenu.locator("button[aria-expanded]:visible", { hasText: /^\s*Resources\s*$/ }).first().click();
+// Exactly "Data Templates": the Resources page's own card links here too, but its link holds the title and a description.
+const phoneLink = phoneMenu.locator(`a[href="${SLUG}"]:visible`, { hasText: /^\s*Data Templates\s*$/ }).first();
+await phoneLink.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+check("the phone menu's Resources group lists Data Templates", await phoneLink.isVisible().catch(() => false));
+if (await phoneLink.isVisible().catch(() => false)) { await phoneLink.click(); await phoneMenu.waitForURL(`**${SLUG}`, { timeout: 15000 }).catch(() => {}); check("the phone menu link opens the page", phoneMenu.url().endsWith(SLUG), phoneMenu.url()); }
 
 // Signed in
 if (TOKEN) {
