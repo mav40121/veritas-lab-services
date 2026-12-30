@@ -44,6 +44,7 @@ tests/playwright/resource-pt-article-seo.spec.ts
 tests/playwright/resource-post-analytical-seo.spec.ts
 tests/playwright/resource-order-of-draw-seo.spec.ts
 tests/playwright/resource-direct-indirect-sodium-seo.spec.ts
+tests/playwright/resource-competency-element6-seo.spec.ts
 tests/playwright/resource-internal-links.spec.ts
 tests/playwright/resource-tube-labeling-download.spec.ts
 tests/playwright/resources-newest-first.spec.ts
