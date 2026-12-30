@@ -46998,6 +46998,10 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   // VeritaComp bulk import: past competency dates per person and method (Q164 = 1)
   const { registerCompetencyMethodHistoryRoutes } = await import('./competencyMethodHistory');
   registerCompetencyMethodHistoryRoutes(app, { authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess });
+  // Intake templates: blank workbooks a laboratory fills in so Veritas loads its data (Michael 2026-12-30, option 1).
+  // Public copies, and a signed-in copy carrying the caller's own laboratory's name and CLIA (server/intakeTemplates.ts).
+  const { registerIntakeTemplateRoutes } = await import('./intakeTemplates');
+  registerIntakeTemplateRoutes(app, { authMiddleware });
   // VeritaComp: the VeritaDC documents behind a method's competency, sent to its people through read-and-sign (B22, 2026-12-02)
   registerCompetencyMethodDocumentRoutes(app, { authMiddleware, requireWriteAccess, requireModuleEdit, hasCompetencyAccess, hasModuleEditAccess });
   // VeritaComp: each method's training checklist, a person's training on it, and the trainer's and trainee's signatures (B16a)

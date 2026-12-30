@@ -5,7 +5,7 @@ import { useAuth } from "@/components/AuthContext";
 import { useIsStaffLogin } from "@/hooks/useStaffLogin";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Sun, Moon, Menu, X, ChevronDown, FlaskConical, TestTube, User, LogOut, LayoutDashboard, Play, PlayCircle, ListChecks, ShieldCheck, Gauge, Newspaper } from "lucide-react";
+import { Sun, Moon, Menu, X, ChevronDown, FlaskConical, TestTube, User, LogOut, LayoutDashboard, Play, PlayCircle, ListChecks, FileSpreadsheet, ShieldCheck, Gauge, Newspaper } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { LabSwitcher, LabSwitcherMobile } from "@/components/LabSwitcher";
@@ -108,6 +108,7 @@ const onRoute = (location: string, routes: string[]) => {
 const mobileResourcesLinks: { href: string; label: string }[] = [
   { href: "/learn", label: "Video Library" },
   { href: "/getting-started", label: "Getting Started" },
+  { href: "/resources/data-templates", label: "Data Templates" },
   { href: "/resources", label: "Articles" },
   { href: "/book", label: "Lab Management 101 Book" },
   { href: "/study-guide", label: "Study Guide" },
@@ -301,7 +302,7 @@ export function NavBar() {
               <DropdownMenuSeparator />
               <div className="grid grid-cols-2 grid-flow-col gap-0.5 p-1" style={{ gridTemplateRows: `repeat(${navRows}, auto)` }} data-testid="nav-modules-grid">
                 {navModules.map(m => (
-                  <DropdownMenuItem asChild key={m.href}>
+                  <DropdownMenuItem asChild key={m.href}>
                     <Link href={m.href} className="text-sm py-1.5">{m.label}</Link>
                   </DropdownMenuItem>
                 ))}
@@ -349,6 +350,15 @@ export function NavBar() {
                   <div>
                     <div className="text-sm font-medium">Getting Started</div>
                     <div className="text-xs text-muted-foreground">Set up your lab step by step</div>
+                  </div>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/resources/data-templates" className="flex items-start gap-2 py-2" data-testid="nav-data-templates">
+                  <FileSpreadsheet size={15} className="mt-0.5 text-primary shrink-0" />
+                  <div>
+                    <div className="text-sm font-medium">Data Templates</div>
+                    <div className="text-xs text-muted-foreground">Send us your lab's data to load</div>
                   </div>
                 </Link>
               </DropdownMenuItem>
