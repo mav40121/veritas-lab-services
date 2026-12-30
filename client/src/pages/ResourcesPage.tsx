@@ -53,6 +53,17 @@ const articles = [
     featured: true,
   },
   {
+    slug: "data-templates",
+    title: "Data Templates: Send Us Your Laboratory's Information",
+    summary: "Excel templates for your staff roster, instruments and test menu, equipment and maintenance, QC lots, inventory, documents, quizzes, PT enrollment and quality indicators. Fill in the ones you need and we load them into your account.",
+    category: "Getting Started",
+    readTime: "9 templates",
+    author: "Veritas Lab Services",
+    date: "December 2026",
+    tags: ["Getting Started", "Onboarding", "Templates", "VeritaAssure®"],
+    featured: true,
+  },
+  {
     slug: "clia-brochures-every-lab-leader-should-read",
     title: "The CLIA Brochures Every Lab Leader Should Read, and What Each One Is Really Telling You",
     summary: "A former surveyor's guide to the free CMS CLIA brochures every lab leader should read at least once.",

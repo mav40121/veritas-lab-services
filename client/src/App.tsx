@@ -70,6 +70,7 @@ const ArticleQCTestingIntoCompliancePage = lazy(() => import("@/pages/ArticleQCT
 const ArticleCostPerReportablePage = lazy(() => import("@/pages/ArticleCostPerReportablePage"));
 const ArticleProficiencyTestingPage = lazy(() => import("@/pages/ArticleProficiencyTestingPage"));
 const ArticleCliaBrochuresPage = lazy(() => import("@/pages/ArticleCliaBrochuresPage"));
+const DataTemplatesPage = lazy(() => import("@/pages/DataTemplatesPage"));
 const ArticlePostAnalyticalPage = lazy(() => import("@/pages/ArticlePostAnalyticalPage"));
 const ArticleOrderOfDrawPage = lazy(() => import("@/pages/ArticleOrderOfDrawPage"));
 const ArticleDirectIndirectSodiumPage = lazy(() => import("@/pages/ArticleDirectIndirectSodiumPage"));
@@ -509,6 +510,7 @@ function AppContent() {
           <Route path="/demo/cprt" component={DemoCprtPage} />
           <Route path="/demo/qc" component={DemoQcPage} />
           <Route path="/resources" component={ResourcesPage} />
+          <Route path="/resources/data-templates" component={DataTemplatesPage} />
           <Route path="/faq" component={FAQPage} />
           <Route path="/pricing" component={PricingPage} />
           <Route path="/request-invoice" component={RequestInvoicePage} />
