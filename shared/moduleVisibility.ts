@@ -126,6 +126,7 @@ export const LAB_SEGMENTS_NOT_A_MODULE: readonly string[] = [
   "scope-probe", "getting-started", "assignable-people", "director-delegations",
   "readiness", "compliance", "digest", "instruments", // Inspection Readiness, the compliance score, the digest and the analyzer trail read across modules
   "shared-files", // a leadership location's shared files (server/leadershipLocation.ts), no module's
+  "intake-templates", // blank data templates carrying the lab's name and CLIA, for every area (server/intakeTemplates.ts), no module's
 ];
 
 /**
