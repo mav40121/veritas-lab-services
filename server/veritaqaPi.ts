@@ -19,7 +19,7 @@ import { db } from "./db";
 import { logAudit, type AuditAction } from "./audit";
 import { hasOpsAccess } from "./veritabench";
 import { blockNonOperatorSeat } from "./seatAccess";
-import { ownerRowInReach } from "./labAccessGuard";
+import { ownerRowInReach, seatOwnerReachesLab } from "./labAccessGuard";
 import { editSeatInLab, managesLab } from "./seatContext";
 import { staffOwnScope } from "./competencySelfEntry";
 import { effectiveSeatPermission } from "@shared/seatEditRule";
@@ -50,14 +50,37 @@ export const accountView = (req: any): QaView => ({ kind: "account", userId: Num
 export const labView = (req: any): QaLabView => req.qaLabView;
 
 /**
- * `wide` is the accounts whose account-wide rows show in a laboratory to this person: the account they read before rows carried
- * a laboratory (their own, or their active seat's owner's; a Staff or view-only seat never opened it), and the laboratory's
- * owner's when they can edit VeritaQA here, since they may assign one of them to this laboratory. Nobody else gains them.
+ * The accounts whose account-wide rows (lab_id NULL) may show in this laboratory to this person (Michael 2026-12-31, "build the
+ * VeritaQA display fix"): the laboratory's owner, and the account the person holds their writer seat in THIS laboratory under (a
+ * seat whose lab is this one; a seat with no lab only where server/labAccessGuard.ts seatOwnerReachesLab says it reaches this
+ * laboratory). A person's own account is never one of them in a laboratory it doesn't own just because it is theirs: Michael's
+ * own indicators showed in a client's laboratory he was working in. A Staff or view-only seat never opened VeritaQA, so it adds
+ * nothing. Rows with a lab_id don't come into it.
+ */
+export function accountsShownInLab(sqlite: any, userId: number, labId: number, ownerId: number): Set<number> {
+  const shown = new Set<number>([ownerId]);
+  const seats = sqlite.prepare(
+    "SELECT owner_user_id, lab_id FROM user_seats WHERE seat_user_id = ? AND status = 'active' AND COALESCE(seat_type, 'active') = 'active' AND (lab_id = ? OR lab_id IS NULL)"
+  ).all(userId, labId) as { owner_user_id: number; lab_id: number | null }[];
+  for (const s of seats) {
+    const account = Number(s.owner_user_id);
+    if (s.lab_id != null || seatOwnerReachesLab(sqlite, userId, account, labId)) shown.add(account);
+  }
+  return shown;
+}
+
+/**
+ * `wide` is the accounts whose account-wide rows show in a laboratory to this person. B15 kept what each person read before rows
+ * carried a laboratory (`before`: their own account, or their active seat's owner's; a Staff or view-only seat never opened it),
+ * and added the laboratory's owner's when they can edit VeritaQA here, since they may assign one of them to this laboratory.
+ * Both now pass through accountsShownInLab, so `before` stays only where it is the laboratory's owner or the account of their
+ * seat here. Nobody gains rows they didn't see before.
  */
 function makeLabView(req: any, canEdit: boolean): QaLabView {
-  const userId = Number(req.userId), ownerId = Number(req.scope.lab?.owner_user_id ?? req.userId);
+  const userId = Number(req.userId), labId = Number(req.scope.labId), ownerId = Number(req.scope.lab?.owner_user_id ?? req.userId);
   const before = !req.isSeatUser || String(req.seatType || "active") === "active" ? Number(req.ownerUserId ?? req.userId) : userId;
-  return { kind: "lab", userId, labId: Number(req.scope.labId), ownerId, wide: [...new Set(canEdit ? [before, ownerId] : [before])] };
+  const shown = accountsShownInLab(sqliteOf(), userId, labId, ownerId);
+  return { kind: "lab", userId, labId, ownerId, wide: [...new Set(canEdit ? [before, ownerId] : [before])].filter((a) => shown.has(a)) };
 }
 
 /** Account routes: may this person read rows of this laboratory, given that the account matched. */
