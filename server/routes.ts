@@ -43327,11 +43327,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // A PolicyStat record's details read "the prior system" when the lab's organization hides the name; the rows on file
       // are unchanged (server/priorSystemName.ts shownAuditDetails).
       const hidePrior = priorSystemNameHidden(sqlite, doc.lab_id);
+      // The load's own rows on a PolicyStat record also word every text the load stored (loaded_by, corrected_by, the batch).
+      const sourceSystem = hidePrior ? ((sqlite.prepare("SELECT source_system FROM policy_carried_records WHERE document_id = ?").get(id) as any)?.source_system ?? null) : null;
       const events = [
         ...auditRows.map((r) => {
           let parsedDetails: any = null;
           if (r.details) {
-            try { parsedDetails = shownAuditDetails(JSON.parse(r.details), hidePrior); } catch { parsedDetails = r.details; }
+            try { parsedDetails = shownAuditDetails(JSON.parse(r.details), hidePrior, { sourceSystem, action: r.action }); } catch { parsedDetails = r.details; }
           }
           return {
             kind: "audit_log" as const,

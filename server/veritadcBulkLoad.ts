@@ -17,7 +17,7 @@ import fs from "fs";
 import path from "path";
 import { db } from "./db";
 import { docNumberKey } from "../shared/policyVersion";
-import { parseSourceVersion, validateCarriedMeta, type CarriedMeta } from "../shared/policyCarriedOver";
+import { parseSourceVersion, shownPriorText, validateCarriedMeta, type CarriedMeta } from "../shared/policyCarriedOver";
 import {
   POLICY_STORAGE_ROOT,
   buildVersionRelativePath,
@@ -84,6 +84,7 @@ export function carriedRecordFor(sqlite: any, documentId: number, hidePrior?: bo
     )
     .get(documentId) as any;
   if (!r) return null;
+  const hide = hidePrior ?? priorSystemNameHidden(sqlite, r.lab_id);
   let alsoFiledIn: string[] = [];
   try {
     alsoFiledIn = JSON.parse(r.also_filed_in || "[]");
@@ -112,10 +113,12 @@ export function carriedRecordFor(sqlite: any, documentId: number, hidePrior?: bo
     original_filename: r.original_filename,
     converted_from: r.converted_from,
     loaded_at: r.loaded_at,
-    loaded_by: r.loaded_by,
+    // Stored as the load wrote it ("Veritas Lab Services (PolicyStat export load)"); shown by the one rule, so with the name hidden
+    // it reads "Veritas Lab Services (prior system export load)" (shared/policyCarriedOver.ts shownPriorText).
+    loaded_by: shownPriorText(r.loaded_by, r.source_system, hide),
     owner_name: r.owner_name,
     is_current_version: r.version_id === r.current_version_id,
-    ...priorHiddenMark(r.source_system, hidePrior ?? priorSystemNameHidden(sqlite, r.lab_id)),
+    ...priorHiddenMark(r.source_system, hide),
   };
 }
 

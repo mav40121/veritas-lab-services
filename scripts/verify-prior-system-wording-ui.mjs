@@ -9,10 +9,14 @@
 //                  those places (the document's own PDF is the loaded file and isn't read)
 //   EXPECT=shown   today's wording: "No version (PolicyStat import)", "(month only, from PolicyStat)", today's notice
 //   W1. My Policies: the document's row (version cell, month-only dates)
-//   W2. the document's view: the carried-over panel (heading, notice, Version row, dates) and its version history
+//   W2. the document's view: the carried-over panel (heading, notice, Version row, dates, and the "Loaded into ... by <loaded_by>"
+//       line, REQ-209 2026-12-31) and its version history; a failure prints the offending line
 //   W3. the compliance page: every month-only row reads the state's words (none listed today: SKIP, not a failure)
 //   W4. the inspector view: the document's row and its carried-over panel (no link given on production: SKIP)
 //   W5. local run only: the lab's MediaLab document reads as it always did, in either state
+//   W6. the document's audit trail dialog: the load's row (loaded_by, source_system) and the correction's row (corrected_by);
+//       hidden, no "PolicyStat" anywhere in it. A local run loads with loaded_by "Veritas Lab Services (PolicyStat export load)"
+//       and corrects with "Veritas Lab Services (PolicyStat load correction)", the shapes the PolicyStat load writes (made up).
 //
 // Two ways to run it:
 //   Local (writes made-up data; refuses any host but localhost): a production build on a scratch DB, ADMIN_SECRET test-admin-secret.
@@ -54,8 +58,24 @@ const W = HIDDEN
       notice: "History carried over from the prior system (PolicyStat), with its original dates. The people in the document's own Approval Signatures table approved it in PolicyStat, not in VeritaAssure®.",
       summary: "Carried over from PolicyStat, which gives no version number",
     };
-// In the hidden state the name appears nowhere we read; in the shown state it must still be there.
-const nameRule = (text) => (HIDDEN ? !text.includes("PolicyStat") : text.includes("PolicyStat"));
+// In the hidden state the name appears nowhere we read; in the shown state it must still be there. Case aside, with or without a
+// space, as the stored-text rule reads it (shared/policyCarriedOver.ts shownPriorText).
+const NAMES_IT = /policy\s?stat/i;
+const nameRule = (text) => (HIDDEN ? !NAMES_IT.test(text) : NAMES_IT.test(text));
+// On a failure, the line that breaks the rule (every such line when hidden), else the first 400 characters.
+const offending = (text) => {
+  const lines = String(text).split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const bad = HIDDEN ? lines.filter((l) => NAMES_IT.test(l)) : [];
+  return bad.length ? `offending line(s): ${bad.map((l) => JSON.stringify(l)).join(" | ")}` : String(text).slice(0, 400);
+};
+// The text the PolicyStat load stores on a record (REQ-209, 2026-12-31): loaded_by on the record and its audit row, and the
+// correction's corrected_by. Made up for a local run in the exact shape the load writes; on production it is read, never written.
+const LOADED_BY = "Veritas Lab Services (PolicyStat export load)";
+const CORRECTED_BY = "Veritas Lab Services (PolicyStat load correction)";
+const LOADED_BY_SHOWN = HIDDEN ? "Veritas Lab Services (prior system export load)" : LOADED_BY;
+const CORRECTED_BY_SHOWN = HIDDEN ? "Veritas Lab Services (prior system load correction)" : CORRECTED_BY;
+// The batch label's token: "policystat-<lab>-..." as stored, "prior-system-<lab>-..." when hidden.
+const BATCH_TOKEN = HIDDEN ? "prior-system" : "policystat";
 
 let TOKEN = process.env.TOKEN, LAB_ID = Number(process.env.LAB_ID), DOC_ID = Number(process.env.DOC_ID), SURVEYOR = process.env.SURVEYOR_TOKEN || null;
 let mlTitle = null;
@@ -100,10 +120,16 @@ if (LOCAL) {
     if (r.status !== 201) throw new Error(`load failed ${r.status} ${JSON.stringify(j)}`);
     return j.documentId;
   };
-  const common = { labId: LAB_ID, expectedLabName: labName, ownerUserId: ownerId, batch: "made-up-ui", loadedBy: "Veritas Lab Services", remindersStartOn: "2027-06-01", author: null, reviewRows: 0, versionCount: 0, alsoFiledIn: [], convertedFrom: null, originalFilename: null };
+  // loaded_by and the batch in the shape the PolicyStat load writes them (made up: no customer's batch or lab).
+  const batch = `policystat-${LAB_ID}-made-up-ui`;
+  const common = { labId: LAB_ID, expectedLabName: labName, ownerUserId: ownerId, batch, loadedBy: LOADED_BY, remindersStartOn: "2027-06-01", author: null, reviewRows: 0, versionCount: 0, alsoFiledIn: [], convertedFrom: null, originalFilename: null };
   DOC_ID = await send({ ...common, sourceSystem: "PolicyStat", sourceKind: "policystat", sourceStatus: "Active", docNumber: "90000001", title: "Made-up Arterial Blood Gas Procedure",
     titleAsExported: "Made-up Arterial Blood Gas Procedure", version: null, effectiveDate: "2024-05-01", lastApprovalOrReview: "2024-05-01", nextReviewDue: "2028-05-01",
     reviewIntervalMonths: 24, approvalRows: 1, manualPath: ["Laboratory - Made-up Chemistry"] });
+  // The load's correction through the real admin route, so the audit trail holds a carried_corrected row too.
+  const fixed = await call("POST", "/api/admin/veritadc/bulk-load/correct", { labId: LAB_ID, expectedLabName: labName, documentId: DOC_ID, docNumber: "90000001",
+    expect: { approvalRows: 1, title: "Made-up Arterial Blood Gas Procedure" }, set: { approvalRows: 2 }, correctedBy: CORRECTED_BY, go: "made-up local run", batch }, undefined, { "x-admin-secret": ADMIN });
+  if (fixed.status !== 200 || fixed.body.result !== "corrected") throw new Error(`correction failed ${fixed.status} ${JSON.stringify(fixed.body)}`);
   mlTitle = "Made-up MediaLab Procedure";
   await send({ ...common, sourceSystem: "MediaLab", sourceStatus: "approved and current", docNumber: "ML 7", title: mlTitle, titleAsExported: mlTitle,
     version: "2.1", effectiveDate: "2024-03-15", lastApprovalOrReview: "2026-01-20", nextReviewDue: "2028-01-20", reviewIntervalMonths: 12, approvalRows: 1, manualPath: ["Made-up General"] },
@@ -161,7 +187,12 @@ try {
   check("W2b. the carried-over notice is the state's wording, word for word", notice === W.notice, notice);
   check(`W2c. Version reads "${W.label}"`, new RegExp(`Version\\s*${W.label.replace(/[()]/g, "\\$&")}`).test(panelText), panelText.slice(0, 400));
   check(`W2d. the panel's dates read "${W.month}"`, panelText.includes(W.month), panelText.slice(0, 400));
-  check(`W2e. the panel ${HIDDEN ? "never names" : "still names"} PolicyStat; no em dash`, nameRule(panelText) && !panelText.includes("\u2014"), panelText.slice(0, 400));
+  check(`W2e. the panel ${HIDDEN ? "never names" : "still names"} PolicyStat; no em dash`, nameRule(panelText) && !panelText.includes("\u2014"), offending(panelText));
+  // The panel's last line prints the stored loaded_by (REQ-209, 2026-12-31): worded by the one rule when the name is hidden.
+  const loadedLine = panelText.split(/\n+/).map((l) => l.trim()).find((l) => l.startsWith("Loaded into VeritaDC")) || "";
+  if (LOCAL) check(`W2g. the panel's "Loaded into" line names the loader as "${LOADED_BY_SHOWN}"`, loadedLine.includes(` by ${LOADED_BY_SHOWN}`), JSON.stringify(loadedLine));
+  else if (HIDDEN) check("W2g. the panel's \"Loaded into\" line never names PolicyStat", !!loadedLine && !NAMES_IT.test(loadedLine), JSON.stringify(loadedLine));
+  else skip("W2g. the panel's \"Loaded into\" line", "production, shown state: whatever the load stored");
   const history = page.getByTestId("version-history");
   if (await history.count()) {
     const h = await history.first().innerText();
@@ -169,6 +200,28 @@ try {
   } else skip("W2f. the version history", "not shown to this reader");
   await panel.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/prior-system-${EXPECT}-document.png` });
+
+  // W6 the document's audit trail (View full audit trail): the load's rows show the stored loaded_by and corrected_by
+  const trailButton = page.getByTestId("audit-trail-button");
+  if (await trailButton.isVisible()) {
+    await trailButton.click();
+    const list = page.getByTestId("audit-trail-list");
+    await list.waitFor({ timeout: 15000 });
+    const trailText = await list.innerText();
+    check(`W6a. the audit trail ${HIDDEN ? "never names" : "still names"} PolicyStat`, nameRule(trailText), offending(trailText));
+    const loadEvent = (trailText.split(/\n+/).find((l) => l.includes("loaded_by:")) || "").trim();
+    if (LOCAL) {
+      check(`W6b. the load's row shows "loaded_by: ${LOADED_BY_SHOWN}"`, trailText.includes(`loaded_by: ${LOADED_BY_SHOWN}`), JSON.stringify(loadEvent));
+      check(`W6c. the correction's row shows "corrected_by: ${CORRECTED_BY_SHOWN}"`, trailText.includes(`corrected_by: ${CORRECTED_BY_SHOWN}`), offending(trailText));
+      check(`W6d. the load's row shows source_system ${HIDDEN ? "the prior system" : "PolicyStat"}`, trailText.includes(`source_system: ${HIDDEN ? "the prior system" : "PolicyStat"}`), JSON.stringify(loadEvent));
+      const batchShown = `batch: ${BATCH_TOKEN}-${LAB_ID}-made-up-ui`;
+      check(`W6e. the correction's row shows "${batchShown}"`, trailText.replace(/\s+/g, " ").includes(batchShown), offending(trailText));
+    } else if (HIDDEN && loadEvent) check("W6b. the load's row shows loaded_by without PolicyStat", !NAMES_IT.test(loadEvent), JSON.stringify(loadEvent));
+    else skip("W6b. the load's row", HIDDEN ? "no loaded_by line in this document's trail" : "production, shown state: whatever the load stored");
+    await page.waitForTimeout(600); // the dialog's opening animation, so the screenshot shows it settled
+    await page.screenshot({ path: `${OUT}/prior-system-${EXPECT}-audit-trail.png` });
+    await page.keyboard.press("Escape");
+  } else skip("W6. the audit trail", "not shown to this reader");
 
   // W3 the compliance page
   const comp = await openAs(`/labs/${LAB_ID}/veritapolicy-app/compliance`);
@@ -195,7 +248,8 @@ try {
     await sv.getByTestId("carried-over-panel").waitFor({ timeout: 15000 });
     const svNotice = (await sv.getByTestId("carried-over-notice").innerText()).trim();
     const svPanel = await sv.getByTestId("carried-over-panel").innerText();
-    check("W4b. the inspector's carried-over notice is the state's wording", svNotice === W.notice && nameRule(svPanel), svNotice);
+    check("W4b. the inspector's carried-over notice is the state's wording", svNotice === W.notice && nameRule(svPanel), svNotice === W.notice ? offending(svPanel) : svNotice);
+    if (LOCAL) check(`W4c. the inspector's "Loaded into" line names the loader as "${LOADED_BY_SHOWN}"`, svPanel.includes(` by ${LOADED_BY_SHOWN}`), offending(svPanel));
     await sv.screenshot({ path: `${OUT}/prior-system-${EXPECT}-inspector.png` });
   } else skip("W4. the inspector view", "no SURVEYOR_TOKEN given (a production run doesn't make a link)");
 } finally {
