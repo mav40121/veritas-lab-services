@@ -6,6 +6,7 @@
 
 import { approvedReadVersionId, revisionInProgress } from "./policyApprovedVersion";
 import { versionLabel } from "../shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 
 export interface AddendumRow {
   addendum_id: number; document_id: number; title: string; doc_number: string | null; status: string;
@@ -20,6 +21,8 @@ export function addendaOf(sqlite: any, labId: number, documentId: number, approv
       WHERE a.lab_id = ? AND a.document_id = ? AND a.removed_at IS NULL AND d.archived_at IS NULL
       ORDER BY a.id`
   ).all(labId, documentId) as any[];
+  // A PolicyStat import's 0.0 reads "No version (carried over)" when the lab's organization hides the name (server/priorSystemName.ts).
+  const hidePrior = rows.length ? priorSystemNameHidden(sqlite, labId) : false;
   return rows.flatMap((r) => {
     const inForce = approvedReadVersionId(r);
     const versionId = approvedOnly ? inForce : r.current_version_id ?? null;
@@ -28,7 +31,7 @@ export function addendaOf(sqlite: any, labId: number, documentId: number, approv
     const revising = revisionInProgress(r);
     return [{
       addendum_id: r.addendum_id, document_id: r.document_id, title: r.title, doc_number: r.doc_number ?? null, status: approvedOnly && revising ? "approved" : r.status,
-      version_id: versionId, version_label: versionLabel(v), file_format: v?.file_format ?? null, in_force: versionId != null && versionId === inForce, revision_in_progress: approvedOnly && revising,
+      version_id: versionId, version_label: versionLabel(v, hidePrior), file_format: v?.file_format ?? null, in_force: versionId != null && versionId === inForce, revision_in_progress: approvedOnly && revising,
     }];
   });
 }

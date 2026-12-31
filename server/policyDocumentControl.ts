@@ -22,6 +22,7 @@ import { labNoticeSettings, notifyStepSigners } from "./policyNotices";
 import { noteMasterArchived } from "./policySharedDocuments";
 import { orderManualTree } from "@shared/manualTree";
 import { docNumberKey, versionLabel } from "../shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import { BULK_APPROVE_MAX, OVERDUE_SIGN_DAYS } from "../shared/policyNotices";
 import { verifySigner, type SignedWith } from "./eSignature";
 
@@ -130,12 +131,14 @@ export function registerPolicyDocumentControlRoutes(app: any, deps: {
         WHERE d.lab_id = ? AND d.archived_at IS NOT NULL
         ORDER BY d.archived_at DESC, d.id DESC`
     ).all(labId) as any[];
+    // A PolicyStat import's 0.0 reads "No version (carried over)" when the lab's organization hides the name (server/priorSystemName.ts).
+    const hidePrior = priorSystemNameHidden(db, labId);
     res.json({
       documents: rows.map(({ version_number, version_major, version_minor, file_format, ...d }) => ({
         ...d,
         manual_path: d.manual_id != null ? paths.get(d.manual_id) ?? null : null,
         current_version_number: version_number,
-        current_version_label: versionLabel({ version_number, version_major, version_minor }),
+        current_version_label: versionLabel({ version_number, version_major, version_minor }, hidePrior),
         current_file_format: file_format,
       })),
       // The screen offers Restore only to someone the route below would let through.

@@ -22,7 +22,8 @@ import { approvedReadVersionId, revisionInProgress } from "./policyApprovedVersi
 import { writeAuditLog } from "./veritapolicyApproval";
 import { logAudit } from "./audit";
 import { db } from "./db";
-import { versionLabel } from "@shared/policyVersion";
+import { isUnstatedVersion, versionLabel } from "@shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import { documentName, type LinkedDocument } from "@shared/competencyMethodDocuments";
 
 type Method = { leadId: number; memberIds: number[]; name: string; groupMembers: Array<{ id: number; name: string }> | null };
@@ -39,10 +40,14 @@ export function methodInLab(sqlite: any, labId: number, instrumentId: number): M
     : { leadId: inst.id, memberIds: [inst.id], name: inst.instrument_name, groupMembers: null };
 }
 
-const labelOf = (sqlite: any, versionId: number | null): string | null => {
+// The label a reader sees: a PolicyStat import's 0.0 reads "No version (carried over)" when its lab's organization hides the
+// prior system's name (server/priorSystemName.ts). asStored (an audit row) keeps the label as the version itself gives it.
+const labelOf = (sqlite: any, versionId: number | null, asStored = false): string | null => {
   if (versionId == null) return null;
-  const v = sqlite.prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE id = ?").get(versionId) as any;
-  return v ? versionLabel(v) : null;
+  const v = sqlite.prepare(
+    "SELECT v.version_number, v.version_major, v.version_minor, d.lab_id FROM policy_versions v JOIN policy_documents d ON d.id = v.document_id WHERE v.id = ?"
+  ).get(versionId) as any;
+  return v ? versionLabel(v, !asStored && isUnstatedVersion(v) && priorSystemNameHidden(sqlite, v.lab_id)) : null;
 };
 
 const docRow = (sqlite: any, labId: number, documentId: number) => sqlite.prepare(
@@ -245,7 +250,7 @@ export function registerCompetencyMethodDocumentRoutes(app: any, deps: {
       entityType: "competency_method_document", entityId: `${method.leadId}:${documentId}`,
       entityLabel: `Linked ${documentName({ title: d.title, docNumber: d.doc_number })} to ${method.name}`,
       before: { method_id: method.leadId, analyzers: method.memberIds, document_ids: before },
-      after: { method_id: method.leadId, analyzers: method.memberIds, document_ids: after, document_id: documentId, version: labelOf(db0, approvedReadVersionId(d)), read_and_sign: assignment },
+      after: { method_id: method.leadId, analyzers: method.memberIds, document_ids: after, document_id: documentId, version: labelOf(db0, approvedReadVersionId(d), true), read_and_sign: assignment },
       ipAddress: req.ip,
     });
     res.status(201).json(methodPayload(labId, req.userId, method));

@@ -23,19 +23,35 @@ export function versionParts(v: VersionRow): { major: number; minor: number } {
 // major 0, minor 0, which no real version can be (a major is always 1 or more). It reads UNSTATED_VERSION_LABEL wherever a
 // version prints, never "1.0", and the document's first version made in VeritaDC is 1.0.
 export const UNSTATED_VERSION_LABEL = "No version (PolicyStat import)";
+// The same version in a lab whose organization hides its prior system's name (organizations.hide_prior_system_name,
+// Michael 2026-12-30, Lifepoint Health; server/priorSystemName.ts). Only PolicyStat stores a 0.0 version, so this label is
+// only ever a PolicyStat record's. Decided when read: the version stays stored as major 0.
+export const UNSTATED_VERSION_LABEL_CARRIED = "No version (carried over)";
+export const UNSTATED_VERSION_LABELS: readonly string[] = [UNSTATED_VERSION_LABEL, UNSTATED_VERSION_LABEL_CARRIED];
+/** Either unstated label: it prints alone, never with a "v" and never as a number. */
+export const isUnstatedVersionLabel = (label: string | null | undefined): boolean => !!label && UNSTATED_VERSION_LABELS.includes(label);
 export const isUnstatedVersion = (v: VersionRow | null | undefined) => !!v && v.version_major != null && Number(v.version_major) === 0;
 
-export function versionLabel(v: VersionRow | null | undefined): string | null {
+/** "2.1"; for an unstated version UNSTATED_VERSION_LABEL, or UNSTATED_VERSION_LABEL_CARRIED when the lab hides the prior system's name. */
+export function versionLabel(v: VersionRow | null | undefined, hidePriorName = false): string | null {
   if (!v || v.version_number == null) return null;
-  if (isUnstatedVersion(v)) return UNSTATED_VERSION_LABEL;
+  if (isUnstatedVersion(v)) return hidePriorName ? UNSTATED_VERSION_LABEL_CARRIED : UNSTATED_VERSION_LABEL;
   const { major, minor } = versionParts(v);
   return `${major}.${minor}`;
 }
 
-/** "v2.1" for a label, the label alone for an unstated one ("No version (PolicyStat import)"), "" for none. */
+/**
+ * A label already made (one stored with a system document's copy, say) as a lab reads it: UNSTATED_VERSION_LABEL reads
+ * UNSTATED_VERSION_LABEL_CARRIED when the lab hides the prior system's name; any other label as it is.
+ */
+export function shownVersionLabel<T extends string | null | undefined>(label: T, hidePriorName = false): T | string {
+  return hidePriorName && label === UNSTATED_VERSION_LABEL ? UNSTATED_VERSION_LABEL_CARRIED : label;
+}
+
+/** "v2.1" for a label, the label alone for an unstated one ("No version (PolicyStat import)", "No version (carried over)"), "" for none. */
 export function vLabel(label: string | null | undefined): string {
   if (!label) return "";
-  return label === UNSTATED_VERSION_LABEL ? label : `v${label}`;
+  return isUnstatedVersionLabel(label) ? label : `v${label}`;
 }
 
 /** The major.minor for the next version of a document, given its existing versions. */

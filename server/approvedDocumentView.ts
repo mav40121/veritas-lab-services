@@ -10,6 +10,7 @@ import { addendaOf, approvedAddendumAt } from "./policyAddenda";
 import { sharedVersionFor } from "./policyShareLinks";
 import { hashBuffer, htmlForStoredFormat, inlineDocContentType, readVersionBuffer, renderDocxToHtml, writeAuditLog } from "./veritapolicyApproval";
 import { versionLabel } from "../shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 
 export async function sendApprovedDocument(sqlite: any, req: any, res: any, o: { labId: number; documentId: number; surface: string }) {
   const linked = sharedVersionFor(sqlite, o.documentId, o.labId);
@@ -30,7 +31,8 @@ export async function sendApprovedDocument(sqlite: any, req: any, res: any, o: {
     labId: o.labId, documentId: v.document_id, userId: req.userId, action: "viewed",
     details: { surface: o.surface, version_id: v.version_id, ...(asked ? { addendum_to_document_id: o.documentId } : {}) }, ipAddress: req.ip, userAgent: req.headers["user-agent"] as string | undefined,
   });
-  const about = { title: v.title, doc_number: v.doc_number, version: versionLabel(v), revision_in_progress: v.revision_in_progress, ...(!asked && addenda.length ? { addenda_count: addenda.length } : {}) };
+  // A PolicyStat import's 0.0 reads "No version (carried over)" when the lab's organization hides the name (server/priorSystemName.ts).
+  const about = { title: v.title, doc_number: v.doc_number, version: versionLabel(v, priorSystemNameHidden(sqlite, o.labId)), revision_in_progress: v.revision_in_progress, ...(!asked && addenda.length ? { addenda_count: addenda.length } : {}) };
   // Header values are ASCII only, so a title with other letters is encoded.
   res.setHeader("X-Document", encodeURIComponent(JSON.stringify(about)));
   if (tampered) res.setHeader("X-VeritaPolicy-Tamper", "yes");

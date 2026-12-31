@@ -34,6 +34,7 @@ import {
 } from "@shared/policyChangeRequests";
 import { manualsUnder } from "@shared/dcManualLimit";
 import { versionLabel } from "@shared/policyVersion";
+import { priorSystemNameHidden } from "./priorSystemName";
 import { approvedReadVersionId } from "./policyApprovedVersion";
 import { writeAuditLog } from "./veritapolicyApproval";
 import { readSignMailer } from "./policyReadSign";
@@ -101,6 +102,8 @@ export interface Viewer {
   edits: boolean;
   /** An editor limited to chosen manuals (B17), or null. */
   limit: ManualLimit | null;
+  /** The lab's organization hides a PolicyStat record's prior system name (server/priorSystemName.ts). */
+  hidePrior?: boolean;
 }
 
 export function viewerFor(sqlite: Sqlite, req: any): Viewer {
@@ -108,7 +111,7 @@ export function viewerFor(sqlite: Sqlite, req: any): Viewer {
   const support = !!req.scope?.viaVlsSupport;
   const staff = !support && !!staffOwnScope(sqlite, userId, labId, "veritapolicy");
   const edits = !support && !staff && moduleEditInLab(sqlite, labId, userId, "veritapolicy");
-  return { userId, labId, support, staff, edits, limit: edits ? dcManualLimitFor(sqlite, userId, labId) : null };
+  return { userId, labId, support, staff, edits, limit: edits ? dcManualLimitFor(sqlite, userId, labId) : null, hidePrior: priorSystemNameHidden(sqlite, labId) };
 }
 
 /** Whether this person works requests on a document in this manual: VeritaDC edit, inside their manuals when limited. */
@@ -161,14 +164,14 @@ function itemFor(v: Viewer, r: any) {
     mine,
     requester_name: all || mine ? r.requester_name ?? null : null,
     via_staff_login: r.via_staff_login === 1,
-    asked_on_version: r.rv_number != null ? versionLabel({ version_number: r.rv_number, version_major: r.rv_major, version_minor: r.rv_minor }) : null,
+    asked_on_version: r.rv_number != null ? versionLabel({ version_number: r.rv_number, version_major: r.rv_major, version_minor: r.rv_minor }, !!v.hidePrior) : null,
     created_at: r.created_at,
     decided_at: r.decided_at ?? null,
     decision_note: r.decision_note ?? null,
     // Who decided is a coworker's name: only for those who read everyone's requests on the document.
     decided_by_name: all && r.decided_by != null ? r.decider_name || r.decider_email || null : null,
     answer: r.answered_by_version_id != null && r.av_number != null
-      ? { version_id: r.answered_by_version_id, version_label: versionLabel({ version_number: r.av_number, version_major: r.av_major, version_minor: r.av_minor }), state: answerState(r), answered_at: r.answered_at ?? null }
+      ? { version_id: r.answered_by_version_id, version_label: versionLabel({ version_number: r.av_number, version_major: r.av_major, version_minor: r.av_minor }, !!v.hidePrior), state: answerState(r), answered_at: r.answered_at ?? null }
       : null,
     done_at: r.done_at ?? null,
     can_act: worksOn(v, r.manual_id) && !r.doc_archived_at && (r.status === "open" || r.status === "accepted"),
@@ -231,7 +234,7 @@ export function documentFor(sqlite: Sqlite, v: Viewer, documentId: unknown) {
     status: d.status,
     can_ask: readVersion != null && !v.support,
     ask_refusal: v.support ? MSG.supportCannotAct : readVersion == null ? MSG.notApproved : null,
-    approved_version: rv ? versionLabel(rv) : null,
+    approved_version: rv ? versionLabel(rv, !!v.hidePrior) : null,
     can_work: works && !d.archived_at,
   };
 }

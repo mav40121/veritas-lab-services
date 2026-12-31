@@ -30,6 +30,7 @@ import {
 } from "./veritapolicyApproval";
 import { checkUploadForPhi } from "./phiUploadCheck";
 import { surveyorReads } from "./policyApprovedVersion";
+import { priorHiddenMark, priorSystemNameHidden } from "./priorSystemName";
 
 // Stop before the volume fills: the database lives on the same volume, so a full disk would stop every customer.
 export const DEFAULT_MIN_FREE_BYTES = 100 * 1024 * 1024;
@@ -67,8 +68,12 @@ function ensureManualPath(sqlite: any, labId: number, names: string[], ownerUser
   return parent as number;
 }
 
-/** The carried-over record a screen shows, or null. File locations stay on the server. */
-export function carriedRecordFor(sqlite: any, documentId: number) {
+/**
+ * The carried-over record a screen shows, or null. File locations stay on the server. A PolicyStat record in a lab whose
+ * organization hides the prior system's name carries prior_system_hidden (server/priorSystemName.ts); hidePrior is that lab's
+ * setting when the caller already has it, else it is read for the record's own lab.
+ */
+export function carriedRecordFor(sqlite: any, documentId: number, hidePrior?: boolean) {
   const r = sqlite
     .prepare(
       `SELECT c.*, u.name AS owner_name, d.current_version_id, d.title AS current_title
@@ -110,6 +115,7 @@ export function carriedRecordFor(sqlite: any, documentId: number) {
     loaded_by: r.loaded_by,
     owner_name: r.owner_name,
     is_current_version: r.version_id === r.current_version_id,
+    ...priorHiddenMark(r.source_system, hidePrior ?? priorSystemNameHidden(sqlite, r.lab_id)),
   };
 }
 

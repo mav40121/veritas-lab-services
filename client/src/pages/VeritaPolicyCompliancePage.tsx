@@ -65,6 +65,8 @@ interface OverdueRow {
   next_review_date: string | null;
   /** The prior system, when its dates were month and year only (PolicyStat). */
   month_only_from?: string | null;
+  /** Set by the server on a PolicyStat record when the lab's organization hides the prior system's name (server/priorSystemName.ts). */
+  prior_system_hidden?: boolean;
   manual_name: string | null;
   manual_path?: string | null;
 }
@@ -365,7 +367,7 @@ export default function VeritaPolicyCompliancePage() {
                   <span className="font-medium">{d.title}</span>
                   <span className="text-xs text-red-700">
                     {d.manual_name && <span className="mr-2 text-muted-foreground">{d.manual_path || d.manual_name}</span>}
-                    next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from) : fmtDate(d.next_review_date)}
+                    next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from, d.prior_system_hidden) : fmtDate(d.next_review_date)}
                   </span>
                 </li>
               ))}
@@ -390,7 +392,7 @@ export default function VeritaPolicyCompliancePage() {
                   <span className="font-medium">{d.title}</span>
                   <span className="text-xs text-amber-700">
                     {d.manual_name && <span className="mr-2 text-muted-foreground">{d.manual_path || d.manual_name}</span>}
-                    next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from) : fmtDate(d.next_review_date)}
+                    next review {d.month_only_from ? monthOnlyDate(d.next_review_date, d.month_only_from, d.prior_system_hidden) : fmtDate(d.next_review_date)}
                   </span>
                 </li>
               ))}

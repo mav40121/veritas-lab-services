@@ -10,8 +10,16 @@ import { cleanDocNumber } from "./policyVersion";
 /**
  * The words the record shows wherever carried-over history appears. Never implies anyone signed in VeritaAssure. A PolicyStat
  * document has no separate face page: its approvals are the Approval Signatures table printed in the document itself.
+ * hidePriorName is the lab's organization setting (organizations.hide_prior_system_name, server/priorSystemName.ts); it changes
+ * the words only for a PolicyStat record, so a MediaLab record reads the same in every lab.
  */
-export function carriedOverNotice(sourceSystem: string, signaturesInDocument = false): string {
+export function carriedOverNotice(sourceSystem: string, signaturesInDocument = false, hidePriorName = false): string {
+  if (hidesPriorSystemName(sourceSystem, hidePriorName)) {
+    if (signaturesInDocument) {
+      return `History carried over from the prior system, with its original dates. The people in the document's own Approval Signatures table approved it in the prior system, not in VeritaAssure®.`;
+    }
+    return `History carried over from the prior system, with its original dates. The people on the signature face page approved and reviewed this document in the prior system, not in VeritaAssure®.`;
+  }
   if (signaturesInDocument) {
     return `History carried over from the prior system (${sourceSystem}), with its original dates. The people in the document's own Approval Signatures table approved it in ${sourceSystem}, not in VeritaAssure®.`;
   }
@@ -27,13 +35,40 @@ export function carriedOverNotice(sourceSystem: string, signaturesInDocument = f
 export const POLICYSTAT_SOURCE = "PolicyStat";
 export type CarriedSourceKind = "medialab" | "policystat";
 
-/** The words after a date that was given as month and year only. */
-export const monthOnlyWords = (sourceSystem: string) => `month only, from ${sourceSystem}`;
+// ── The prior system's name, per organization (Michael 2026-12-30, for Lifepoint Health) ──
+// An organization can choose that its labs read "the prior system" wherever a PolicyStat record would name PolicyStat
+// (organizations.hide_prior_system_name; NULL is today's wording, server/priorSystemName.ts). Only a PolicyStat record
+// changes, and only in the words shown: source_system stays "PolicyStat" in the database and every loaded file is untouched.
+// A MediaLab record, and every lab of any other organization or of none, reads exactly as before.
+export const PRIOR_SYSTEM_WORDS = "the prior system";
 
-/** "05/2024 (month only, from PolicyStat)" for a stored "2024-05-01"; null when not a date. */
-export function monthOnlyDate(iso: string | null | undefined, sourceSystem: string): string | null {
+/** A record whose prior system is PolicyStat (stored "PolicyStat"; case and outer spaces aside). */
+export const isPolicyStatSource = (sourceSystem: string | null | undefined): boolean =>
+  String(sourceSystem ?? "").trim().toLowerCase() === POLICYSTAT_SOURCE.toLowerCase();
+
+/** True when this record's prior system name is replaced: a PolicyStat record in a lab whose organization chose so. */
+export const hidesPriorSystemName = (sourceSystem: string | null | undefined, hidePriorName: boolean | null | undefined): boolean =>
+  !!hidePriorName && isPolicyStatSource(sourceSystem);
+
+/** The prior system's name as a reader sees it: "the prior system" when hidden, else the stored name. */
+export const shownPriorSystem = (sourceSystem: string, hidePriorName?: boolean | null): string =>
+  hidesPriorSystemName(sourceSystem, hidePriorName) ? PRIOR_SYSTEM_WORDS : sourceSystem;
+
+/** The change summary the PolicyStat load stores on its version (server/veritadcBulkLoad.ts), as stored. */
+export const POLICYSTAT_LOAD_SUMMARY = `Carried over from ${POLICYSTAT_SOURCE}, which gives no version number`;
+
+/** A version's change summary as shown: the PolicyStat load's own summary names the prior system when hidden; any other as stored. */
+export function shownChangeSummary<T extends string | null | undefined>(summary: T, hidePriorName?: boolean | null): T | string {
+  return hidePriorName && summary === POLICYSTAT_LOAD_SUMMARY ? `Carried over from ${PRIOR_SYSTEM_WORDS}, which gives no version number` : summary;
+}
+
+/** The words after a date that was given as month and year only. */
+export const monthOnlyWords = (sourceSystem: string, hidePriorName?: boolean | null) => `month only, from ${shownPriorSystem(sourceSystem, hidePriorName)}`;
+
+/** "05/2024 (month only, from PolicyStat)" for a stored "2024-05-01" ("from the prior system" when hidden); null when not a date. */
+export function monthOnlyDate(iso: string | null | undefined, sourceSystem: string, hidePriorName?: boolean | null): string | null {
   const m = String(iso ?? "").match(/^(\d{4})-(\d{2})-\d{2}$/);
-  return m ? `${m[2]}/${m[1]} (${monthOnlyWords(sourceSystem)})` : null;
+  return m ? `${m[2]}/${m[1]} (${monthOnlyWords(sourceSystem, hidePriorName)})` : null;
 }
 
 /** "05/2024" -> "2024-05-01"; null when blank or not a real month. */

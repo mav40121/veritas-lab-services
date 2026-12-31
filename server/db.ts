@@ -3022,6 +3022,8 @@ sqlite.exec(`
   ensureOrg("cert_reminder_points",    "ALTER TABLE organizations ADD COLUMN cert_reminder_points TEXT");
   // CMS 209 layout (2026-12-24; shared/cms209Layout.ts, server/cms209Layout.ts): 'per_position', or NULL = per person (the default).
   ensureOrg("cms209_layout",           "ALTER TABLE organizations ADD COLUMN cms209_layout TEXT");
+  // VeritaDC prior system's name (2026-12-30; server/priorSystemName.ts): 1 = a PolicyStat record reads "the prior system", NULL = names PolicyStat (the default).
+  ensureOrg("hide_prior_system_name",  "ALTER TABLE organizations ADD COLUMN hide_prior_system_name INTEGER");
 
   const omCols = (sqlite.prepare("PRAGMA table_info(organization_members)").all() as any[]).map((c: any) => c.name);
   const ensureOm = (col: string, sql: string) => { if (!omCols.includes(col)) { try { sqlite.exec(sql); omCols.push(col); } catch {} } };

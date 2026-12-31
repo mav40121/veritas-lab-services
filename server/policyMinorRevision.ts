@@ -11,6 +11,7 @@
 // lab whatever the setting: clericalChain is the version and each version a signed correction stands in for.
 import { versionLabel } from "../shared/policyVersion";
 import { clericalChain, clericalChangesSince, type ClericalInfo } from "./policyClerical";
+import { priorSystemNameHidden } from "./priorSystemName";
 
 const MAJOR_SQL = "COALESCE(version_major, version_number)";
 
@@ -66,11 +67,14 @@ export function carriedStaffSignature(
     )
     .get(documentId, staffEmployeeId, currentVersionId, ...chain, ...(major != null ? [major] : [])) as any;
   if (!row) return null;
+  // A signature on a PolicyStat import's 0.0 version carries through its clerical correction; in a lab whose organization hides
+  // the prior system's name it reads "No version (carried over)" (server/priorSystemName.ts).
+  const hidePrior = priorSystemNameHidden(sqlite, labId);
   return {
     id: row.id,
     signed_at: row.signed_at,
     typed_signature: row.typed_signature,
-    signed_version_label: versionLabel(row),
-    clerical_changes: clericalChangesSince(sqlite, currentVersionId, row.version_id),
+    signed_version_label: versionLabel(row, hidePrior),
+    clerical_changes: clericalChangesSince(sqlite, currentVersionId, row.version_id, hidePrior),
   };
 }

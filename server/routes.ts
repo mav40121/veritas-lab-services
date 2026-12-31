@@ -310,7 +310,7 @@ import { noPhiAcknowledgmentStatus, recordNoPhiAcknowledgment } from "./noPhiAck
 import { termsGateMiddleware, termsStatus, acceptTerms, activateTerms, deactivateTerms, acceptanceCounts, activeTermsVersion } from "./termsOfUse";
 import { TERMS_VERSION } from "../shared/termsOfUse";
 import { orderManualTree, manualMoveProblem, MAX_MANUAL_DEPTH } from "../shared/manualTree";
-import { vLabel, versionLabel, nextVersionParts, cleanDocNumber, docNumberKey, DOC_NUMBER_MAX } from "../shared/policyVersion";
+import { vLabel, versionLabel, nextVersionParts, cleanDocNumber, docNumberKey, DOC_NUMBER_MAX, shownVersionLabel } from "../shared/policyVersion";
 import { isPolicyDocType, docTypeRules, DOC_TYPE_REVIEW_MONTHS, typeMaySkipApproval, currentWithoutApprovalText } from "../shared/policyDocTypes";
 import { makeCurrentWithoutApproval, typeNeedsNoApproval } from "./policyNoApproval";
 import { usDate } from "./policyDocumentPrint";
@@ -354,6 +354,8 @@ import { registerCrossLabRoutes } from "./crossLabMenu";
 import { registerApiKeyRoutes } from "./apiKeys";
 import { registerCertificateReminderScheduleRoutes, rescheduleCertificate } from "./certificateReminderSchedule";
 import { cms209LayoutForLab, registerCms209LayoutRoutes } from "./cms209Layout";
+import { priorHiddenMark, priorSystemNameHidden, registerPriorSystemNameRoutes, shownAuditDetails } from "./priorSystemName";
+import { hidesPriorSystemName, shownChangeSummary } from "../shared/policyCarriedOver";
 import { registerApiV1Routes } from "./apiV1";
 import { apiOriginsOf, registerQcApiResultRoutes } from "./apiQcResults";
 import { ptSummaryForLab } from "./ptSummary";
@@ -8878,14 +8880,16 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
          ORDER BY d.title`
       ).all(employeeId, labId) as any[];
       const assigned = assignedDocumentIds(sqlite, labId, { employeeId, userId: req.staffPortalUserId });
+      // The lab's organization may hide a PolicyStat record's prior system name (server/priorSystemName.ts).
+      const hidePrior = priorSystemNameHidden(sqlite, labId);
       const staffManualPath = new Map(orderManualTree(sqlite.prepare("SELECT id, parent_id, name, display_order FROM policy_manuals WHERE lab_id = ?").all(labId) as any[]).map((m: any) => [m.id, m.path]));
       // BUG-188 (Q1): Sign several takes only a document opened at the version listed. When they opened it, or which other version.
       const openings = openingsOf(sqlite, labId, req.staffPortalUserId);
       const openedLabel = (versionId: number) => {
         const v = sqlite.prepare("SELECT version_number, version_major, version_minor FROM policy_versions WHERE id = ?").get(versionId) as any;
-        return v ? versionLabel(v) : null;
+        return v ? versionLabel(v, hidePrior) : null;
       };
-      const openedOf = (documentId: number, currentVersionId: number) => {
+      const openedOf =(documentId: number, currentVersionId: number) => {
         const seen = openings.get(documentId);
         const now = seen?.get(currentVersionId) ?? null;
         let other: number | null = null, otherAt = "";
@@ -8908,7 +8912,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
             description: p.description,
             version_id: p.current_version_id,
             version_number: p.version_number,
-            version_label: versionLabel(p),
+            version_label: versionLabel(p, hidePrior),
             doc_number: p.doc_number ?? null,
             manual_path: p.manual_id != null ? staffManualPath.get(p.manual_id) ?? null : null,
             effective_date: p.effective_date,
@@ -8916,13 +8920,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
             signed: p.signature_id != null || !!carried || !!attested || !!prior,
             signed_at: prior ? prior.signed_on : attested ? attested.completed_at : carried ? carried.signed_at : p.signed_at,
             typed_signature: prior ? null : attested ? attested.typed_signature : carried ? carried.typed_signature : p.typed_signature,
-            prior_system: prior ? { system: prior.source_system, version: prior.source_version, signed_on: prior.signed_on } : null,
+            prior_system: prior ? { system: prior.source_system, version: prior.source_version, signed_on: prior.signed_on, ...priorHiddenMark(prior.source_system, hidePrior) } : null,
             carried_forward: !!carried,
             signed_version_label: carried ? carried.signed_version_label : null,
             // What was fixed by clerical correction since they signed (B13 part 2), newest first; their signature still counts.
             clerical_changes: (carried
               ? carried.clerical_changes
-              : clericalChangesSince(sqlite, p.current_version_id, attested?.version_id ?? prior?.version_id ?? null)
+              : clericalChangesSince(sqlite, p.current_version_id, attested?.version_id ?? prior?.version_id ?? null, hidePrior)
             ).map((c) => ({ version_label: c.version_label, note: c.note, line: clericalLine(c) })),
             ...openedOf(p.document_id, p.current_version_id),
           };
@@ -8942,6 +8946,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const labId = req.staffPortalLabId;
       const sqlite = (db as any).$client;
       const assigned = assignedDocumentIds(sqlite, labId, { employeeId: req.staffPortalStaffEmployeeId, userId: req.staffPortalUserId });
+      const hidePrior = priorSystemNameHidden(sqlite, labId);
       const results = lookupDocuments(sqlite, labId, String(req.query.q ?? "")).map((d: any) => ({
         document_id: d.document_id,
         title: d.title,
@@ -8952,7 +8957,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         version_id: d.current_version_id,
         revision_in_progress: !!d.revision_in_progress,
         version_number: d.version_number,
-        version_label: versionLabel(d),
+        version_label: versionLabel(d, hidePrior),
         effective_date: d.effective_date,
         next_review_date: d.next_review_date,
         assigned: assigned.has(d.document_id),
@@ -9010,7 +9015,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         next_review_date: doc.next_review_date,
         version_id: version.id,
         version_number: version.version_number,
-        version_label: versionLabel(version),
+        version_label: versionLabel(version, priorSystemNameHidden(sqlite, labId)),
         file_format: version.file_format,
         file_hash: version.file_hash_sha256,
         version_uploaded_at: version.uploaded_at,
@@ -10996,12 +11001,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
          LIMIT 200`
       ).all(ownerRow.owner_user_id, employeeId) as any[];
 
+      // A PolicyStat record in a lab whose organization hides the name reads "the prior system" (server/priorSystemName.ts).
+      const hidePrior = priorSystemNameHidden(sqlite, labId);
       const events = [
         ...policySigs.map((s: any) => ({
           kind: "policy_signature" as const,
           at: s.at,
           label: s.policy_title,
-          detail: `Signed as "${s.typed_signature || ""}"${s.version_number != null ? ` (${vLabel(versionLabel(s))})` : ""}`,
+          detail: `Signed as "${s.typed_signature || ""}"${s.version_number != null ? ` (${vLabel(versionLabel(s, hidePrior))})` : ""}`,
           document_id: s.document_id,
         })),
         ...priorSigs.map((s: any) => ({
@@ -11009,7 +11016,9 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           at: s.at,
           date_only: true,
           label: s.policy_title,
-          detail: `Signed version ${s.source_version} in ${s.source_system}. Carried over from that system, not signed in VeritaAssure.`,
+          detail: hidesPriorSystemName(s.source_system, hidePrior)
+            ? `Signed version ${s.source_version} in the prior system. Carried over from that system, not signed in VeritaAssure.`
+            : `Signed version ${s.source_version} in ${s.source_system}. Carried over from that system, not signed in VeritaAssure.`,
           document_id: s.document_id,
         })),
         ...inventoryAdjustments.map((a: any) => {
@@ -32468,6 +32477,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
   registerApiKeyRoutes(app, { authMiddleware, sqlite: () => (db as any).$client, planOk: readinessPlanOk });
   registerCertificateReminderScheduleRoutes(app, { authMiddleware, labScopeMiddleware, sqlite: () => (db as any).$client, adminSecret: () => process.env.ADMIN_SECRET });
   registerCms209LayoutRoutes(app, { sqlite: () => (db as any).$client, adminSecret: () => process.env.ADMIN_SECRET });
+  registerPriorSystemNameRoutes(app, { sqlite: () => (db as any).$client, adminSecret: () => process.env.ADMIN_SECRET });
   registerApiV1Routes(app, { sqlite: () => (db as any).$client, planOk: readinessPlanOk });
 
   // Roll-up groups, Phase 1 (Michael 2026-11-16; server/rollupGroups.ts): named groups of labs the command center above is
@@ -41943,14 +41953,17 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     if (reorder) out.sort((a, b) => a.key - b.key || a.n - b.n);
     return out.map((x) => x.row);
   };
-  // major.minor label for rows that carry the current version's number and parts (shared/policyVersion.ts).
-  const withVersionLabel = <T extends Record<string, any>>(rows: T[]) =>
+  // major.minor label for rows that carry the current version's number and parts (shared/policyVersion.ts). hidePrior is the
+  // lab's organization setting (server/priorSystemName.ts): an unstated version reads "No version (carried over)", and a row
+  // whose month-only dates come from PolicyStat is marked prior_system_hidden so the screen says "from the prior system".
+  const withVersionLabel = <T extends Record<string, any>>(rows: T[], hidePrior: boolean) =>
     rows.map((r) => ({
       ...r,
       current_version_label:
         r.current_version_number != null
-          ? versionLabel({ version_number: r.current_version_number, version_major: r.current_version_major, version_minor: r.current_version_minor })
+          ? versionLabel({ version_number: r.current_version_number, version_major: r.current_version_major, version_minor: r.current_version_minor }, hidePrior)
           : null,
+      ...priorHiddenMark(r.month_only_from, hidePrior),
     }));
   // Document numbers are unique among a lab's active (not archived) documents, compared case-insensitively.
   const docNumberTaken = (sqlite: any, labId: number, num: string, exceptId: number | null) =>
@@ -42740,6 +42753,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         .all(req.scope.labId) as any[];
       // month_only_from is on a PolicyStat document's row only, so every other document answers with the keys it always had.
       for (const r of rows) if (r.month_only_from == null) delete r.month_only_from;
+      // The lab's organization may hide a PolicyStat record's prior system name (server/priorSystemName.ts).
+      const hidePrior = priorSystemNameHidden(sqlite, req.scope.labId);
       // Sub-manuals: manual_path names the manual by its full path ("Parent › Child"); manual_name stays the leaf name.
       const manualPath = new Map(labManualTree(sqlite, req.scope.labId).map((m) => [m.id, m.path]));
       // System documents and addenda (server/policySharedDocuments.ts): what their own rows add, nothing for any other row.
@@ -42754,12 +42769,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           manual_path: r.manual_id != null ? manualPath.get(r.manual_id) ?? r.manual_name ?? null : null,
           my_prior_system: (() => {
             const p = req.dcStaff.employeeId != null ? priorSignatureStillCurrent(sqlite, req.scope.labId, r.id, req.dcStaff.employeeId, r.current_version_id) : null;
-            return p ? { system: p.source_system, version: p.source_version, signed_on: p.signed_on } : null;
+            return p ? { system: p.source_system, version: p.source_version, signed_on: p.signed_on, ...priorHiddenMark(p.source_system, hidePrior) } : null;
           })(),
           my_read_sign: r.doc_type && noSign.has(r.doc_type) ? "none"
             : req.dcStaff.employeeId != null && staffHasSignedCurrent(sqlite, req.scope.labId, r.id, r.current_version_id, req.dcStaff.employeeId, req.dcStaff.userId) ? "signed" : "to_sign",
         }));
-        return res.json({ documents: withVersionLabel(own.map((r) => withNoApprovalLine(r, true))) });
+        return res.json({ documents: withVersionLabel(own.map((r) => withNoApprovalLine(r, true)), hidePrior) });
       }
       // For the editor's list: who each approved document goes to, or nobody yet.
       const readSign = loadReadSignContext(sqlite, req.scope.labId);
@@ -42783,7 +42798,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           pending_total_steps: pending.totalSteps,
         };
       });
-      res.json({ documents: withVersionLabel(enriched.map((r) => withNoApprovalLine(r))) });
+      res.json({ documents: withVersionLabel(enriched.map((r) => withNoApprovalLine(r)), hidePrior) });
     }
   );
 
@@ -43004,15 +43019,17 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         )
         .all(id);
       // Editors and the approvers on its route may open its earlier versions (B13), so they are told where each stands. Nobody else is.
-      const standings = mayOpenEarlierVersions(sqlite, req.scope.labId, id, req.userId, hasModuleEditAccess) ? versionStandings(sqlite, row) : null;
+      const hidePrior = priorSystemNameHidden(sqlite, req.scope.labId);
+      const standings = mayOpenEarlierVersions(sqlite, req.scope.labId, id, req.userId, hasModuleEditAccess) ? versionStandings(sqlite, row, hidePrior) : null;
       res.json({
-        document: withVersionLabel(withManualTree(sqlite, req.scope.labId, [row]))[0],
+        document: withVersionLabel(withManualTree(sqlite, req.scope.labId, [row]), hidePrior)[0],
         // A limited Staff login reads the current version only.
         versions: (versions as any[]).filter((v) => !req.dcStaff || v.id === row.current_version_id).map(({ no_approval_at, no_approval_by_name, ...v }) => {
           // A clerical correction says so, what was fixed, which version it corrects and where it stands (B13 part 2).
-          const c = clericalInfo(sqlite, v.id);
+          const c = clericalInfo(sqlite, v.id, hidePrior);
           return {
-            ...v, version_label: versionLabel(v), ...standings?.get(v.id),
+            // The PolicyStat load's change summary names the prior system when the lab hides it (shared/policyCarriedOver.ts).
+            ...v, change_summary: shownChangeSummary(v.change_summary, hidePrior), version_label: versionLabel(v, hidePrior), ...standings?.get(v.id),
             ...(c ? { clerical: { of_version_id: c.of_version_id, of_version_label: c.of_version_label, note: c.note, status: c.status, line: clericalLine(c) } } : {}),
             // Made current with no approval because its type needs none in this lab (server/policyNoApproval.ts).
             ...(no_approval_at && !req.dcStaff ? { current_without_approval: { by_name: no_approval_by_name ?? null, day: dcMomentDay(no_approval_at), line: currentWithoutApprovalText(no_approval_by_name, usDate(dcMomentDay(no_approval_at))) } } : {}),
@@ -43020,7 +43037,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         }),
         ...(standings ? { can_open_versions: true } : {}),
         // History carried over from the lab's prior system, or null (server/veritadcBulkLoad.ts).
-        carried: carriedRecordFor(sqlite, id),
+        carried: carriedRecordFor(sqlite, id, hidePrior),
         // Where a system document came from, and its addenda (server/policySharedDocuments.ts). Nothing for any other document.
         ...sharedDetail(sqlite, req.scope.labId, row, !!req.dcStaff),
       });
@@ -43307,11 +43324,14 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         )
         .all(id) as any[];
 
+      // A PolicyStat record's details read "the prior system" when the lab's organization hides the name; the rows on file
+      // are unchanged (server/priorSystemName.ts shownAuditDetails).
+      const hidePrior = priorSystemNameHidden(sqlite, doc.lab_id);
       const events = [
         ...auditRows.map((r) => {
           let parsedDetails: any = null;
           if (r.details) {
-            try { parsedDetails = JSON.parse(r.details); } catch { parsedDetails = r.details; }
+            try { parsedDetails = shownAuditDetails(JSON.parse(r.details), hidePrior); } catch { parsedDetails = r.details; }
           }
           return {
             kind: "audit_log" as const,
@@ -43999,7 +44019,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       const pending = getCurrentPendingStep(sqlite, id);
       const isMajorRevision = isVersionMajorRevision(sqlite, doc.current_version_id);
       // A clerical correction waiting on its one step says what was fixed and which version it corrects (B13 part 2).
-      const clericalNow = clericalInfo(sqlite, doc.current_version_id);
+      const clericalNow = clericalInfo(sqlite, doc.current_version_id, priorSystemNameHidden(sqlite, req.scope.labId));
       const clerical = clericalNow && clericalNow.status === "pending"
         ? { note: clericalNow.note, of_version_id: clericalNow.of_version_id, of_version_label: clericalNow.of_version_label, line: clericalLine(clericalNow) }
         : null;
@@ -44322,7 +44342,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     const doc = sqlite.prepare("SELECT description FROM policy_documents WHERE id = ?").get(item.document_id) as any;
     // Its site addenda at their approved versions, each opened by its place below. Absent when there are none.
     const addenda = addendaOf(sqlite, req.staffPortalLabId, item.document_id, true).map((a) => ({ title: a.title, version: a.version_label }));
-    res.json({ ...item, description: doc?.description ?? null, version_label: versionLabel(version), file_format: version.file_format, file_hash: version.file_hash_sha256, ...(addenda.length ? { addenda } : {}) });
+    res.json({ ...item, description: doc?.description ?? null, version_label: versionLabel(version, priorSystemNameHidden(sqlite, req.staffPortalLabId)), file_format: version.file_format, file_hash: version.file_hash_sha256, ...(addenda.length ? { addenda } : {}) });
   });
 
   app.get("/api/staff-portal-session/approvals/:documentId/addenda/:n/render", staffPortalAuthMiddleware, staffApprovalItem, async (req: any, res) => {
@@ -44820,7 +44840,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       return addenda.length ? { ...d, addenda } : d;
     });
     // Sub-manuals: the inspector sees the lab's manual tree, each document under its manual's full path.
-    res.json({ lab, documents: withManualTree(sqlite, r.labId, withVersionLabel(shown), true) });
+    // A PolicyStat record reads "the prior system" when the lab's organization hides the name (server/priorSystemName.ts).
+    res.json({ lab, documents: withManualTree(sqlite, r.labId, withVersionLabel(shown, priorSystemNameHidden(sqlite, r.labId)), true) });
   });
 
   // GET /api/surveyor/:token/policies/:id/render — render approved policy
@@ -44897,6 +44918,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         WHERE sps.lab_id = ? AND sps.document_id = ?
         ORDER BY sps.signed_at DESC`
     ).all(labId, documentId) as any[];
+    // A signature on a PolicyStat import's 0.0 reads "No version (carried over)" when the lab hides the name (server/priorSystemName.ts).
+    const hidePrior = rows.length ? priorSystemNameHidden(sqlite, labId) : false;
     return rows.map((r) => {
       const nm = [r.last_name, r.first_name].filter(Boolean).join(", ");
       return {
@@ -44904,7 +44927,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         document_id: r.document_id,
         version_id: r.version_id,
         version_number: r.version_number,
-        version_label: versionLabel(r),
+        version_label: versionLabel(r, hidePrior),
         signed_at: r.signed_at,
         typed_signature: r.typed_signature,
         ip_address: r.ip_address,
@@ -44956,10 +44979,13 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
     // so a surveyor sees who actually read-and-signed, not just the approvers.
     const staffSignatures = staffPolicySignaturesForDoc(sqlite, doc.lab_id, id);
     // Read-and-sign from the prior system stays its own list, in the inspector's view too: those people didn't sign in VeritaAssure (Q207).
+    // A PolicyStat record reads "the prior system" when the lab's organization hides the name (server/priorSystemName.ts).
+    const hidePrior = priorSystemNameHidden(sqlite, doc.lab_id);
     const priorSignatures = priorSignaturesOfDocument(sqlite, doc.lab_id, id).map((p) => ({
-      id: p.id, name: p.source_name, credentials: p.source_credentials, version: p.source_version, signed_on: p.signed_on, system: p.source_system, how: priorHow(p.source_system),
+      id: p.id, name: p.source_name, credentials: p.source_credentials, version: p.source_version, signed_on: p.signed_on, system: p.source_system, how: priorHow(p.source_system, hidePrior),
+      ...priorHiddenMark(p.source_system, hidePrior),
     }));
-    res.json({ signoffs: rows, staffSignatures, priorSignatures, carried: carriedRecordFor(sqlite, id) });
+    res.json({ signoffs: rows, staffSignatures, priorSignatures, carried: carriedRecordFor(sqlite, id, hidePrior) });
   });
 
   // Bulk load from a prior system, and the carried-over history it leaves on each document (server/veritadcBulkLoad.ts).
@@ -45209,7 +45235,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
       // B30: the corrected version's plain text, so the signer can see what changed (server/policyVersionText.ts).
       await noteUploadedVersionText(sqlite, { labId: req.scope.labId, documentId: id, versionId, format, buffer: req.file.buffer });
       res.status(201).json({
-        version_id: versionId, version_number: nextVer, version_label: label, corrects_version_label: ofLabel,
+        // The audit row keeps the label as stored; the answer reads it as the lab does (server/priorSystemName.ts).
+        version_id: versionId, version_number: nextVer, version_label: label, corrects_version_label: shownVersionLabel(ofLabel, priorSystemNameHidden(sqlite, req.scope.labId)),
         status: "in_review", step_name: step.step_name, phiWarning: phiCheck?.message ?? null,
       });
     }
@@ -45305,7 +45332,7 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           ...d, id: d.document_id, assigned: mine.has(d.document_id),
           current_version_number: d.version_number, current_version_major: d.version_major, current_version_minor: d.version_minor,
         }));
-        return res.json({ results: withVersionLabel(withManualTree(sqlite, req.scope.labId, found)) });
+        return res.json({ results: withVersionLabel(withManualTree(sqlite, req.scope.labId, found), priorSystemNameHidden(sqlite, req.scope.labId)) });
       }
       const pattern = `%${q}%`;
       const rows = sqlite
@@ -46692,10 +46719,12 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
         .get(doc.lab_id) as any;
 
       const { generatePolicySignatureReportExcel } = await import("./policySignatureReport");
+      // A PolicyStat record reads "the prior system" when the lab's organization hides the name (server/priorSystemName.ts).
+      const hidePrior = priorSystemNameHidden(sqlite, doc.lab_id);
       const buf = await generatePolicySignatureReportExcel(
         {
           doc: { title: doc.title, policy_number: null, status: doc.status },
-          versionNumber: ver ? versionLabel(ver) : null, // major.minor (shared/policyVersion.ts)
+          versionNumber: ver ? versionLabel(ver, hidePrior) : null, // major.minor (shared/policyVersion.ts)
           versionHash: ver?.file_hash_sha256 ?? null,
           effectiveDate: effRow?.effective_date ?? null,
           signoffs,
@@ -46704,7 +46733,8 @@ It works for 10 minutes. If you did not try to sign in, change your password.`,
           roster: roster.people,
           rosterGroups: roster.groups,
           priorSignatures: priorSignaturesOfDocument(sqlite, doc.lab_id, id),
-          carried: carriedRecordFor(sqlite, id),
+          carried: carriedRecordFor(sqlite, id, hidePrior),
+          hidePriorName: hidePrior,
         },
         { labName: labRow?.lab_name || "Laboratory", cliaNumber: labRow?.clia_number || "Not on file" }
       );

@@ -272,6 +272,11 @@ def check_file(rel, fpath):
             arr = m.group(1)
             if '{' in arr:
                 continue  # object/display array, not an entitlement allowlist
+            # The 2027 price list's three suite keys (shared/pricing.ts SUITE_TIERS, #2094; "waived" is the Clinic tier's
+            # price key) are price-list keys, never a plan allowlist: no lab's plan is checked against them. Only that exact
+            # list, in that order, is let through, so every real allowlist still has to name 'clinic'.
+            if ' '.join(arr.split()) == '"waived", "community", "hospital"':
+                continue
             tier_hits = sum(t in arr for t in ('"community"', '"hospital"', '"large_hospital"', '"waived"'))
             if tier_hits >= 2 and '"clinic"' not in arr:
                 snippet = ' '.join(arr.split())[:80]

@@ -14,7 +14,11 @@
 // BUG-188 (2026-11-27): each staff signature says how it was made (name and password, the hospital's sign-in, or, before passwords
 // were asked, a typed name alone) and the start of the version hash it was made against: the server's own, or for one from before,
 // the one the browser sent (shared/staffReadSign.ts).
+//
+// The prior system's name (2026-12-30; server/priorSystemName.ts): hidePriorName is the lab's organization setting. With it, a
+// PolicyStat signature or carried-over record reads "the prior system" in every row and sentence; any other source reads as before.
 import { BEFORE_PASSWORDS, HASH_FROM_BROWSER, TYPED_NAME_ONLY, shortHash } from "../shared/staffReadSign";
+import { hidesPriorSystemName, shownPriorSystem } from "../shared/policyCarriedOver";
 import { aboutRowHeight } from "./excelAboutRow";
 
 export interface SignatureRosterRow {
@@ -42,6 +46,7 @@ export function buildSignatureReportRows(input: {
   staffSignatures: Array<{ signer_name?: string | null; signer_title?: string | null; signed_at?: string | null; how?: string | null; hash_from?: string | null; signed_document_hash?: string | null; signed_together?: number | null }>;
   // Signed in the prior system (server/policyPriorSignature.ts). Its own kind, so it never reads as a signature in VeritaAssure.
   priorSignatures?: Array<{ source_system: string; source_name: string; source_credentials?: string | null; source_version: string; signed_on: string; version_id?: number | null; staff_employee_id?: number | null }>;
+  hidePriorName?: boolean;
 }): SignatureRosterRow[] {
   const rows: SignatureRosterRow[] = [];
   for (const a of input.attestations || []) {
@@ -76,16 +81,19 @@ export function buildSignatureReportRows(input: {
   }
   for (const p of input.priorSignatures || []) {
     const whoNote = p.staff_employee_id == null ? " Not on the active roster." : "";
+    const hidden = hidesPriorSystemName(p.source_system, input.hidePriorName);
     rows.push({
       name: p.source_name,
       detail: p.source_credentials || "",
-      kind: `Carried over from ${p.source_system}`,
+      kind: `Carried over from ${shownPriorSystem(p.source_system, input.hidePriorName)}`,
       assignedAt: "",
       signedAt: ymd(p.signed_on),
       status: "Signed",
       how: "",
       hash: "",
-      note: `Signed version ${p.source_version} in ${p.source_system}, the prior system, not in VeritaAssure.${whoNote}`,
+      note: hidden
+        ? `Signed version ${p.source_version} in the prior system, not in VeritaAssure.${whoNote}`
+        : `Signed version ${p.source_version} in ${p.source_system}, the prior system, not in VeritaAssure.${whoNote}`,
     });
   }
   // Pending first (that is what a surveyor and a director chase), then signed,
@@ -126,6 +134,8 @@ export async function generatePolicySignatureReportExcel(
     rosterGroups?: Array<{ name: string; total: number; signed: number; assigned: boolean }>;
     // History carried over from the lab's prior system (server/veritadcBulkLoad.ts), when there is any.
     carried?: { source_system: string; source_version: string | null; effective_date: string | null; last_approval_or_review: string | null; is_current_version: boolean } | null;
+    // The lab's organization hides a PolicyStat record's prior system name (server/priorSystemName.ts).
+    hidePriorName?: boolean;
   },
   identity: { labName: string; cliaNumber: string },
 ): Promise<Buffer> {
@@ -175,7 +185,7 @@ export async function generatePolicySignatureReportExcel(
   body(`This report is the combined signature record for a single policy: ${data.doc.title}${data.doc.policy_number ? ` (${data.doc.policy_number})` : ""}. It shows the director or designee approval and the full roster of everyone assigned to attest, who has signed, who is still pending, and the bench staff who read and signed at the kiosk. It is a point-in-time proof a surveyor can review in one place.`);
   blank();
   section("How to read it");
-  if (data.priorSignatures?.length) body(`Some signatures on this report were made in ${data.priorSignatures[0].source_system}, the lab's prior system, before it moved to VeritaAssure. They are marked Carried over, with the date and version from that system's report. There is no typed name or file hash behind them here.`);
+  if (data.priorSignatures?.length) body(`Some signatures on this report were made in ${hidesPriorSystemName(data.priorSignatures[0].source_system, data.hidePriorName) ? "the lab's prior system" : `${data.priorSignatures[0].source_system}, the lab's prior system`}, before it moved to VeritaAssure. They are marked Carried over, with the date and version from that system's report. There is no typed name or file hash behind them here.`);
   body("How signed says how each staff signature was made: name and password, the hospital's sign-in, or, for one made before passwords were asked, a typed name alone. Those stay signed. Version hash is the start of the document's fingerprint the signature was made against: the server's own, or for one made before, the one the browser sent.");
   body("The Director Approval block lists each approval sign-off on the current version. The Signature Roster lists every assigned writer attestation and every staff signature, pending first so open items are obvious. 'Signed an earlier version' flags a signature captured before the current version, which usually needs a fresh attestation. The Everyone on the Roster sheet lists every active person on the VeritaStaff roster, including people nobody assigned this document to, with the date each one signed the current version or a plain Not signed, whether they are assigned it, and their lab groups. The By Group sheet shows how many in each group have signed.");
   blank();
@@ -202,7 +212,7 @@ export async function generatePolicySignatureReportExcel(
   sheet.getColumn(4).width = 14; sheet.getColumn(5).width = 14; sheet.getColumn(6).width = 12; sheet.getColumn(7).width = 34;
   sheet.getColumn(8).width = 18; sheet.getColumn(9).width = 26;
 
-  const rows = buildSignatureReportRows({ attestations: data.attestations, staffSignatures: data.staffSignatures, priorSignatures: data.priorSignatures });
+  const rows = buildSignatureReportRows({ attestations: data.attestations, staffSignatures: data.staffSignatures, priorSignatures: data.priorSignatures, hidePriorName: data.hidePriorName });
   const sum = signatureReportSummary(rows);
 
   const label = (row: number, k: string, v: string) => {
@@ -233,7 +243,8 @@ export async function generatePolicySignatureReportExcel(
     const c = data.carried;
     const when = [c.effective_date ? `effective ${ymd(c.effective_date)}` : "", c.last_approval_or_review ? `last approval or review ${ymd(c.last_approval_or_review)}` : ""].filter(Boolean).join(", ");
     const what = c.source_version ? `Version ${c.source_version}` : "This document";
-    sheet.getCell(`A${rr}`).value = `${what} was approved and reviewed in ${c.source_system}, the prior system, not in VeritaAssure®${when ? ` (${when})` : ""}. The signature face page on this document's VeritaDC™ record shows who signed and when.`;
+    const where = hidesPriorSystemName(c.source_system, data.hidePriorName) ? "the prior system" : `${c.source_system}, the prior system`;
+    sheet.getCell(`A${rr}`).value = `${what} was approved and reviewed in ${where}, not in VeritaAssure®${when ? ` (${when})` : ""}. The signature face page on this document's VeritaDC™ record shows who signed and when.`;
     sheet.getCell(`A${rr}`).font = { name: "Calibri", italic: true, color: { argb: ink } };
     sheet.getCell(`A${rr}`).alignment = { wrapText: true, vertical: "top" };
     sheet.mergeCells(`A${rr}:I${rr}`);
