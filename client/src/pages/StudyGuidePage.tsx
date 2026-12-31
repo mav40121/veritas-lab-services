@@ -51,47 +51,47 @@ const REFS = {
   },
   clsiEP6: {
     label: "CLSI EP06 - Evaluation of Linearity",
-    url: "https://clsi.org/standards/products/method-evaluation/documents/ep06/",
+    url: "https://clsi.org/shop/standards/ep06/",
     source: "CLSI",
   },
   clsiEP9: {
     label: "CLSI EP09 - Measurement Procedure Comparison (Method Comparison)",
-    url: "https://clsi.org/standards/products/method-evaluation/documents/ep09/",
+    url: "https://clsi.org/shop/standards/ep09/",
     source: "CLSI",
   },
   clsiEP10: {
     label: "CLSI EP10-A3 - Preliminary Evaluation of Quantitative Clinical Laboratory Measurement Procedures (Carryover)",
-    url: "https://clsi.org/standards/products/method-evaluation/documents/ep10/",
+    url: "https://clsi.org/shop/standards/ep10/",
     source: "CLSI",
   },
   clsiEP15: {
     label: "CLSI EP15-A3 - User Verification of Precision and Estimation of Bias",
-    url: "https://clsi.org/standards/products/method-evaluation/documents/ep15/",
+    url: "https://clsi.org/shop/standards/ep15/",
     source: "CLSI",
   },
   clsiEP17: {
     label: "CLSI EP17-A2 - Evaluation of Detection Capability for Clinical Laboratory Measurement Procedures",
-    url: "https://clsi.org/standards/products/method-evaluation/documents/ep17/",
+    url: "https://clsi.org/shop/standards/ep17/",
     source: "CLSI",
   },
   clsiEP26: {
     label: "CLSI EP26 - User Evaluation of Acceptability of a Reagent Lot Change",
-    url: "https://clsi.org/standards/products/method-evaluation/documents/ep26/",
+    url: "https://clsi.org/shop/standards/ep26/",
     source: "CLSI",
   },
   clsiC24: {
     label: "CLSI C24-Ed4 - Statistical Quality Control for Quantitative Measurement Procedures: Principles and Definitions",
-    url: "https://clsi.org/standards/products/quality-management/documents/c24/",
+    url: "https://clsi.org/shop/standards/c24/",
     source: "CLSI",
   },
   clsiEP28: {
     label: "CLSI EP28-A3c - Defining, Establishing, and Verifying Reference Intervals in the Clinical Laboratory",
-    url: "https://clsi.org/standards/products/method-evaluation/documents/ep28/",
+    url: "https://clsi.org/shop/standards/ep28/",
     source: "CLSI",
   },
   clsiH20: {
     label: "CLSI H20 - Reference Leukocyte (WBC) Differential Count and Evaluation of Instrumental Methods",
-    url: "https://clsi.org/standards/products/hematology/documents/h20/",
+    url: "https://clsi.org/shop/standards/h20/",
     source: "CLSI",
   },
   rumke1958: {

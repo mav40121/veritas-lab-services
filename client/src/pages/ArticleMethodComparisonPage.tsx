@@ -184,7 +184,7 @@ return (
           <div className="mt-10 pt-6 border-t border-border">
             <div className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3">References</div>
             <ol className="space-y-1.5 text-xs text-muted-foreground list-decimal list-inside">
-              <li>CLSI EP09c. (2018). Measurement Procedure Comparison and Bias Estimation Using Patient Samples. <a href="https://clsi.org/standards/products/method-evaluation/documents/ep09/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">clsi.org</a></li>
+              <li>CLSI EP09c. (2018). Measurement Procedure Comparison and Bias Estimation Using Patient Samples. <a href="https://clsi.org/shop/standards/ep09/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">clsi.org</a></li>
               <li>College of American Pathologists. COM.04250, COM.04300 - Comparability of Instruments and Methods. CAP Accreditation Checklists.</li>
               <li>Code of Federal Regulations. (2024). Title 42, Part 493: Laboratory Requirements. <a href="https://www.ecfr.gov/current/title-42/chapter-IV/subchapter-G/part-493" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">ecfr.gov</a></li>
             </ol>

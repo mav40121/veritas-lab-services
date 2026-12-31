@@ -22,16 +22,9 @@ const SECTIONS: Section[] = [
     resources: [
       {
         title: "CLSI EP28-A3c: Defining, Establishing, and Verifying Reference Intervals in the Clinical Laboratory",
-        url: "https://clsi.org/standards/products/method-evaluation/documents/ep28/",
+        url: "https://clsi.org/shop/standards/ep28/",
         description:
           "The primary CLSI standard for reference interval establishment. Defines the statistical approach, minimum sample sizes, and transfer/verification methodologies. Required reading for any lab establishing or adopting reference intervals.",
-        publisher: "Clinical and Laboratory Standards Institute (CLSI)",
-      },
-      {
-        title: "CLSI EP28-A3c: How to Define and Determine Reference Intervals in the Clinical Laboratory",
-        url: "https://clsi.org/standards/products/clinical-chemistry-and-toxicology/documents/c28/",
-        description:
-          "Companion document to EP28. Covers the analytical and pre-analytical considerations for reference interval studies, including partitioning by age, sex, and sample type.",
         publisher: "Clinical and Laboratory Standards Institute (CLSI)",
       },
     ],
@@ -70,8 +63,8 @@ const SECTIONS: Section[] = [
       "AMR must be verified per CLIA 42 CFR 493.1253(b)(1) for each instrument before reporting patient results. These resources define the methodology and regulatory basis.",
     resources: [
       {
-        title: "CLSI EP6-A: Evaluation of the Linearity of Quantitative Measurement Procedures",
-        url: "https://clsi.org/standards/products/method-evaluation/documents/ep6/",
+        title: "CLSI EP06: Evaluation of Linearity of Quantitative Measurement Procedures",
+        url: "https://clsi.org/shop/standards/ep06/",
         description:
           "Defines the statistical approach for verifying AMR and linearity. This is the standard referenced by CMS and accreditation bodies for linearity/AMR verification studies.",
         publisher: "Clinical and Laboratory Standards Institute (CLSI)",
