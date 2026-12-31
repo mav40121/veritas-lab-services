@@ -63,21 +63,32 @@ export function shownChangeSummary<T extends string | null | undefined>(summary:
 }
 
 // ── Text stored with a PolicyStat record's load, as shown (REQ-209, 2026-12-31) ──
-// The load stored words that name PolicyStat: loaded_by ("Veritas Lab Services (PolicyStat export load)"), the batch label, the
-// load's change summary and its audit rows (the correction's corrected_by too). With the name hidden they read, when shown:
-// "PolicyStat export load" as "prior system export load", the stored unstated version label as "No version (carried over)", and
-// any other "PolicyStat" or "Policy Stat", in any case, as "the prior system". Only for a PolicyStat record in a lab that hides
-// the name (hidesPriorSystemName); every other record and lab reads the text as stored. Nothing stored changes.
+// The load stored words that name PolicyStat: loaded_by ("Veritas Lab Services (PolicyStat export load)"), the batch label
+// ("policystat-<lab>-<date>"), the load's change summary and its audit rows (source_kind "policystat", the correction's
+// corrected_by "Veritas Lab Services (PolicyStat load correction)"). With the name hidden they read, when shown, in this order:
+//   1. the stored unstated version label reads "No version (carried over)";
+//   2. a token starting "PolicyStat-" (any case; the batch) starts "prior-system-": "prior-system-<lab>-<date>";
+//   3. a text that is only the token "policystat" (lower case, as source_kind stores it) reads "prior-system";
+//   4. "PolicyStat" before "load" or "export load" reads "prior system", with no "the": "prior system export load",
+//      "prior system load correction";
+//   5. any other "PolicyStat" or "Policy Stat", in any case, reads "the prior system" (the name "PolicyStat" alone included).
+// Only for a PolicyStat record in a lab that hides the name (hidesPriorSystemName); every other record and lab reads the text as
+// stored. Nothing stored changes.
 export const PRIOR_SYSTEM_EXPORT_LOAD_WORDS = "prior system export load";
-const EXPORT_LOAD_WORDS = /policy\s?stat\s+export\s+load/gi;
+export const PRIOR_SYSTEM_TOKEN = "prior-system";
+const TOKEN_PREFIX = /\bpolicystat-/gi;
+const BARE_TOKEN = /^policystat$/;
+const BEFORE_LOAD = /policy\s?stat(?=\s+(?:export\s+)?load\b)/gi;
 const POLICYSTAT_WORD = /policy\s?stat/gi;
 
 /** One stored text of a PolicyStat record's load as a reader sees it (the rule above); anything but a string comes back as it is. */
 export function shownPriorText<T>(text: T, sourceSystem: string | null | undefined, hidePriorName: boolean | null | undefined): T | string {
   if (typeof text !== "string" || !hidesPriorSystemName(sourceSystem, hidePriorName)) return text;
+  if (BARE_TOKEN.test(text)) return PRIOR_SYSTEM_TOKEN;
   return text
     .split(UNSTATED_VERSION_LABEL).join(UNSTATED_VERSION_LABEL_CARRIED)
-    .replace(EXPORT_LOAD_WORDS, PRIOR_SYSTEM_EXPORT_LOAD_WORDS)
+    .replace(TOKEN_PREFIX, `${PRIOR_SYSTEM_TOKEN}-`)
+    .replace(BEFORE_LOAD, "prior system")
     .replace(POLICYSTAT_WORD, PRIOR_SYSTEM_WORDS);
 }
 

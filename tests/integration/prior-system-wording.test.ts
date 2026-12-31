@@ -78,7 +78,7 @@ async function main() {
   const LOADED_BY = "Veritas Lab Services (PolicyStat export load)";
   const LOADED_BY_HIDDEN = "Veritas Lab Services (prior system export load)";
   const CORRECTED_BY = "Veritas Lab Services (PolicyStat load correction)";
-  const CORRECTED_BY_HIDDEN = "Veritas Lab Services (the prior system load correction)";
+  const CORRECTED_BY_HIDDEN = "Veritas Lab Services (prior system load correction)";
   const NAMES_IT = /policy\s?stat/i;
   const one = (sql: string, ...a: any[]) => sqlite.prepare(sql).get(...a) as any;
   const run = (sql: string, ...a: any[]) => sqlite.prepare(sql).run(...a);
@@ -240,7 +240,7 @@ async function main() {
     const rowOf = (t: any[], action: string) => t.find((e: any) => e.action === action)?.details ?? null;
     const { source_system: _stored, ...carriedRest } = detail.carried || {};
     return {
-      batch: batchOf(L.labId), batchHidden: `the prior system-${L.labId}-${stamp}`,
+      batch: batchOf(L.labId), batchHidden: `prior-system-${L.labId}-${stamp}`,
       loadedBy: detail.carried?.loaded_by, carriedOtherText: JSON.stringify(carriedRest),
       trailLoad: rowOf(trail, "carried_over"), trailCorrected: rowOf(trail, "carried_corrected"), trailAll: JSON.stringify(trail),
       mlLoadedBy: mlDetail?.carried?.loaded_by, mlTrailLoad: rowOf(mlTrail, "carried_over"),
@@ -314,7 +314,7 @@ async function main() {
     // The load's stored text (REQ-209, 2026-12-31), worded by the one rule (shared/policyCarriedOver.ts shownPriorText).
     check(`${tag} carried-over panel: loaded_by reads "${LOADED_BY_HIDDEN}"`, s.loadedBy === LOADED_BY_HIDDEN, String(s.loadedBy));
     check(`${tag} carried-over record: no PolicyStat in any shown text (source_system is the stored value the screen words)`, !NAMES_IT.test(s.carriedOtherText), s.carriedOtherText.match(/.{0,60}policy\s?stat.{0,60}/i)?.[0] ?? "");
-    check(`${tag} audit trail, the load's row: loaded_by, source_system, batch and source_kind read the prior system`, s.trailLoad?.loaded_by === LOADED_BY_HIDDEN && s.trailLoad?.source_system === "the prior system" && s.trailLoad?.batch === s.batchHidden && s.trailLoad?.source_kind === "the prior system" && !NAMES_IT.test(JSON.stringify(s.trailLoad)), JSON.stringify(s.trailLoad));
+    check(`${tag} audit trail, the load's row: loaded_by "${LOADED_BY_HIDDEN}", source_system "the prior system", batch "prior-system-<lab>-<n>", source_kind "prior-system"`, s.trailLoad?.loaded_by === LOADED_BY_HIDDEN && s.trailLoad?.source_system === "the prior system" && s.trailLoad?.batch === s.batchHidden && s.trailLoad?.source_kind === "prior-system" && !NAMES_IT.test(JSON.stringify(s.trailLoad)), JSON.stringify(s.trailLoad));
     check(`${tag} audit trail, the correction's row: corrected_by "${CORRECTED_BY_HIDDEN}", the batch worded, the counts kept`, s.trailCorrected?.corrected_by === CORRECTED_BY_HIDDEN && s.trailCorrected?.batch === s.batchHidden && s.trailCorrected?.after?.approval_rows === 3 && !NAMES_IT.test(JSON.stringify(s.trailCorrected)), JSON.stringify(s.trailCorrected));
     check(`${tag} audit trail: no PolicyStat anywhere in the document's whole trail`, !NAMES_IT.test(s.trailAll), s.trailAll.match(/.{0,80}policy\s?stat.{0,80}/i)?.[0] ?? "");
     check(`${tag} inspector link: the carried-over record's loaded_by reads "${LOADED_BY_HIDDEN}"`, s.surveyLoadedBy === LOADED_BY_HIDDEN, String(s.surveyLoadedBy));

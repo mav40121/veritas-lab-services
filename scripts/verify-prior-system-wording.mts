@@ -8,7 +8,7 @@
 
 import {
   carriedOverNotice, hidesPriorSystemName, isPolicyStatSource, monthOnlyDate, monthOnlyWords, POLICYSTAT_LOAD_SUMMARY, PRIOR_SYSTEM_EXPORT_LOAD_WORDS,
-  PRIOR_SYSTEM_WORDS, shownChangeSummary, shownPriorSystem, shownPriorText, shownPriorValue,
+  PRIOR_SYSTEM_TOKEN, PRIOR_SYSTEM_WORDS, shownChangeSummary, shownPriorSystem, shownPriorText, shownPriorValue,
 } from "../shared/policyCarriedOver";
 import {
   isUnstatedVersion, isUnstatedVersionLabel, nextVersionParts, shownVersionLabel, UNSTATED_VERSION_LABEL, UNSTATED_VERSION_LABEL_CARRIED, versionLabel, vLabel,
@@ -102,8 +102,16 @@ eq("7a. on: loaded_by reads \"Veritas Lab Services (prior system export load)\""
 eq("7b. off: loaded_by as stored", shownPriorText(LOADED_BY, "PolicyStat", false), LOADED_BY);
 eq("7c. setting NULL or not given: as stored", JSON.stringify([shownPriorText(LOADED_BY, "PolicyStat", null), shownPriorText(LOADED_BY, "PolicyStat", undefined)]), JSON.stringify([LOADED_BY, LOADED_BY]));
 eq("7d. on, a MediaLab record: as stored, even when its text names PolicyStat", shownPriorText(LOADED_BY, "MediaLab", true), LOADED_BY);
-eq("7e. on: any other PolicyStat reads \"the prior system\" (the correction's corrected_by)", shownPriorText(CORRECTED_BY, "PolicyStat", true), "Veritas Lab Services (the prior system load correction)");
-eq("7f. on: the batch label, any case", shownPriorText(BATCH, "PolicyStat", true), "the prior system-900-2027-01-02");
+const CORRECTED_BY_HIDDEN = "Veritas Lab Services (prior system load correction)";
+const BATCH_HIDDEN = "prior-system-900-2027-01-02";
+eq("7e. on: PolicyStat before \"load\" reads \"prior system\", no \"the\" (the correction's corrected_by)", shownPriorText(CORRECTED_BY, "PolicyStat", true), CORRECTED_BY_HIDDEN);
+eq("7f. on: the batch label's \"policystat-\" token reads \"prior-system-\"", shownPriorText(BATCH, "PolicyStat", true), BATCH_HIDDEN);
+eq("7f2. on: the token in capitals, and inside a longer text", shownPriorText("PolicyStat-101-2026-12-28; batch policystat-7-x", "PolicyStat", true), "prior-system-101-2026-12-28; batch prior-system-7-x");
+eq("7f3. on: source_kind's bare token \"policystat\" reads \"prior-system\"", shownPriorText("policystat", "PolicyStat", true), PRIOR_SYSTEM_TOKEN);
+eq("7f4. on: the name \"PolicyStat\" alone is the name, not a token: \"the prior system\"", shownPriorText("PolicyStat", "PolicyStat", true), PRIOR_SYSTEM_WORDS);
+eq("7f5. on: any \"PolicyStat load\", with or without a space in the name: \"prior system load\"", shownPriorText("PolicyStat load; Policy Stat load notes; POLICYSTAT LOAD", "PolicyStat", true), "prior system load; prior system load notes; prior system LOAD");
+eq("7f6. on: PolicyStat before another word still reads \"the prior system\"", shownPriorText("Approved in PolicyStat; PolicyStat loader", "PolicyStat", true), "Approved in the prior system; the prior system loader");
+eq("7f7. off: every one of those as stored", shownPriorText("PolicyStat-101-2026-12-28 policystat PolicyStat load", "PolicyStat", false), "PolicyStat-101-2026-12-28 policystat PolicyStat load");
 eq("7g. on: \"Policy Stat\" with a space, and capitals", shownPriorText("Policy Stat export load; POLICYSTAT; Policy stat", " policystat ", true), "prior system export load; the prior system; the prior system");
 eq("7h. on: the stored unstated label reads \"No version (carried over)\", never \"(the prior system import)\"", shownPriorText(`Corrects ${UNSTATED_VERSION_LABEL}`, "PolicyStat", true), `Corrects ${UNSTATED_VERSION_LABEL_CARRIED}`);
 eq("7i. on: the load's change summary reads as shownChangeSummary does", shownPriorText(POLICYSTAT_LOAD_SUMMARY, "PolicyStat", true), shownChangeSummary(POLICYSTAT_LOAD_SUMMARY, true));
@@ -114,7 +122,7 @@ eq("7l. worded twice reads the same as once", twice, "Veritas Lab Services (prio
 const stored = { loaded_by: LOADED_BY, source_system: "PolicyStat", source_version: null, batch: BATCH, source_kind: "policystat", file_size_bytes: 1234, signatures_in_document: true, nested: { before: { title: "Made-up Title" }, list: ["policystat", 2] } };
 const storedCopy = JSON.stringify(stored);
 const shownValue = shownPriorValue(stored, "PolicyStat", true) as any;
-check("7m. shownPriorValue on: every text worded, keys and numbers kept, nested lists too", shownValue.loaded_by === "Veritas Lab Services (prior system export load)" && shownValue.source_system === PRIOR_SYSTEM_WORDS && shownValue.batch === "the prior system-900-2027-01-02" && shownValue.source_kind === PRIOR_SYSTEM_WORDS && shownValue.file_size_bytes === 1234 && shownValue.signatures_in_document === true && shownValue.source_version === null && shownValue.nested.list[0] === PRIOR_SYSTEM_WORDS && shownValue.nested.list[1] === 2 && JSON.stringify(Object.keys(shownValue)) === JSON.stringify(Object.keys(stored)), JSON.stringify(shownValue));
+check("7m. shownPriorValue on: every text worded, keys and numbers kept, nested lists too", shownValue.loaded_by === "Veritas Lab Services (prior system export load)" && shownValue.source_system === PRIOR_SYSTEM_WORDS && shownValue.batch === BATCH_HIDDEN && shownValue.source_kind === PRIOR_SYSTEM_TOKEN && shownValue.file_size_bytes === 1234 && shownValue.signatures_in_document === true && shownValue.source_version === null && shownValue.nested.list[0] === PRIOR_SYSTEM_TOKEN && shownValue.nested.list[1] === 2 && JSON.stringify(Object.keys(shownValue)) === JSON.stringify(Object.keys(stored)), JSON.stringify(shownValue));
 check("7n. shownPriorValue: the stored value is never changed, and an untouched branch is the same object", JSON.stringify(stored) === storedCopy && shownValue.nested.before === stored.nested.before);
 check("7o. shownPriorValue off, and on for a MediaLab record: the same object back", shownPriorValue(stored, "PolicyStat", false) === stored && shownPriorValue(stored, "MediaLab", true) === stored);
 check("7p. shownPriorValue on, nothing to word: the same object back", (() => { const v = { a: "Made Up", b: [1, "x"] }; return shownPriorValue(v, "PolicyStat", true) === v; })());
@@ -122,11 +130,11 @@ check("7q. on: no PolicyStat left anywhere in the worded value", !/policy\s?stat
 // The audit trail (server/priorSystemName.ts shownAuditDetails with the document's source and the row's action).
 const loadRow = { loaded_by: LOADED_BY, source_system: "PolicyStat", source_version: null, batch: BATCH, source_kind: "policystat" };
 const loadShown = shownAuditDetails(loadRow, true, { sourceSystem: "PolicyStat", action: "carried_over" }) as any;
-check("7r. trail on, the load's carried_over row: loaded_by, source_system, batch, source_kind worded", loadShown.loaded_by === "Veritas Lab Services (prior system export load)" && loadShown.source_system === PRIOR_SYSTEM_WORDS && loadShown.batch === "the prior system-900-2027-01-02" && loadShown.source_kind === PRIOR_SYSTEM_WORDS && !/policy\s?stat/i.test(JSON.stringify(loadShown)), JSON.stringify(loadShown));
+check("7r. trail on, the load's carried_over row: loaded_by, source_system, batch, source_kind worded", loadShown.loaded_by === "Veritas Lab Services (prior system export load)" && loadShown.source_system === PRIOR_SYSTEM_WORDS && loadShown.batch === BATCH_HIDDEN && loadShown.source_kind === PRIOR_SYSTEM_TOKEN && !/policy\s?stat/i.test(JSON.stringify(loadShown)), JSON.stringify(loadShown));
 const corrShown = shownAuditDetails({ corrected_by: CORRECTED_BY, go: "made-up go", batch: BATCH, before: { approval_rows: 2 }, after: { approval_rows: 3 } }, true, { sourceSystem: "PolicyStat", action: "carried_corrected" }) as any;
-check("7s. trail on, the correction's row: corrected_by and batch worded, counts kept", corrShown.corrected_by === "Veritas Lab Services (the prior system load correction)" && corrShown.batch === "the prior system-900-2027-01-02" && corrShown.after.approval_rows === 3, JSON.stringify(corrShown));
+check("7s. trail on, the correction's row: corrected_by and batch worded, counts kept", corrShown.corrected_by === CORRECTED_BY_HIDDEN && corrShown.batch === BATCH_HIDDEN && corrShown.after.approval_rows === 3, JSON.stringify(corrShown));
 const sigShown = shownAuditDetails({ loaded_by: LOADED_BY, source_system: "PolicyStat", rows: 4, batch: BATCH, emails_sent: 0 }, true, { sourceSystem: "PolicyStat", action: "prior_signatures_carried_over" }) as any;
-check("7t. trail on, a prior-signature load row: worded", sigShown.loaded_by === "Veritas Lab Services (prior system export load)" && sigShown.batch === "the prior system-900-2027-01-02" && sigShown.rows === 4, JSON.stringify(sigShown));
+check("7t. trail on, a prior-signature load row: worded", sigShown.loaded_by === "Veritas Lab Services (prior system export load)" && sigShown.batch === BATCH_HIDDEN && sigShown.rows === 4, JSON.stringify(sigShown));
 check("7u. trail off: the load row is the same object, as stored", shownAuditDetails(loadRow, false, { sourceSystem: "PolicyStat", action: "carried_over" }) === loadRow);
 const mlRowShown = shownAuditDetails({ loaded_by: LOADED_BY, source_system: "MediaLab", batch: BATCH }, true, { sourceSystem: "MediaLab", action: "carried_over" }) as any;
 check("7v. trail on, a MediaLab record's load row: as stored", mlRowShown.loaded_by === LOADED_BY && mlRowShown.batch === BATCH && mlRowShown.source_system === "MediaLab", JSON.stringify(mlRowShown));

@@ -73,7 +73,9 @@ const offending = (text) => {
 const LOADED_BY = "Veritas Lab Services (PolicyStat export load)";
 const CORRECTED_BY = "Veritas Lab Services (PolicyStat load correction)";
 const LOADED_BY_SHOWN = HIDDEN ? "Veritas Lab Services (prior system export load)" : LOADED_BY;
-const CORRECTED_BY_SHOWN = HIDDEN ? "Veritas Lab Services (the prior system load correction)" : CORRECTED_BY;
+const CORRECTED_BY_SHOWN = HIDDEN ? "Veritas Lab Services (prior system load correction)" : CORRECTED_BY;
+// The batch label's token: "policystat-<lab>-..." as stored, "prior-system-<lab>-..." when hidden.
+const BATCH_TOKEN = HIDDEN ? "prior-system" : "policystat";
 
 let TOKEN = process.env.TOKEN, LAB_ID = Number(process.env.LAB_ID), DOC_ID = Number(process.env.DOC_ID), SURVEYOR = process.env.SURVEYOR_TOKEN || null;
 let mlTitle = null;
@@ -212,6 +214,8 @@ try {
       check(`W6b. the load's row shows "loaded_by: ${LOADED_BY_SHOWN}"`, trailText.includes(`loaded_by: ${LOADED_BY_SHOWN}`), JSON.stringify(loadEvent));
       check(`W6c. the correction's row shows "corrected_by: ${CORRECTED_BY_SHOWN}"`, trailText.includes(`corrected_by: ${CORRECTED_BY_SHOWN}`), offending(trailText));
       check(`W6d. the load's row shows source_system ${HIDDEN ? "the prior system" : "PolicyStat"}`, trailText.includes(`source_system: ${HIDDEN ? "the prior system" : "PolicyStat"}`), JSON.stringify(loadEvent));
+      const batchShown = `batch: ${BATCH_TOKEN}-${LAB_ID}-made-up-ui`;
+      check(`W6e. the correction's row shows "${batchShown}"`, trailText.replace(/\s+/g, " ").includes(batchShown), offending(trailText));
     } else if (HIDDEN && loadEvent) check("W6b. the load's row shows loaded_by without PolicyStat", !NAMES_IT.test(loadEvent), JSON.stringify(loadEvent));
     else skip("W6b. the load's row", HIDDEN ? "no loaded_by line in this document's trail" : "production, shown state: whatever the load stored");
     await page.waitForTimeout(600); // the dialog's opening animation, so the screenshot shows it settled

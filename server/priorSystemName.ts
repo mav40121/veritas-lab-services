@@ -11,8 +11,10 @@
 // priorSystemNameHidden is the one reader. The client never sends the setting: each response that carries a PolicyStat record's
 // name marks the record with prior_system_hidden (priorHiddenMark), and version labels and server-made sentences arrive already
 // worded. Text the load stored on a PolicyStat record (loaded_by, the load's audit rows) is worded at read by the one rule,
-// shared/policyCarriedOver.ts shownPriorText ("PolicyStat export load" reads "prior system export load", any other "PolicyStat"
-// reads "the prior system"); the stored text is never changed. There is no customer-facing switch: Veritas sets it through the admin route below (header x-admin-secret only), a dry
+// shared/policyCarriedOver.ts shownPriorText ("PolicyStat export load" reads "prior system export load", "PolicyStat load
+// correction" "prior system load correction", the batch "policystat-<lab>-<date>" "prior-system-<lab>-<date>", source_kind
+// "policystat" "prior-system", any other "PolicyStat" "the prior system"); the stored text is never changed.
+// There is no customer-facing switch: Veritas sets it through the admin route below (header x-admin-secret only), a dry
 // run unless dryRun is false, one audit row (user 0) on a real change, answering ids and counts only.
 // No module-level import of ./audit (it opens the database): the readers here are imported by small helpers and receipts.
 import { hidesPriorSystemName, shownPriorSystem, shownPriorValue } from "../shared/policyCarriedOver";
@@ -55,7 +57,7 @@ export const LOAD_AUDIT_ACTIONS: readonly string[] = ["carried_over", "carried_c
  * An audit row's details as a screen shows them (the document's audit trail): with the name hidden, a PolicyStat source_system
  * reads "the prior system" and a stored "No version (PolicyStat import)" reads "No version (carried over)"; on a PolicyStat
  * record (record.sourceSystem, the document's carried-over source), a load row's every text reads by shownPriorText
- * ("Veritas Lab Services (prior system export load)"). The row on file is never changed; any other details come back as they are.
+ * ("Veritas Lab Services (prior system export load)", batch "prior-system-<lab>-<date>"). The row on file is never changed; any other details come back as they are.
  */
 export function shownAuditDetails(details: unknown, hide: boolean, record: { sourceSystem?: string | null; action?: string | null } = {}): unknown {
   if (!hide || !details || typeof details !== "object" || Array.isArray(details)) return details;
