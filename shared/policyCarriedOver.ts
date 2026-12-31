@@ -5,7 +5,7 @@
 // and the screens: what a carried-over record must hold, how a raw file-name title is cleaned, and how review reminders
 // treat a document that arrived already past due. Receipt: scripts/verify-veritadc-carried-over.mts.
 
-import { cleanDocNumber } from "./policyVersion";
+import { cleanDocNumber, UNSTATED_VERSION_LABEL, UNSTATED_VERSION_LABEL_CARRIED } from "./policyVersion";
 
 /**
  * The words the record shows wherever carried-over history appears. Never implies anyone signed in VeritaAssure. A PolicyStat
@@ -59,7 +59,52 @@ export const POLICYSTAT_LOAD_SUMMARY = `Carried over from ${POLICYSTAT_SOURCE}, 
 
 /** A version's change summary as shown: the PolicyStat load's own summary names the prior system when hidden; any other as stored. */
 export function shownChangeSummary<T extends string | null | undefined>(summary: T, hidePriorName?: boolean | null): T | string {
-  return hidePriorName && summary === POLICYSTAT_LOAD_SUMMARY ? `Carried over from ${PRIOR_SYSTEM_WORDS}, which gives no version number` : summary;
+  return hidePriorName && summary === POLICYSTAT_LOAD_SUMMARY ? shownPriorText(summary, POLICYSTAT_SOURCE, true) : summary;
+}
+
+// ── Text stored with a PolicyStat record's load, as shown (REQ-209, 2026-12-31) ──
+// The load stored words that name PolicyStat: loaded_by ("Veritas Lab Services (PolicyStat export load)"), the batch label, the
+// load's change summary and its audit rows (the correction's corrected_by too). With the name hidden they read, when shown:
+// "PolicyStat export load" as "prior system export load", the stored unstated version label as "No version (carried over)", and
+// any other "PolicyStat" or "Policy Stat", in any case, as "the prior system". Only for a PolicyStat record in a lab that hides
+// the name (hidesPriorSystemName); every other record and lab reads the text as stored. Nothing stored changes.
+export const PRIOR_SYSTEM_EXPORT_LOAD_WORDS = "prior system export load";
+const EXPORT_LOAD_WORDS = /policy\s?stat\s+export\s+load/gi;
+const POLICYSTAT_WORD = /policy\s?stat/gi;
+
+/** One stored text of a PolicyStat record's load as a reader sees it (the rule above); anything but a string comes back as it is. */
+export function shownPriorText<T>(text: T, sourceSystem: string | null | undefined, hidePriorName: boolean | null | undefined): T | string {
+  if (typeof text !== "string" || !hidesPriorSystemName(sourceSystem, hidePriorName)) return text;
+  return text
+    .split(UNSTATED_VERSION_LABEL).join(UNSTATED_VERSION_LABEL_CARRIED)
+    .replace(EXPORT_LOAD_WORDS, PRIOR_SYSTEM_EXPORT_LOAD_WORDS)
+    .replace(POLICYSTAT_WORD, PRIOR_SYSTEM_WORDS);
+}
+
+/**
+ * Every string inside a stored value (an audit row's details, with its lists and nested before/after) through shownPriorText.
+ * Keys and anything that isn't a string stay as they are, and the value comes back unchanged (the same object) when nothing in
+ * it changed, so a record that isn't a hidden PolicyStat one answers exactly what is on file.
+ */
+export function shownPriorValue<T>(value: T, sourceSystem: string | null | undefined, hidePriorName: boolean | null | undefined): T {
+  if (!hidesPriorSystemName(sourceSystem, hidePriorName)) return value;
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return shownPriorText(v, sourceSystem, hidePriorName);
+    if (Array.isArray(v)) {
+      const out = v.map(walk);
+      return out.some((x, i) => x !== v[i]) ? out : v;
+    }
+    if (v && typeof v === "object") {
+      let out: Record<string, unknown> | null = null;
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+        const shown = walk(x);
+        if (shown !== x) (out ??= { ...(v as Record<string, unknown>) })[k] = shown;
+      }
+      return out ?? v;
+    }
+    return v;
+  };
+  return walk(value) as T;
 }
 
 /** The words after a date that was given as month and year only. */
