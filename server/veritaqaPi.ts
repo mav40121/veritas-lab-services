@@ -19,7 +19,7 @@ import { db } from "./db";
 import { logAudit, type AuditAction } from "./audit";
 import { hasOpsAccess } from "./veritabench";
 import { blockNonOperatorSeat } from "./seatAccess";
-import { ownerRowInReach, seatOwnerReachesLab } from "./labAccessGuard";
+import { ownerRowInReach } from "./labAccessGuard";
 import { editSeatInLab, managesLab } from "./seatContext";
 import { staffOwnScope } from "./competencySelfEntry";
 import { effectiveSeatPermission } from "@shared/seatEditRule";
@@ -51,21 +51,19 @@ export const labView = (req: any): QaLabView => req.qaLabView;
 
 /**
  * The accounts whose account-wide rows (lab_id NULL) may show in this laboratory to this person (Michael 2026-12-31, "build the
- * VeritaQA display fix"): the laboratory's owner, and the account the person holds their writer seat in THIS laboratory under (a
- * seat whose lab is this one; a seat with no lab only where server/labAccessGuard.ts seatOwnerReachesLab says it reaches this
- * laboratory). A person's own account is never one of them in a laboratory it doesn't own just because it is theirs: Michael's
- * own indicators showed in a client's laboratory he was working in. A Staff or view-only seat never opened VeritaQA, so it adds
+ * VeritaQA display fix"): the laboratory's owner, and the account the person holds their writer seat in THIS laboratory under,
+ * a seat whose lab is this one. A writer seat with no lab counts only when its owner owns this laboratory (Michael 2026-12-31,
+ * option 1 on #2119), never under an account that is only a member of it; that owner is already in the set, so such a seat adds
+ * nothing. A person's own account is never one of them in a laboratory it doesn't own just because it is theirs: Michael's own
+ * indicators showed in a client's laboratory he was working in. A Staff or view-only seat never opened VeritaQA, so it adds
  * nothing. Rows with a lab_id don't come into it.
  */
 export function accountsShownInLab(sqlite: any, userId: number, labId: number, ownerId: number): Set<number> {
   const shown = new Set<number>([ownerId]);
   const seats = sqlite.prepare(
-    "SELECT owner_user_id, lab_id FROM user_seats WHERE seat_user_id = ? AND status = 'active' AND COALESCE(seat_type, 'active') = 'active' AND (lab_id = ? OR lab_id IS NULL)"
-  ).all(userId, labId) as { owner_user_id: number; lab_id: number | null }[];
-  for (const s of seats) {
-    const account = Number(s.owner_user_id);
-    if (s.lab_id != null || seatOwnerReachesLab(sqlite, userId, account, labId)) shown.add(account);
-  }
+    "SELECT owner_user_id FROM user_seats WHERE seat_user_id = ? AND status = 'active' AND COALESCE(seat_type, 'active') = 'active' AND lab_id = ?"
+  ).all(userId, labId) as { owner_user_id: number }[];
+  for (const s of seats) shown.add(Number(s.owner_user_id));
   return shown;
 }
 

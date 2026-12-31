@@ -161,20 +161,6 @@ export function editRefusedInRecordLab(sqlite: SqliteLike, req: any, rowLabId: u
   return ownerId === userId || !ownerMatchCounts(sqlite, userId, ownerId, lab);
 }
 
-/**
- * Does a seat under seatOwnerId reach lab labId when the seat itself names no lab? The lab has to be the seat owner's (they own
- * it, or are an active member of it) and the owner match has to count there (ownerMatchCounts). resolveLegacyLabId asks this of
- * a header naming a lab; VeritaQA asks it of the laboratory being worked in (server/veritaqaPi.ts accountsShownInLab).
- */
-export function seatOwnerReachesLab(sqlite: SqliteLike, userId: unknown, seatOwnerId: unknown, labId: unknown): boolean {
-  const ownersLab = sqlite.prepare(
-    `SELECT 1 AS ok FROM labs WHERE id = ? AND owner_user_id = ?
-     UNION
-     SELECT 1 AS ok FROM lab_members WHERE lab_id = ? AND user_id = ? AND status = 'active'`
-  ).get(labId, seatOwnerId, labId, seatOwnerId);
-  return !!ownersLab && ownerMatchCounts(sqlite, userId, seatOwnerId, labId);
-}
-
 /** For a route that has already matched the record's owner in its own query: the rules above, or an active membership in the record's lab. */
 export function ownerRowInReach(sqlite: SqliteLike, userId: unknown, ownerId: unknown, rowLabId: unknown, req?: any): boolean {
   if (req && editRefusedInRecordLab(sqlite, req, rowLabId)) return false;
@@ -264,7 +250,14 @@ export function resolveLegacyLabId(
         ).get(requested, userId, requested, userId) as any;
         if (mem) return requested;
         const seatOwner = legacySeatForUser(sqlite, userId) as any; // #82: owners never borrow another owner's seat
-        if (seatOwner && seatOwnerReachesLab(sqlite, userId, seatOwner.owner_user_id, requested)) return requested; // Q191
+        if (seatOwner) {
+          const seatMem = sqlite.prepare(
+            `SELECT 1 AS ok FROM labs WHERE id = ? AND owner_user_id = ?
+             UNION
+             SELECT 1 AS ok FROM lab_members WHERE lab_id = ? AND user_id = ? AND status = 'active'`
+          ).get(requested, seatOwner.owner_user_id, requested, seatOwner.owner_user_id) as any;
+          if (seatMem && ownerMatchCounts(sqlite, userId, seatOwner.owner_user_id, requested)) return requested; // Q191
+        }
       } catch {}
     }
   }
