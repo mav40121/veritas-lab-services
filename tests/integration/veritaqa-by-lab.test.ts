@@ -120,7 +120,9 @@ async function main() {
     const oneLab = await call(as(U.ONE), "GET", `${PI(L.A)}/metrics?department_id=all`);
     check("3. a laboratory's own rows say so", oneLab.j.length === 5 && oneLab.j.every((m: any) => m.scope === "lab"));
     const admin = await call(as(U.ADMIN), "GET", `${PI(L.A)}/metrics?department_id=all`);
-    check("3. an admin with no seat reads the laboratory's indicators, and still their own account-wide ones", admin.s === 200 && admin.j.filter((m: any) => m.scope === "lab").length === 5 && admin.j.filter((m: any) => m.scope === "account" && m.account_id === U.ADMIN).length === 5, JSON.stringify(ids(admin.j)));
+    // Michael 2026-12-31, "build the VeritaQA display fix": a person's own account never shows in a laboratory it doesn't own
+    // (tests/integration/veritaqa-own-account.test.ts). The account view, /api/pi with no laboratory, still lists them (section 2).
+    check("3. an admin with no seat reads the laboratory's indicators, and not their own account-wide ones", admin.s === 200 && admin.j.filter((m: any) => m.scope === "lab").length === 5 && admin.j.filter((m: any) => m.scope === "account" && m.account_id === U.ADMIN).length === 0, JSON.stringify(ids(admin.j)));
     const ownerOfA = await call(as(U.ONE), "GET", `${PI(L.A)}/metrics?department_id=all`);
     check("3. ... which nobody else sees", !ownerOfA.j.some((m: any) => m.account_id === U.ADMIN));
     const T3PLAIN = await w.login("t3plain", "Tam Plain"), T3ADMIN = await w.login("t3admin", "Tia Admin"), MIXED = await w.login("mixed", "Max Mixed");
@@ -188,10 +190,12 @@ async function main() {
     const outsider = [await call(as(U.OTHER), "POST", `${PI(L.OTHER)}/metrics/9511/assign`, { expected_entries: 4 }), await call(as(U.THREE_SEAT), "POST", `${PI(L.T1)}/metrics/9511/assign`, { expected_entries: 4 })];
     check("5. nobody outside the account, and no seat of another laboratory, assigns it", outsider[0].s === 404 && outsider[1].s === 403, outsider.map((r) => r.s).join());
     const own = await call(as(U.ADMIN), "POST", `${PI(L.A)}/metrics/9551/assign`, { expected_entries: 4 });
-    check("5. a person's own account-wide rows (their account owns no laboratory) go to one they can edit", own.s === 200 && own.j.lab_id === L.A && own.j.account_id === U.ONE);
+    check("5. a person's own account-wide rows (their account owns no laboratory) aren't in a laboratory they don't own, so they can't be assigned there (Michael 2026-12-31)", own.s === 404 && one("SELECT lab_id, account_id FROM pi_metrics WHERE id = 9551").lab_id === null && one("SELECT account_id FROM pi_metrics WHERE id = 9551").account_id === U.ADMIN, `${own.s}`);
     sqlite.prepare("INSERT INTO lab_members (lab_id, user_id, role, permissions_json, status, is_primary_lab, accepted_at, created_at, updated_at) VALUES (?, ?, 'admin', '{}', 'active', 0, ?, ?, ?)").run(L.A, U.THREE, w.now, w.now, w.now);
     const crossed = await call(as(U.THREE), "POST", `${PI(L.A)}/metrics/9512/assign`, { expected_entries: 2 });
-    check("5. an account that owns laboratories can't hand its indicator to another customer's", crossed.s === 409 && crossed.j.code === "OTHER_ACCOUNT", `${crossed.s} ${crossed.j?.code}`);
+    // Since 2026-12-31 the indicator isn't even shown in the other customer's laboratory (its account doesn't own it), so the
+    // answer is the 404 of a row out of reach; OTHER_ACCOUNT stays behind it for a row that is shown there.
+    check("5. an account that owns laboratories can't hand its indicator to another customer's", crossed.s === 404 && one("SELECT lab_id FROM pi_metrics WHERE id = 9512").lab_id === null, `${crossed.s} ${crossed.j?.code}`);
     sqlite.prepare("DELETE FROM lab_members WHERE lab_id = ? AND user_id = ?").run(L.A, U.THREE);
     const done = await call(as(U.THREE), "POST", `${PI(L.T1)}/metrics/9511/assign`, { expected_entries: 4 });
     const moved = one("SELECT * FROM pi_metrics WHERE id = 9511"), movedDept = one("SELECT * FROM pi_departments WHERE id = ?", moved.department_id);

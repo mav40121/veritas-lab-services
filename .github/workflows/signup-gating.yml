@@ -381,6 +381,11 @@ jobs:
         # Johnson 2026-12-23: an organization indicator may let a lab enter the value itself; refused where not allowed (blood
         # cultures, counts); the cross-lab total averages and says so when any lab entered a value; a version applies from its month.
         run: npm run test:veritaqa-direct-entry
+      - name: Run VeritaQA own account integration test
+        # Michael 2026-12-31 ("build the VeritaQA display fix"): in a laboratory, account-wide rows show only from its owner or the account
+        # the person's seat there is under; a person's own account never shows in a laboratory it doesn't own. Their own laboratories and
+        # the owner's rows are unchanged; Staff and view-only are refused as before; nothing stored changes.
+        run: npm run test:veritaqa-own-account
       - name: Run quiz follows method group integration test
         # REQ-131: an analyzer grouped on the Method groups tab shows on the quiz form and card. Nothing is stored: program rows, quizzes and what a program
         # credits stay the same. The Element 6 picker's old matches still win, and a group only fills in where it found nothing.
