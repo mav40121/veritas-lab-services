@@ -14,9 +14,10 @@
 //      seat under OWNER without VeritaQA edit (the account their seat in A is under).
 //   4. A Staff login and a view-only seat in A are refused, as before.
 //   5. A member of A with no seat, whose own account owns no laboratory, doesn't see their own account-wide rows in A.
-//   6. A seat with no lab under MIKE, held by a member of A: an older one counts where server/labAccessGuard.ts
-//      seatOwnerReachesLab says it reaches A (MIKE is a member of A); a newer one doesn't. A writer seat whose lab is A, held
-//      under MIKE, counts; assigning MIKE's indicator to A from it is still refused as another account's.
+//   6. A writer seat with no lab counts only when its owner OWNS the laboratory (Michael 2026-12-31, option 1 on #2119): an
+//      older or newer one under MIKE, who is only a member of A, shows none of MIKE's rows in A; an older one under OWNER, with
+//      no VeritaQA edit, still shows OWNER's. A writer seat whose lab is A, held under MIKE, counts; assigning MIKE's indicator
+//      to A from it is still refused as another account's.
 //   7. Nothing stored changes.
 // Run: npm run test:veritaqa-own-account
 import { createRequire } from "node:module";
@@ -59,9 +60,12 @@ async function main() {
   // Members of A holding a seat with no lab under MIKE: one older than OLDER_SEAT_BEFORE, one newer.
   const OLDSEAT = await login("oldseat", "Olga Oldseat"); member(A, OLDSEAT);
   const NEWSEAT = await login("newseat", "Ned Newseat"); member(A, NEWSEAT);
-  const lablessSeat = (u: any, at: string, n: number) => seed("user_seats", { owner_user_id: MIKE.id, seat_email: u.email, seat_user_id: u.id, invited_at: at, accepted_at: at, status: "active", permissions: JSON.stringify({ mode: "edit_all" }), invite_token: `qaown-labless-${n}-${Date.now()}`, lab_id: null, seat_type: "active" });
-  lablessSeat(OLDSEAT, "2026-03-01T00:00:00.000Z", 1);
-  lablessSeat(NEWSEAT, now, 2);
+  const lablessSeat = (owner: number, u: any, at: string, n: number, perms: any = { mode: "edit_all" }) => seed("user_seats", { owner_user_id: owner, seat_email: u.email, seat_user_id: u.id, invited_at: at, accepted_at: at, status: "active", permissions: JSON.stringify(perms), invite_token: `qaown-labless-${n}-${Date.now()}`, lab_id: null, seat_type: "active" });
+  lablessSeat(MIKE.id, OLDSEAT, "2026-03-01T00:00:00.000Z", 1);
+  lablessSeat(MIKE.id, NEWSEAT, now, 2);
+  // An older writer seat with no lab under OWNER, who owns A, that can't edit VeritaQA: OWNER's rows reach it by its seat alone.
+  const OWNERSEAT = await login("ownerseat", "Opal Ownerseat"); member(A, OWNERSEAT);
+  lablessSeat(OWNER.id, OWNERSEAT, "2026-03-01T00:00:00.000Z", 3, { mode: "view_all" });
   // A writer seat whose lab is A but held under MIKE (as a seat kept under an earlier owner would be).
   const HELDUNDER = await login("heldunder", "Hal Heldunder"); member(A, HELDUNDER);
   w.seat(MIKE.id, HELDUNDER, A);
@@ -140,8 +144,12 @@ async function main() {
 
     // 6. Seats with no lab under MIKE.
     const oldInA = await read(OLDSEAT, A), newInA = await read(NEWSEAT, A);
-    check("6. an older seat with no lab under MIKE, whose holder works in A where MIKE is a member: labAccessGuard says it reaches A, so MIKE's rows show to that seat", oldInA.ok && JSON.stringify(oldInA.metrics) === JSON.stringify([MIKE.id]) && has(oldInA.metricIds, mike.metrics), show(oldInA));
-    check("6. a newer seat with no lab under MIKE doesn't reach A, so none of MIKE's rows show", newInA.ok && newInA.metrics.length === 0 && none(newInA.metricIds, mike.metrics) && none(newInA.entryIds, mike.entries), show(newInA));
+    check("6. an older writer seat with no lab under MIKE, who is only a member of A: none of MIKE's rows show to it in A", oldInA.ok && has(oldInA.labMetrics, [aMetric]) && oldInA.metrics.length === 0 && none(oldInA.metricIds, mike.metrics) && none(oldInA.entryIds, mike.entries) && none(oldInA.dashIds, mike.metrics) && !oldInA.planIds.includes(mikePlan), show(oldInA));
+    check("6. a newer writer seat with no lab under MIKE: none of MIKE's rows show either", newInA.ok && newInA.metrics.length === 0 && none(newInA.metricIds, mike.metrics) && none(newInA.entryIds, mike.entries), show(newInA));
+    // It can't edit VeritaQA in A (so OWNER's rows reach it by its seat, not as someone who may assign them); the refusal stores nothing.
+    const ownerSeatEdits = (await call(OWNERSEAT, "POST", `${PI(A)}/entries`, { metric_id: aMetric, year: 2026, month: 5, value: 1 })).s;
+    const ownerSeatInA = await read(OWNERSEAT, A);
+    check("6. an older writer seat with no lab under OWNER, who owns A, without VeritaQA edit: OWNER's rows still show to it in A", ownerSeatEdits === 403 && ownerSeatInA.ok && JSON.stringify(ownerSeatInA.metrics) === JSON.stringify([OWNER.id]) && has(ownerSeatInA.metricIds, owner.metrics) && has(ownerSeatInA.entryIds, owner.entries) && none(ownerSeatInA.metricIds, mike.metrics), `edit ${ownerSeatEdits}; ${show(ownerSeatInA)}`);
     const heldInA = await read(HELDUNDER, A);
     check("6. a writer seat whose lab is A, held under MIKE: MIKE's rows show to that seat in A (the account its seat there is under), beside OWNER's", heldInA.ok && JSON.stringify(heldInA.metrics) === JSON.stringify([MIKE.id, OWNER.id].sort((a, b) => a - b)) && has(heldInA.metricIds, mike.metrics) && has(heldInA.entryIds, mike.entries), show(heldInA));
     const heldAssign = await call(HELDUNDER, "POST", `${PI(A)}/metrics/${mike.metrics[0]}/assign`, { expected_entries: 3 });
