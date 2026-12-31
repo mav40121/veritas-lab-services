@@ -16,8 +16,12 @@
 //      document, its audit trail, the signature roster, the signature report workbook, the print order PDF, the compliance page,
 //      the inspector link (list and signatures), a share link (page and file name), change requests, the Staff login's list,
 //      lookup, document, Sign several and My activity, a clerical correction (its answer, the pending step, the version history),
-//      the version comparison, earlier versions' standing, and the archived list
-//   4. lab A's MediaLab document is unchanged; lab B (another organization) and lab C (no organization) read today's wording
+//      the version comparison, earlier versions' standing, and the archived list; and the text the load stored (REQ-209,
+//      2026-12-31; made-up loaded_by "Veritas Lab Services (PolicyStat export load)" and a "policystat-<lab>-<n>" batch):
+//      loaded_by on the carried-over record (document, inspector link, the Staff login's document view) and the load's and the
+//      correction's audit rows read by shared/policyCarriedOver.ts shownPriorText
+//   4. lab A's MediaLab document is unchanged (it carries the same made-up loaded_by on purpose); lab B (another organization)
+//      and lab C (no organization) read today's wording
 //   5. nothing stored changed: source_system, the stored version and the loaded file
 //   6. turned off again (hide false = NULL, a second audit row), lab A reads today's wording again
 // Run: npm run test:prior-system-wording
@@ -71,6 +75,11 @@ async function main() {
   const PW = ["Prior", "name", "209!"].join("-");
   const stamp = Date.now();
   const now = new Date().toISOString();
+  const LOADED_BY = "Veritas Lab Services (PolicyStat export load)";
+  const LOADED_BY_HIDDEN = "Veritas Lab Services (prior system export load)";
+  const CORRECTED_BY = "Veritas Lab Services (PolicyStat load correction)";
+  const CORRECTED_BY_HIDDEN = "Veritas Lab Services (the prior system load correction)";
+  const NAMES_IT = /policy\s?stat/i;
   const one = (sql: string, ...a: any[]) => sqlite.prepare(sql).get(...a) as any;
   const run = (sql: string, ...a: any[]) => sqlite.prepare(sql).run(...a);
 
@@ -115,9 +124,11 @@ async function main() {
 
   // ── Labs, people and documents (all made up) ──
   type Lab = { tag: string; labId: number; token: string; userId: number; P: string; tech: { userId: number; token: string; emp: number; name: string }; priorEmp: number; docs: Record<string, number>; surveyorToken?: string; shareToken?: string; signLabel?: string };
+  // The load's own words, in the shape the PolicyStat load stores them (REQ-209, 2026-12-31): made-up values, no customer's batch.
+  const batchOf = (labId: number) => `policystat-${labId}-${stamp}`;
   const loadDoc = async (labId: number, labName: string, ownerUserId: number, over: Record<string, unknown>, files: { doc: Buffer; face?: Buffer }) => {
     const meta = {
-      labId, expectedLabName: labName, ownerUserId, batch: `made-up-${stamp}`, loadedBy: "Made Up Loader",
+      labId, expectedLabName: labName, ownerUserId, batch: batchOf(labId), loadedBy: LOADED_BY,
       sourceSystem: "PolicyStat", sourceKind: "policystat", sourceStatus: "Active", docNumber: "90000001", title: "Made-up Glucose Procedure",
       titleAsExported: "Made-up Glucose Procedure", version: null, effectiveDate: "2024-05-01", lastApprovalOrReview: "2024-05-01",
       nextReviewDue: "2028-05-01", reviewIntervalMonths: 24, remindersStartOn: "2027-06-01", author: null, approvalRows: 2, reviewRows: 0,
@@ -167,6 +178,13 @@ async function main() {
     }
     // PS2 comes due soon, so the compliance page lists it (its stored month-only date is moved inside the 30-day window).
     run("UPDATE policy_documents SET next_review_date = date('now', '+10 days') WHERE id = ?", docs.ps2);
+    // The load's correction on PS1 through the real admin route, so its audit row carries corrected_by and the batch.
+    const corrected = await fetch(`${base}/api/admin/veritadc/bulk-load/correct`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-admin-secret": ADMIN },
+      body: JSON.stringify({ labId, expectedLabName: labName, documentId: docs.ps1, docNumber: "90000001", expect: { approvalRows: 2, title: "Made-up Glucose Procedure" }, set: { approvalRows: 3 }, correctedBy: CORRECTED_BY, go: "made-up go", batch: batchOf(labId) }),
+    });
+    const correctedBody = (await corrected.json().catch(() => ({}))) as any;
+    check(`setup ${tag}: the load's correction on PS1 (approval count 2 -> 3)`, corrected.status === 200 && correctedBody.result === "corrected", JSON.stringify([corrected.status, correctedBody]).slice(0, 200));
     // A Staff login on the roster, and a roster person who signed in the prior system; one more who isn't on the roster.
     const techEmail = `priorname-${tag}-tech-${stamp}@example.com`;
     const techName = `Rowan Tech${tag.toUpperCase()}`;
@@ -217,7 +235,16 @@ async function main() {
     const priorPerson = (roster.people || []).find((p: any) => p.employee_id === L.priorEmp) || {};
     const techPerson = (roster.people || []).find((p: any) => p.employee_id === tech.emp) || {};
     const events = JSON.stringify(activity);
+    // The text the load stored (REQ-209, 2026-12-31): loaded_by on the carried-over record, the load's and the correction's audit rows.
+    const staffDoc = (await call("GET", `${P}/documents/${docs.ps1}`, undefined, tech.token)).body;
+    const rowOf = (t: any[], action: string) => t.find((e: any) => e.action === action)?.details ?? null;
+    const { source_system: _stored, ...carriedRest } = detail.carried || {};
     return {
+      batch: batchOf(L.labId), batchHidden: `the prior system-${L.labId}-${stamp}`,
+      loadedBy: detail.carried?.loaded_by, carriedOtherText: JSON.stringify(carriedRest),
+      trailLoad: rowOf(trail, "carried_over"), trailCorrected: rowOf(trail, "carried_corrected"), trailAll: JSON.stringify(trail),
+      mlLoadedBy: mlDetail?.carried?.loaded_by, mlTrailLoad: rowOf(mlTrail, "carried_over"),
+      surveyLoadedBy: surveySigs.carried?.loaded_by, staffDocStatus: staffDoc.document ? 200 : 0, staffLoadedBy: staffDoc.carried ? staffDoc.carried.loaded_by : "(no carried record)",
       listLabel: row(docs.ps1).current_version_label, listHidden: row(docs.ps1).prior_system_hidden === true, listMonthOnly: row(docs.ps1).month_only_from,
       listDay: monthOnlyDate(row(docs.ps1).effective_date, row(docs.ps1).month_only_from, row(docs.ps1).prior_system_hidden),
       mlListLabel: docs.ml1 ? row(docs.ml1).current_version_label : undefined, mlListHidden: docs.ml1 ? "prior_system_hidden" in row(docs.ml1) : undefined,
@@ -264,6 +291,12 @@ async function main() {
     check(`${tag} share link: page and file name carry the PolicyStat label`, s.shareVersion === UNSTATED_VERSION_LABEL && s.shareName.includes("PolicyStat import"), JSON.stringify([s.shareVersion, s.shareName]));
     check(`${tag} change requests: asked on and approved version as today`, s.askedOn === UNSTATED_VERSION_LABEL && s.approvedVersion === UNSTATED_VERSION_LABEL, JSON.stringify([s.askedOn, s.approvedVersion]));
     check(`${tag} Staff login: list, lookup and document as today; prior signature unmarked; My activity names PolicyStat`, s.staffLabel === UNSTATED_VERSION_LABEL && s.staffLookupLabel === UNSTATED_VERSION_LABEL && s.staffOneLabel === UNSTATED_VERSION_LABEL && !s.staffPriorMark && s.activityToday && !s.activityHidden, JSON.stringify([s.staffLabel, s.staffLookupLabel, s.staffOneLabel, s.activityToday]));
+    // The load's stored text (REQ-209, 2026-12-31), exactly as stored.
+    check(`${tag} carried-over panel: loaded_by "${LOADED_BY}", as stored`, s.loadedBy === LOADED_BY, String(s.loadedBy));
+    check(`${tag} audit trail, the load's row: loaded_by, batch and source_kind as stored`, s.trailLoad?.loaded_by === LOADED_BY && s.trailLoad?.batch === s.batch && s.trailLoad?.source_kind === "policystat", JSON.stringify(s.trailLoad));
+    check(`${tag} audit trail, the correction's row: corrected_by and batch as stored`, s.trailCorrected?.corrected_by === CORRECTED_BY && s.trailCorrected?.batch === s.batch && s.trailCorrected?.after?.approval_rows === 3, JSON.stringify(s.trailCorrected));
+    check(`${tag} inspector link: the carried-over record's loaded_by as stored`, s.surveyLoadedBy === LOADED_BY, String(s.surveyLoadedBy));
+    check(`${tag} Staff login's document view: loaded_by as stored`, s.staffDocStatus === 200 && s.staffLoadedBy === LOADED_BY, JSON.stringify([s.staffDocStatus, s.staffLoadedBy]));
   };
   const expectHidden = (tag: string, s: Seen) => {
     check(`${tag} list: "${UNSTATED_VERSION_LABEL_CARRIED}", marked, "05/2024 (month only, from the prior system)"; month_only_from still the stored name`, s.listLabel === UNSTATED_VERSION_LABEL_CARRIED && s.listHidden && s.listMonthOnly === "PolicyStat" && s.listDay === "05/2024 (month only, from the prior system)", JSON.stringify([s.listLabel, s.listHidden, s.listDay]));
@@ -278,6 +311,14 @@ async function main() {
     check(`${tag} share link: page "${UNSTATED_VERSION_LABEL_CARRIED}", file name with no PolicyStat`, s.shareVersion === UNSTATED_VERSION_LABEL_CARRIED && !s.shareName.includes("PolicyStat") && s.shareName.includes("carried over"), JSON.stringify([s.shareVersion, s.shareName]));
     check(`${tag} change requests: asked on and approved version read "${UNSTATED_VERSION_LABEL_CARRIED}"`, s.askedOn === UNSTATED_VERSION_LABEL_CARRIED && s.approvedVersion === UNSTATED_VERSION_LABEL_CARRIED, JSON.stringify([s.askedOn, s.approvedVersion]));
     check(`${tag} Staff login: list, lookup and document read "${UNSTATED_VERSION_LABEL_CARRIED}"; prior signature marked; My activity reads the prior system`, s.staffLabel === UNSTATED_VERSION_LABEL_CARRIED && s.staffLookupLabel === UNSTATED_VERSION_LABEL_CARRIED && s.staffOneLabel === UNSTATED_VERSION_LABEL_CARRIED && s.staffPriorMark && s.activityHidden && !s.activityToday, JSON.stringify([s.staffLabel, s.staffLookupLabel, s.staffOneLabel, s.activityHidden]));
+    // The load's stored text (REQ-209, 2026-12-31), worded by the one rule (shared/policyCarriedOver.ts shownPriorText).
+    check(`${tag} carried-over panel: loaded_by reads "${LOADED_BY_HIDDEN}"`, s.loadedBy === LOADED_BY_HIDDEN, String(s.loadedBy));
+    check(`${tag} carried-over record: no PolicyStat in any shown text (source_system is the stored value the screen words)`, !NAMES_IT.test(s.carriedOtherText), s.carriedOtherText.match(/.{0,60}policy\s?stat.{0,60}/i)?.[0] ?? "");
+    check(`${tag} audit trail, the load's row: loaded_by, source_system, batch and source_kind read the prior system`, s.trailLoad?.loaded_by === LOADED_BY_HIDDEN && s.trailLoad?.source_system === "the prior system" && s.trailLoad?.batch === s.batchHidden && s.trailLoad?.source_kind === "the prior system" && !NAMES_IT.test(JSON.stringify(s.trailLoad)), JSON.stringify(s.trailLoad));
+    check(`${tag} audit trail, the correction's row: corrected_by "${CORRECTED_BY_HIDDEN}", the batch worded, the counts kept`, s.trailCorrected?.corrected_by === CORRECTED_BY_HIDDEN && s.trailCorrected?.batch === s.batchHidden && s.trailCorrected?.after?.approval_rows === 3 && !NAMES_IT.test(JSON.stringify(s.trailCorrected)), JSON.stringify(s.trailCorrected));
+    check(`${tag} audit trail: no PolicyStat anywhere in the document's whole trail`, !NAMES_IT.test(s.trailAll), s.trailAll.match(/.{0,80}policy\s?stat.{0,80}/i)?.[0] ?? "");
+    check(`${tag} inspector link: the carried-over record's loaded_by reads "${LOADED_BY_HIDDEN}"`, s.surveyLoadedBy === LOADED_BY_HIDDEN, String(s.surveyLoadedBy));
+    check(`${tag} Staff login's document view: loaded_by reads "${LOADED_BY_HIDDEN}"`, s.staffDocStatus === 200 && s.staffLoadedBy === LOADED_BY_HIDDEN, JSON.stringify([s.staffDocStatus, s.staffLoadedBy]));
   };
 
   try {
@@ -337,6 +378,8 @@ async function main() {
     const seenA = await readAll(A);
     expectHidden("3. A on:", seenA);
     check("4a. A on: the MediaLab document is unchanged (2.1, no mark, its own summary and audit row)", seenA.mlListLabel === "2.1" && seenA.mlListHidden === false && seenA.mlCarriedHasMark === false && seenA.mlSummary === "Carried over from MediaLab, version 2.1" && seenA.mlTrailSource === "MediaLab", JSON.stringify([seenA.mlListLabel, seenA.mlListHidden, seenA.mlCarriedHasMark, seenA.mlSummary, seenA.mlTrailSource]));
+    // The MediaLab record carries the same made-up loaded_by and batch on purpose: only a PolicyStat record's text is worded.
+    check("4a2. A on: the MediaLab document's loaded_by and its load row read as stored", seenA.mlLoadedBy === LOADED_BY && seenA.mlTrailLoad?.loaded_by === LOADED_BY && seenA.mlTrailLoad?.batch === seenA.batch && seenA.mlTrailLoad?.source_system === "MediaLab", JSON.stringify([seenA.mlLoadedBy, seenA.mlTrailLoad]));
     expectToday("4b. B (another organization):", await readAll(B));
     expectToday("4c. C (no organization):", await readAll(C));
 
@@ -378,6 +421,12 @@ async function main() {
     check("5a. source_system stays \"PolicyStat\", the version stays 0.0, the summary as stored", carriedA.source_system === "PolicyStat" && versionA.version_major === 0 && versionA.version_minor === 0 && versionA.change_summary === POLICYSTAT_LOAD_SUMMARY, JSON.stringify([carriedA, versionA.version_major, versionA.change_summary]));
     check("5b. the loaded PDF is untouched (its hash is the one on file)", fileNow === versionA.file_hash_sha256);
     check("5c. the carried-over audit row still says PolicyStat", JSON.parse(one("SELECT details FROM policy_audit_log WHERE document_id = ? AND action = 'carried_over'", A.docs.ps1).details).source_system === "PolicyStat");
+    const storedCarried = one("SELECT loaded_by, batch FROM policy_carried_records WHERE document_id = ?", A.docs.ps1);
+    const storedLoad = JSON.parse(one("SELECT details FROM policy_audit_log WHERE document_id = ? AND action = 'carried_over'", A.docs.ps1).details);
+    const storedCorrected = JSON.parse(one("SELECT details FROM policy_audit_log WHERE document_id = ? AND action = 'carried_corrected'", A.docs.ps1).details);
+    check("5d. the load's text is stored as it was written: loaded_by, the batch, the audit rows' loaded_by, batch, source_kind and corrected_by",
+      storedCarried.loaded_by === LOADED_BY && storedCarried.batch === batchOf(A.labId) && storedLoad.loaded_by === LOADED_BY && storedLoad.batch === batchOf(A.labId) && storedLoad.source_kind === "policystat" && storedCorrected.corrected_by === CORRECTED_BY && storedCorrected.batch === batchOf(A.labId),
+      JSON.stringify([storedCarried, storedLoad.loaded_by, storedCorrected.corrected_by]));
 
     // ── 6. Turned off again ──
     const off = await call("POST", R(orgX), { hide: false, dryRun: false }, undefined, { "x-admin-secret": ADMIN });
