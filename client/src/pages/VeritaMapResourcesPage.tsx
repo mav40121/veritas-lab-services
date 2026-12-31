@@ -35,8 +35,8 @@ const SECTIONS: Section[] = [
       "CLIA and TJC both require laboratories to define and document critical values. These resources provide consensus benchmarks and regulatory requirements.",
     resources: [
       {
-        title: "Mayo Clinic Laboratories: Critical Values Reference List",
-        url: "https://www.mayocliniclabs.com/test-catalog/overview/63264",
+        title: "Mayo Clinic Laboratories: Critical Values / Semi-Urgent Results List",
+        url: "https://www.mayocliniclabs.com/-/media/it-mmfiles/Special-Instructions/4/2/A/critical-values-semi-urgent-results-list.pdf",
         description:
           "Mayo Clinic's published critical value thresholds, widely cited as a benchmark in the literature. Useful as a starting reference when establishing your lab's policy. Note: each lab must establish and validate its own critical value thresholds for its patient population.",
         publisher: "Mayo Clinic Laboratories",
@@ -49,11 +49,11 @@ const SECTIONS: Section[] = [
         publisher: "The Joint Commission (TJC)",
       },
       {
-        title: "ADLM/AACC Critical Values Consensus Statement",
-        url: "https://www.aacc.org/publications/journals/clinical-chemistry/clinchem-papers-of-note",
+        title: "CLSI GP47: Management of Critical- and Significant-Risk Results",
+        url: "https://clsi.org/shop/standards/gp47/",
         description:
-          "Professional society consensus guidelines on critical value policy design, including recommended analytes, thresholds, and documentation practices.",
-        publisher: "Association for Diagnostics and Laboratory Medicine (ADLM)",
+          "CLSI guideline on managing critical- and significant-risk results: defining them, communicating them to the responsible caregiver, and documenting the notification.",
+        publisher: "Clinical and Laboratory Standards Institute (CLSI)",
       },
     ],
   },
@@ -91,11 +91,11 @@ const SECTIONS: Section[] = [
       "Consistent, standardized units are required for inter-laboratory result comparison and are referenced by accreditation standards.",
     resources: [
       {
-        title: "LOINC Units of Measure Reference",
-        url: "https://loinc.org/usage/units/",
+        title: "UCUM: The Unified Code for Units of Measure",
+        url: "https://ucum.org/",
         description:
-          "The LOINC units registry provides standardized units for clinical laboratory tests. Useful for ensuring consistency with LIS-reported units and external reference ranges.",
-        publisher: "Regenstrief Institute / LOINC",
+          "The units standard LOINC uses for its example units. Useful for ensuring consistency with LIS-reported units and external reference ranges.",
+        publisher: "Regenstrief Institute",
       },
       {
         title: "SI Units in Laboratory Medicine (CLSI AUTO15-A)",
